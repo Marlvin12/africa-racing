@@ -186,7 +186,8 @@ public class RaceHUD : MonoBehaviour
 
     void BuildCluster(Transform root)
     {
-        gauge = CircularGauge.Create(root, new Vector2(1f, 0f), new Vector2(-UITheme.HudGutter - 12f, UITheme.HudGutter + 12f), 300f, 300f);
+        gauge = CircularGauge.Create(root, new Vector2(1f, 0f), new Vector2(-UITheme.HudGutter - 12f, UITheme.HudGutter + 12f), 300f, GameSettings.MphOn ? 200f : 300f);
+        gauge.SetUnits(GameSettings.MphOn);   // Settings → Display → Units
         gaugeRt = (RectTransform)gauge.transform;
         gaugeHome = gaugeRt.anchoredPosition;
         // SUNSCAR BOOST: a thin 300° ring around the dial (324 Ø), Nitro → NitroFull
@@ -907,7 +908,7 @@ public class RaceHUD : MonoBehaviour
         if (!car) return;
         var d = car.Drivetrain;
         int gear = car.Gear;
-        gauge.Set(car.SpeedKmh, car.Rpm01, gear, dt);
+        gauge.Set(GameSettings.MphOn ? car.SpeedKmh * 0.621371f : car.SpeedKmh, car.Rpm01, gear, dt);
         int manual = d != null && !d.Automatic ? 1 : 0;
         if (manual != shownManual) { shownManual = manual; manualText.text = manual == 1 ? "M" : ""; }
 

@@ -940,7 +940,8 @@ public class MainMenu : MonoBehaviour
         var infoPlate = UIShapes.Glass(g, "Track Info", new Vector2(1f, 1f), new Vector2(-UITheme.Gutter, -520f), new Vector2(560f, 460f), 0.8f, 0f, true);
         infoName = Text(infoPlate.transform, "", UITheme.Role.H2, new Vector2(0f, 1f), new Vector2(24f, -18f), new Vector2(520f, 50f), TextAlignmentOptions.TopLeft);
         infoName.fontSize = 38f;
-        infoStats = Text(infoPlate.transform, "", UITheme.Role.Caption, new Vector2(0f, 1f), new Vector2(26f, -70f), new Vector2(520f, 26f), TextAlignmentOptions.TopLeft, PaletteUI.TextDim);
+        infoStats = Text(infoPlate.transform, "", UITheme.Role.Caption, new Vector2(0f, 1f), new Vector2(26f, -70f), new Vector2(510f, 26f), TextAlignmentOptions.TopLeft, PaletteUI.TextDim);
+        infoStats.enableAutoSizing = true; infoStats.fontSizeMin = 13f; infoStats.fontSizeMax = UITheme.Caption; infoStats.characterSpacing = 6f;
         infoRecord = Text(infoPlate.transform, "", UITheme.Role.H3, new Vector2(0f, 1f), new Vector2(26f, -104f), new Vector2(520f, 36f), TextAlignmentOptions.TopLeft, PaletteUI.Amber);
         infoRecord.fontSize = 28f;
         infoMap = UIShapes.RT(infoPlate.transform, "Map", new Vector2(0.5f, 0f), new Vector2(0f, 12f), new Vector2(300f, 300f)).gameObject.AddComponent<RawImage>();
@@ -1093,6 +1094,7 @@ public class MainMenu : MonoBehaviour
         Slider(0, "INTERFACE", "Menu ticks, whooshes and stings.", () => GameSettings.Interface, v => { GameSettings.Interface = v; UISfx.Play(UISfx.Cue.Select); });
         Choice(1, "QUALITY", "Graphics preset. Lower it if the frame rate dips.", () => "‹  " + GameSettings.QualityNames[GameSettings.Quality] + "  ›",
                d => GameSettings.Quality = Mathf.Clamp(GameSettings.Quality + d, 0, GameSettings.QualityNames.Length - 1));
+        Choice(1, "FULLSCREEN", "Fullscreen or windowed (desktop builds).", () => UnityEngine.Screen.fullScreen ? "ON" : "OFF", d => UnityEngine.Screen.fullScreen = !UnityEngine.Screen.fullScreen);
         Choice(1, "UNITS", "Speed in kilometres or miles per hour.", () => GameSettings.Mph ? "‹  MPH  ›" : "‹  KM/H  ›", d => GameSettings.Mph = !GameSettings.Mph);
         Choice(1, "CAMERA", "The camera a race starts in (C switches during a race).", () => "‹  " + CamNames[Mathf.Clamp(PlayerPrefs.GetInt(CameraController.PrefKey, 0), 0, 2)] + "  ›",
                d => { int c = (PlayerPrefs.GetInt(CameraController.PrefKey, 0) + d + CamNames.Length) % CamNames.Length; PlayerPrefs.SetInt(CameraController.PrefKey, c); PlayerPrefs.Save(); });
@@ -1342,6 +1344,9 @@ public class MainMenu : MonoBehaviour
         }
         if (Current == Screen.Garage && revRing && rev)
         {
+            var fam = UIInputMode.Current;
+            string revWant = fam == UIInputMode.Family.Xbox ? "HOLD  RT  TO REV" : fam == UIInputMode.Family.PlayStation ? "HOLD  R2  TO REV" : "HOLD  W  TO REV";
+            if (revHint.text != revWant) revHint.text = revWant;
             revRing.fillAmount = rev.Rev01 * 0.75f;
             revRing.color = rev.Rev01 > 0.85f ? PaletteUI.Redline : PaletteUI.Text;
         }

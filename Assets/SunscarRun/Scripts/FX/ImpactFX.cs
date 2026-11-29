@@ -121,7 +121,7 @@ public class ImpactFX : MonoBehaviour
         int n = Mathf.RoundToInt(Mathf.Lerp(20f, 40f, Mathf.Clamp01((v - min) / 20f)) * k);
         Burst(cp.point, cp.normal, n);
         float amp = Mathf.Clamp01((vn - 3f) / 25f) * 0.7f * k;
-        if (impulse && amp > 0.001f)
+        if (impulse && amp > 0.001f && GameSettings.ShakeOn)   // Settings → Display → Camera shake
         {
             impulse.GenerateImpulseWithForce(amp);
             LastImpulseFrame = Time.frameCount; LastImpulseAmplitude = amp;

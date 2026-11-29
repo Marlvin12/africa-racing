@@ -22,9 +22,13 @@ public static class GameSettings
     public static bool Abs { get => Get("abs", 1) == 1; set => Set("abs", value ? 1 : 0); }
     public static bool AutoGearbox { get => Get("auto", 1) == 1; set => Set("auto", value ? 1 : 0); }
 
+    /// <summary>Cached for per-frame / per-hit readers (no PlayerPrefs string keys in hot paths).</summary>
+    public static bool ShakeOn = true, MphOn;
+
     /// <summary>Pushes the stored values into the audio buses and the quality level.</summary>
     public static void Apply()
     {
+        ShakeOn = CameraShake; MphOn = Mph;
         AudioMix.Music = Music / 10f;
         AudioMix.Sfx = Sfx / 10f;
         AudioMix.Ambient = Ambient / 10f * 0.875f;   // 4/10 -> 0.35, the shipped default
