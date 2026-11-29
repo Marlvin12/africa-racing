@@ -266,7 +266,7 @@ public class RaceHUD : MonoBehaviour
             case RaceState.Ready:
                 ShowPanel("AFRICA RACING",
                     $"{TrackName}  ·  {loop.laps} laps  ·  " +
-                    (loop.HasPar ? $"beat the clock: {RaceManager.FormatTime(loop.parSeconds)}\n" : $"{(tracker ? tracker.CarCount : 1)} cars, podium = P1–P{loop.podiumPlaces}\n") +
+                    (loop.HasPar ? $"beat the clock: {RaceManager.FormatTime(loop.parSeconds)}\n" : $"{Mathf.Max(1, loop.Racers.Count)} cars, podium = P1–P{loop.podiumPlaces}\n") +
                     "W/S or ↑/↓  throttle & brake     A/D or ←/→  steer\nSpace  handbrake     Q/E  shift (M  auto)     F  reset\nC  camera     Esc  pause",
                     "Press  ENTER  to race");
                 break;
