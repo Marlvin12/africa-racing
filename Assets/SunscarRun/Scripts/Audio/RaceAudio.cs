@@ -108,7 +108,9 @@ public class RaceAudio : MonoBehaviour
         if (prevThrottle > 0.5f && thr < 0.05f && car.Rpm > 6000f) engine.TriggerOverrun();
         prevThrottle = thr;
 
-        engine.targetFreq = rpm / EngineSynth.RpmPerHz;
+        // SUNSCAR BOOST: engine + 2 semitones (GDD §6.3)
+        float boost = car.Nitro ? car.Nitro.Boost01 : 0f;
+        engine.targetFreq = rpm / EngineSynth.RpmPerHz * (1f + 0.1225f * boost);
         engine.throttle = thr;
         engine.limiter = drivetrain != null && drivetrain.Limiter;
         float bus = AudioMix.Master * AudioMix.Sfx;

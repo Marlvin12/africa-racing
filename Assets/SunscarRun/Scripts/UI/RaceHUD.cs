@@ -44,6 +44,14 @@ public class RaceHUD : MonoBehaviour
     /// <summary>Lit fraction of the RPM bar, 0..1 (sum of the segments' lit fractions / segment count).</summary>
     public float RpmBarFill { get; private set; }
     public bool ShiftLightOn { get; private set; }
+    /// <summary>SUNSCAR BOOST bar fill 0..1 (== the player's NitroSystem.Tank).</summary>
+    public float NitroBarFill { get; private set; }
+    const float NitroBarWidth = 300f;
+    Image nitroFill, nitroBack;
+    float nitroDeniedFlash, shownNitro = -1f, speedShake;
+    NitroSystem nitro;
+    ImpactFX impact;
+    Vector2 speedBasePos;
 
     public static string GearLabel(int gear) => gear < 0 ? "R" : gear == 0 ? "N" : gear.ToString();
 
@@ -256,6 +264,14 @@ public class RaceHUD : MonoBehaviour
         float seg = (width - gap * (RpmSegments - 1)) / RpmSegments;
         for (int i = 0; i < RpmSegments; i++)
             rpmSeg[i] = UIKit.Rect(br, "Rpm " + i, Vector2.zero, new Vector2(left + i * (seg + gap), 24f), new Vector2(seg, height), SegmentColor(i));
+        // SUNSCAR BOOST bar (GDD §6.3): 300 x 18 under the RPM bar, MbTarpBlue → Accent at ≥ 90 %, pulses when full,
+        // flashes red on a not-enough-boost press.
+        nitroBack = UIKit.Rect(br, "Nitro Back", Vector2.zero, new Vector2(left, 4f), new Vector2(NitroBarWidth, 18f), Palette.WithAlpha(Palette.ZimBlack, 0.55f));
+        nitroFill = UIKit.Rect(nitroBack.transform, "Nitro Fill", Vector2.zero, Vector2.zero, new Vector2(0f, 18f), Palette.Mbare.TarpBlue);
+        UIKit.Label(br, "BOOST", 18, TextAlignmentOptions.BottomRight, new Vector2(-24, 3), Palette.Accent, FontStyles.Bold);
+        speedBasePos = speedText.rectTransform.anchoredPosition;
+        if (car) { nitro = car.Nitro ? car.Nitro : car.GetComponent<NitroSystem>(); impact = car.GetComponent<ImpactFX>(); }
+        if (nitro) nitro.Denied += OnNitroDenied;
         UpdateCluster(0f);
     }
 
@@ -293,6 +309,7 @@ public class RaceHUD : MonoBehaviour
             ? Palette.WithAlpha(Palette.Accent, 0.6f + 0.4f * Mathf.PingPong(Time.unscaledTime * 12f, 1f))
             : Palette.WithAlpha(Palette.Accent, 0.15f);
 
+        UpdateNitroBar(dt);
         absHold = car.AbsActive ? 0.15f : absHold - dt;
         tcsHold = car.TcsActive ? 0.15f : tcsHold - dt;
         absText.alpha = absHold > 0f ? 1f : 0.2f;
@@ -479,5 +496,33 @@ public class RaceHUD : MonoBehaviour
         float a = Mathf.Clamp01(bigTimer * 3f);
         bigText.alpha = a; subText.alpha = a;
         bigText.rectTransform.localScale = Vector3.one * (1f + 0.35f * bigPunch * bigPunch);
+    }
+
+    void OnNitroDenied() => nitroDeniedFlash = 0.4f;
+
+    void OnDestroy() { if (nitro) nitro.Denied -= OnNitroDenied; }
+
+    void UpdateNitroBar(float dt)
+    {
+        if (!nitroFill) return;
+        float tank = nitro ? nitro.Tank : 0f;
+        NitroBarFill = tank;
+        if (Mathf.Abs(tank - shownNitro) > 0.0005f)
+        {
+            shownNitro = tank;
+            nitroFill.rectTransform.sizeDelta = new Vector2(NitroBarWidth * tank, 18f);
+        }
+        nitroDeniedFlash -= dt;
+        Color c = tank >= 0.9f ? Palette.Accent : Palette.Mbare.TarpBlue;
+        if (tank >= 0.999f) c = Color.Lerp(c, Palette.CarSecondary, 0.35f * (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * Mathf.PI)));   // 0.5 Hz pulse
+        if (nitro && nitro.Active) c = Color.Lerp(c, Palette.SunLight, 0.3f);
+        nitroFill.color = c;
+        nitroBack.color = nitroDeniedFlash > 0f && Mathf.Repeat(nitroDeniedFlash * 10f, 1f) < 0.5f
+            ? Palette.WithAlpha(Palette.ZimRed, 0.85f) : Palette.WithAlpha(Palette.ZimBlack, 0.55f);
+        // Big hit (v_n > 15 m/s): 0.15 s speed-text shake (GDD §6.2 - racing has no hit-stop)
+        float since = impact ? Time.time - impact.LastBigHitTime : 10f;
+        speedShake = since < 0.15f ? 1f - since / 0.15f : 0f;
+        speedText.rectTransform.anchoredPosition = speedBasePos + (speedShake > 0f
+            ? new Vector2(Mathf.Sin(Time.unscaledTime * 90f), Mathf.Cos(Time.unscaledTime * 70f)) * 8f * speedShake : Vector2.zero);
     }
 }

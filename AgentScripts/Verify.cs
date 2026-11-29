@@ -1470,4 +1470,217 @@ public static class Verify
         await WaitReal(0.7f);
         return Result("MenuShow", true, new Json().Add("screen", menu.Current.ToString()).Add("selection", menu.Selection));
     }
+
+    // ---------------- T13 / T14: juice ----------------
+    // Puts the race into Running (nitro only works while racing) with the AI parked, then the player on the pad.
+    static async Task<CarController> JuiceSetup(float startX)
+    {
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        if (rm.State != RaceState.Running)
+        {
+            if (rm.State != RaceState.Ready) { rm.Restart(); await Task.Delay(300); await WaitGame(1.3f); rm = Object.FindFirstObjectByType<RaceManager>(); }
+            rm.StartRace();
+            while (rm.State == RaceState.Countdown) await Task.Delay(10);
+        }
+        foreach (var ai in Object.FindObjectsByType<AIDriver>(FindObjectsSortMode.None)) if (ai.GetComponent<CarController>() != rm.car) ai.enabled = false;
+        var c = rm.car;
+        await SettleOnPad(c, startX);
+        return c;
+    }
+
+    static async Task<bool> ToSpeed(CarController c, float kmh)
+    {
+        float t0 = Time.time;
+        while (c.SpeedKmh < kmh && Time.time - t0 < 20f) { Drive(c, 1f, HoldLaneSteer(c), false); await Task.Delay(1); }
+        return c.SpeedKmh >= kmh;
+    }
+
+    static async Task<float> AccelOver(CarController c, float seconds, bool nitro)
+    {
+        var n = c.Nitro;
+        float v0 = c.Speed, t0 = Time.time;
+        while (Time.time - t0 < seconds) { Drive(c, 1f, HoldLaneSteer(c), false); n.externalNitro = nitro; await Task.Delay(2); }
+        n.externalNitro = false;
+        return (c.Speed - v0) / (Time.time - t0);
+    }
+
+    // T13 Nitro: 2 s at 150 km/h with vs without boost (>= 10 % more acceleration), tank drains 25 %/s, refills from a
+    // drift, HUD bar == tank, a press below 10 % is denied.
+    public static async Task<string> Nitro()
+    {
+        RequirePlay();
+        var c = await JuiceSetup(PadX - 1980f);
+        var n = c.Nitro; var hud = Object.FindFirstObjectByType<RaceHUD>();
+        int denied = 0; void OnDenied() => denied++;
+        n.Denied += OnDenied;
+        float aOff, aOn, tankBefore, tankAfter, hudErrMax = 0f, refill0, refill1, maxBoostKmh;
+        bool reached1, reached2;
+        try
+        {
+            reached1 = await ToSpeed(c, 150f);
+            aOff = await AccelOver(c, 2f, false);
+            TestPad(c, PadX - 1980f); await WaitGame(0.5f, () => Drive(c, 0f, 0f, false));
+            reached2 = await ToSpeed(c, 150f);
+            n.SetTank(1f); tankBefore = n.Tank;
+            float t0 = Time.time; maxBoostKmh = 0f;
+            float v0 = c.Speed;
+            while (Time.time - t0 < 2f)
+            {
+                Drive(c, 1f, HoldLaneSteer(c), false); n.externalNitro = true;
+                if (Time.time - t0 > 0.1f) hudErrMax = Mathf.Max(hudErrMax, Mathf.Abs(hud.NitroBarFill - n.Tank));
+                await Task.Delay(2);
+            }
+            aOn = (c.Speed - v0) / (Time.time - t0);
+            n.externalNitro = false;
+            tankAfter = n.Tank;
+            // denied press below the minimum
+            n.SetTank(0.05f); n.externalNitro = false; await WaitGame(0.1f, () => Drive(c, 1f, HoldLaneSteer(c), false));
+            await WaitGame(0.2f, () => { Drive(c, 1f, HoldLaneSteer(c), false); n.externalNitro = true; });
+            n.externalNitro = false;
+            // drift refill: 100 km/h, handbrake + full lock for 1.5 s
+            n.SetTank(0.2f);
+            TestPad(c, PadX - 1500f); await WaitGame(0.5f, () => Drive(c, 0f, 0f, false));
+            await AccelTo(c, 100f);
+            refill0 = n.Tank;
+            await WaitGame(1.5f, () => Drive(c, 0.6f, 1f, true));
+            refill1 = n.Tank;
+            await WaitGame(0.2f);
+            hudErrMax = Mathf.Max(hudErrMax, Mathf.Abs(hud.NitroBarFill - n.Tank));
+        }
+        finally { n.Denied -= OnDenied; n.externalNitro = false; Drive(c, 0f, 0f, false); Release(c); }
+        float gain = aOff > 0.01f ? aOn / aOff - 1f : 0f;
+        float drain = tankBefore - tankAfter;
+        bool pass = reached1 && reached2 && gain >= 0.10f && drain > 0.4f && drain < 0.6f && refill1 > refill0 + 0.02f && hudErrMax < 0.02f && denied >= 1;
+        var m = new Json().Add("accelOff", aOff).Add("accelOn", aOn).Add("gain", gain).Add("tankBefore", tankBefore).Add("tankAfter2s", tankAfter)
+            .Add("reached150a", reached1).Add("reached150b", reached2).Add("drain2s", drain).Add("driftRefillFrom", refill0).Add("driftRefillTo", refill1).Add("hudErrMax", hudErrMax).Add("denied", denied);
+        return Result("Nitro", pass, m);
+    }
+
+    // T14 Skids: a handbrake turn on the pad lays > 50 quads; batches +<= 3 vs driving straight; the manager allocates
+    // < 1 KB over 60 frames while skidding.
+    public static async Task<string> Skids(int which = 0)
+    {
+        RequirePlay();
+        var c = await JuiceSetup(PadX - 1500f);
+        var mgr = SkidmarkManager.Instance; var fx = c.GetComponent<TyreFX>();
+        var baseB = new List<int>(); var skidB = new List<int>();
+        int q0, q1; long a0 = 0, a1 = 0; int maxWheels = 0; float maxSmoke = 0f;
+        try
+        {
+            await AccelTo(c, 90f);
+            int last = Time.frameCount;
+            while (baseB.Count < 30) { Drive(c, 0.3f, HoldLaneSteer(c), false); await Task.Delay(1); if (Time.frameCount != last) { last = Time.frameCount; baseB.Add(UnityEditor.UnityStats.batches); } }
+            q0 = mgr.QuadsAdded; baseB.Clear();
+            var fxR = new List<Renderer> { mgr.GetComponent<MeshRenderer>() };
+            fxR.AddRange(c.GetComponentsInChildren<ParticleSystemRenderer>());
+            if (which == 1) fxR.RemoveRange(1, fxR.Count - 1); else if (which == 2) fxR.RemoveAt(0);
+            int frames2 = 0;
+            float t0 = Time.time; int frames = 0; bool measuring = false;
+            while (Time.time - t0 < 2.5f)
+            {
+                Drive(c, 0.6f, 1f, true);
+                await Task.Delay(1);
+                if (Time.frameCount == last) continue;
+                last = Time.frameCount;
+                // FX renderers on/off in 8-frame blocks (first 2 frames of a block skipped): isolates the FX batches
+                // from the camera swinging round during the turn.
+                int blk = (frames2++ / 8) % 2, inBlk = (frames2 - 1) % 8;
+                if (inBlk >= 2) (blk == 0 ? skidB : baseB).Add(UnityEditor.UnityStats.batches);
+                foreach (var r in fxR) r.enabled = blk == 0;
+                maxWheels = Mathf.Max(maxWheels, fx.SkiddingWheels); maxSmoke = Mathf.Max(maxSmoke, fx.SmokeRate);
+                if (!measuring && Time.time - t0 > 0.3f) { measuring = true; a0 = mgr.AllocatedBytes; frames = 0; }
+                if (measuring && ++frames == 60) a1 = mgr.AllocatedBytes;
+            }
+            if (a1 == 0) a1 = mgr.AllocatedBytes;
+            foreach (var r in fxR) r.enabled = true;
+            q1 = mgr.QuadsAdded;
+        }
+        finally { Drive(c, 0f, 0f, false); Release(c); }
+        float bBase = (float)baseB.Average(); float bMax = (float)skidB.Average();
+        int quads = q1 - q0; long alloc = a1 - a0;
+        bool pass = quads > 50 && bMax - bBase <= 3f && alloc < 1024;
+        var m = new Json().Add("quads", quads).Add("liveQuads", mgr.LiveQuads).Add("batchesBase", bBase).Add("batchesSkidMean", bMax)
+            .Add("batchesDelta", bMax - bBase).Add("allocBytes60f", (int)alloc).Add("maxSkiddingWheels", maxWheels).Add("maxSmokeRate", maxSmoke);
+        return Result("Skids", pass, m);
+    }
+
+    static bool WallAhead(CarController c, Vector3 from, Vector3 dir, out RaycastHit hit)
+    {
+        foreach (var h in Physics.RaycastAll(from, dir, 60f).OrderBy(h => h.distance))
+        {
+            if (h.collider.attachedRigidbody || Mathf.Abs(h.normal.y) > 0.6f) continue;
+            hit = h; return true;
+        }
+        hit = default; return false;
+    }
+
+    // T13 Sparks: a forced 15 m/s barrier hit (on the track) emits sparks and fires the impulse within 6 frames.
+    public static async Task<string> Sparks()
+    {
+        RequirePlay();
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        if (rm.State != RaceState.Running) { await JuiceSetup(PadX - 1500f); rm = Object.FindFirstObjectByType<RaceManager>(); }
+        var c = rm.car; var fx = c.GetComponent<ImpactFX>(); var rb = c.GetComponent<Rigidbody>();
+        var path = Object.FindFirstObjectByType<TrackPath>();
+        float s = path.Wrap(path.Project(rm.checkpoints[0].transform.position) + 60f);
+        Vector3 p = path.PointAt(s) + Vector3.up * 0.4f, right = path.RightAt(s);
+        if (!WallAhead(c, p + Vector3.up * 0.3f, right, out var wall)) return Result("Sparks", false, new Json(), "no wall found");
+        Vector3 start = wall.point - right * 4.0f; start.y = p.y;
+        c.Teleport(start, Quaternion.LookRotation(right));
+        await WaitGame(0.3f, () => Drive(c, 0f, 0f, false));
+        int sparks0 = fx.SparksEmitted, f0 = Time.frameCount, impulse0 = fx.LastImpulseFrame;
+        rb.linearVelocity = right * 15f;
+        float t0 = Time.time; bool listened = false; int contactFrame = -1;
+        while (Time.time - t0 < 1.5f)
+        {
+            Drive(c, 0f, 0f, false);
+            await Task.Delay(1);
+            if (contactFrame < 0 && fx.LastImpactFrame > f0) contactFrame = fx.LastImpactFrame;
+            if (Unity.Cinemachine.CinemachineImpulseManager.Instance.GetImpulseAt(c.transform.position, false, -1, out var dp, out _) && dp.sqrMagnitude > 1e-6f) listened = true;
+            if (contactFrame > 0 && listened && Time.frameCount - contactFrame > 6) break;
+        }
+        Release(c);
+        int emitted = fx.SparksEmitted - sparks0;
+        int lag = fx.LastImpulseFrame > impulse0 && contactFrame > 0 ? fx.LastImpulseFrame - contactFrame : -1;
+        bool pass = contactFrame > 0 && emitted >= 15 && lag >= 0 && lag <= 6 && fx.LastImpulseAmplitude > 0.2f && listened;
+        var m = new Json().Add("wallDist", wall.distance).Add("normalSpeed", fx.LastNormalSpeed).Add("sparks", emitted)
+            .Add("impulseLagFrames", lag).Add("impulseAmp", fx.LastImpulseAmplitude).Add("listenerDisplaced", listened);
+        return Result("Sparks", pass, m);
+    }
+
+    // Capture setups (leave the moment running; caller captures, then stops Play mode). kind 0 boost, 1 skids, 2 sparks.
+    public static async Task<string> JuiceShot(int kind, float d = 80f)
+    {
+        RequirePlay();
+        await RaceShot(d, 2f);
+        var rm = Object.FindFirstObjectByType<RaceManager>(); var c = rm.car;
+        foreach (var ai in c.GetComponents<AIDriver>()) Object.Destroy(ai);
+        await WaitGame(0.05f);
+        var path = Object.FindFirstObjectByType<TrackPath>();
+        if (kind == 0)
+        {
+            c.Nitro.SetTank(1f);
+            await WaitGame(0.9f, () => { Drive(c, 1f, 0f, false); c.Nitro.externalNitro = true; });
+        }
+        else if (kind == 1)
+        {
+            await WaitGame(1.6f, () => Drive(c, 0.7f, 1f, true));
+            await WaitGame(0.8f, () => Drive(c, -1f, 0f, false));
+        }
+        else
+        {
+            float s = path.Project(c.transform.position);
+            Vector3 right = path.RightAt(s);
+            if (WallAhead(c, c.transform.position + Vector3.up * 0.7f, right, out var wall))
+            {
+                Vector3 start = wall.point - right * 1.6f; start.y = c.transform.position.y;
+                c.Teleport(start, Quaternion.LookRotation(path.TangentAt(s)));
+                c.GetComponent<Rigidbody>().linearVelocity = path.TangentAt(s) * 28f;
+                await WaitGame(0.6f, () => Drive(c, 1f, 0.35f, false));
+            }
+        }
+        Drive(c, kind == 1 ? -1f : 1f, kind == 2 ? 0.35f : 0f, false);
+        return Result("JuiceShot", true, new Json().Add("kind", kind).Add("kmh", c.SpeedKmh).Add("tank", c.Nitro.Tank)
+            .Add("quads", SkidmarkManager.Instance ? SkidmarkManager.Instance.QuadsAdded : -1).Add("sparks", c.GetComponent<ImpactFX>().SparksEmitted));
+    }
 }

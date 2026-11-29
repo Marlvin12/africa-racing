@@ -10,6 +10,8 @@ public class ChaseCamFX : MonoBehaviour
     public float baseFov = 60f;
     public float speedFov = 12f;
     public float kickFov = 6f;
+    [Tooltip("Extra FOV at full SUNSCAR BOOST (VehicleConfig.nitroFov when the car has a config)")]
+    public float nitroFov = 7f;
 
     CinemachineCamera cam;
     float kick;
@@ -38,7 +40,8 @@ public class ChaseCamFX : MonoBehaviour
         kick = Mathf.MoveTowards(kick, 0f, Time.deltaTime * 2.5f);
         float s = car ? car.Speed01 : 0f;
         var lens = cam.Lens;
-        float target = baseFov + speedFov * s * s + kickFov * kick;
+        float boost = car && car.Nitro ? car.Nitro.Boost01 * (car.config ? car.config.nitroFov : nitroFov) : 0f;
+        float target = baseFov + speedFov * s * s + kickFov * kick + boost;
         lens.FieldOfView = Mathf.Lerp(lens.FieldOfView, target, 1f - Mathf.Exp(-5f * Time.deltaTime));
         cam.Lens = lens;
     }

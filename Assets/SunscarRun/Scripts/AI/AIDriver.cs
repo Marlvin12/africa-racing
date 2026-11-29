@@ -244,6 +244,23 @@ public class AIDriver : MonoBehaviour
         car.externalThrottle = throttle;
         car.externalSteer = steer;
         car.externalHandbrake = false;
+        UpdateNitro(mu, v, throttle);
+    }
+
+    // TECH_PLAN §2: boost when the speed profile stays > 90 % of vmax for the next 150 m and the tank is > 50 %, with
+    // probability profile.nitroUse, rolled once per straight. Same NitroSystem rules as the player (no extra power).
+    bool nitroStraight, nitroRolled;
+    void UpdateNitro(float mu, float v, float throttle)
+    {
+        var n = car.Nitro;
+        if (!n) return;
+        float vmax = car.topSpeed, need = 0.9f * vmax;
+        bool straight = true;
+        for (float d = 0f; d <= 150f; d += 10f)
+            if (line.MaxSpeedAt(ProgressOnLine + d, mu, vmax) < need) { straight = false; break; }
+        if (straight && !nitroStraight) nitroRolled = n.Tank > 0.5f && Rand() < profile.nitroUse;
+        nitroStraight = straight;
+        n.externalNitro = straight && nitroRolled && throttle > 0.5f && !CoolingDown && v < vmax;
     }
 
     // Cornering-only band: > 6 s from the player → ± band; off on the final half lap and once anyone is done.

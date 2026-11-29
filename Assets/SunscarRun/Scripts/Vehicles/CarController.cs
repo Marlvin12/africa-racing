@@ -75,6 +75,8 @@ public class CarController : MonoBehaviour
     /// <summary>Smoothed steering input, -1 (left) .. +1 (right).</summary>
     public float SteerInput => steer;
     public bool Flipped => Vector3.Dot(transform.up, Vector3.up) < 0.3f;
+    /// <summary>SUNSCAR BOOST (T13), when the car has one.</summary>
+    public NitroSystem Nitro { get; private set; }
 
     // External input override (tests, scripted drivers, future network input).
     public bool useExternalInput;
@@ -100,6 +102,7 @@ public class CarController : MonoBehaviour
         cfg = config ? config : ScriptableObject.CreateInstance<VehicleConfig>();
         Drivetrain = new Drivetrain(cfg, wheels[0] ? wheels[0].radius : wheelRadius);
         rb = GetComponent<Rigidbody>();
+        Nitro = GetComponent<NitroSystem>();
         rb.centerOfMass = centerOfMass;
         rb.interpolation = RigidbodyInterpolation.Interpolate;
         for (int i = 0; i < 4; i++)
@@ -277,6 +280,7 @@ public class CarController : MonoBehaviour
         float driveTorque = Drivetrain.Step(dt, drivenRpm, fwd, gearboxThrottle);
         if (speedCap < topSpeed && fwd > 0f) driveTorque *= Mathf.Clamp01(1f - Mathf.Pow(fwd / speedCap, 3f));  // surface cap only
         if (hbActive) driveTorque *= cfg.handbrakeDriveScale;
+        if (Nitro && driveTorque > 0f) driveTorque *= Nitro.TorqueScale;   // boost: x nitroTorqueMul below the boost speed cap
 
         float brake = 0f;
         if (throttle > 0.01f) { if (fwd < -1f) brake = brakeTorque * throttle; }

@@ -88,10 +88,12 @@ public static class BuildScene
         var gcol = ground.AddComponent<BoxCollider>();
         gcol.center = new Vector3(0, -0.5f, 0); gcol.size = new Vector3(1800, 1, 1800);
         var gs = ground.AddComponent<Surface>(); gs.grip = 0.85f; gs.topSpeedFactor = 0.7f; gs.extraDrag = 0.3f;
+        gs.skidColor = Palette.WithAlpha(Palette.Bark, 0.45f);
 
         // Road
         var road = Ribbon("Road", center, tangents, -RoadWidth / 2, RoadWidth / 2, 0.03f, 0.03f, RoadWidth, matRoad, trackRoot, true);
         var rs = road.AddComponent<Surface>(); rs.grip = 1f; rs.topSpeedFactor = 1f;
+        rs.skidColor = Palette.WithAlpha(Palette.SkidLaterite, 0.6f);   // darkened laterite
 
         // Curbs both sides (striped every 4 m)
         foreach (int side in new[] { -1, 1 })
@@ -281,6 +283,12 @@ public static class BuildScene
         var cockpit = VCam("Cockpit Cam", 72f, 0.05f);
         cockpit.gameObject.AddComponent<CinemachineHardLockToTarget>().Damping = 0f;
         cockpit.gameObject.AddComponent<CinemachineRotateWithFollowTarget>().Damping = 0.08f;
+        // Impact shake (T13): every race camera listens to the player's CinemachineImpulseSource.
+        foreach (var v in new[] { vcam, hood, cockpit }) v.gameObject.AddComponent<CinemachineImpulseListener>();
+        // Skid marks (T14): one shared ring-buffer mesh for every car.
+        var skidGo = new GameObject("Skidmarks", typeof(MeshFilter), typeof(MeshRenderer));
+        skidGo.AddComponent<SkidmarkManager>();
+        skidGo.GetComponent<MeshRenderer>().sharedMaterial = SkidMaterial();
         var camCtl = camsRoot.gameObject.AddComponent<CameraController>();
         camCtl.cameras = new[] { vcam, hood, cockpit };
         camCtl.Bind(car);
@@ -751,6 +759,18 @@ public static class BuildScene
         ps.GetComponent<ParticleSystemRenderer>().sharedMaterial = DustMaterial();
         car.dust = ps;
 
+        // T13/T14 juice: tyre smoke + skid marks, sparks/impacts, SUNSCAR BOOST (flames at the tailpipes)
+        root.AddComponent<TyreFX>().smokeMaterial = DustMaterial();
+        var nitro = root.AddComponent<NitroSystem>();
+        nitro.flameMaterial = FxMaterial("NitroFlame", 2.5f);
+        float tailZ = -all.size.z / 2f + 0.06f;
+        nitro.tailpipes = new[] { new Vector3(-0.32f, 0.42f, tailZ), new Vector3(0.32f, 0.42f, tailZ) };
+        nitro.playAudio = isPlayer;
+        var impact = root.AddComponent<ImpactFX>();
+        impact.sparkMaterial = FxMaterial("Sparks", 3f);
+        impact.playAudio = isPlayer;
+        if (isPlayer) impact.impulse = root.AddComponent<CinemachineImpulseSource>();
+
         if (paint.HasValue) root.AddComponent<CarPaint>().color = paint.Value;
 
         root.transform.SetPositionAndRotation(pos + Vector3.up * 0.1f, Quaternion.LookRotation(fwd));
@@ -798,6 +818,38 @@ public static class BuildScene
             liteLogged = true;
             log.AppendLine($"AI-lite ({carName}): dropped {dropInt} interior + {dropTiny} tiny renderers, kept {kept} ({shadowOff} without shadows), tris {trisBefore} -> {trisAfter}");
         }
+    }
+
+    static readonly Dictionary<string, Material> fxMats = new Dictionary<string, Material>();
+
+    // Additive URP particle material with an HDR tint (x hdr) so sparks / flames clear the bloom threshold.
+    static Material FxMaterial(string name, float hdr)
+    {
+        if (fxMats.TryGetValue(name, out var cached) && cached) return cached;
+        var sh = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+        var m = new Material(sh) { name = name };
+        m.SetFloat("_Surface", 1f); m.SetFloat("_Blend", 2f);
+        m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); m.SetFloat("_DstBlend", (float)BlendMode.One);
+        m.SetFloat("_ZWrite", 0f);
+        m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        m.renderQueue = (int)RenderQueue.Transparent;
+        m.SetColor("_BaseColor", new Color(hdr, hdr, hdr, 1f));
+        m.SetTexture("_BaseMap", DustMaterial().GetTexture("_BaseMap"));
+        return fxMats[name] = Save(m, name);
+    }
+
+    // Skid marks: vertex-coloured, alpha-blended, no texture (SkidmarkManager writes colour + alpha per quad).
+    static Material SkidMaterial()
+    {
+        if (fxMats.TryGetValue("Skidmarks", out var cached) && cached) return cached;
+        var m = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit")) { name = "Skidmarks" };
+        m.SetFloat("_Surface", 1f); m.SetFloat("_Blend", 0f);
+        m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+        m.SetFloat("_ZWrite", 0f);
+        m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        m.renderQueue = (int)RenderQueue.Transparent - 50;
+        m.SetColor("_BaseColor", Color.white);
+        return fxMats["Skidmarks"] = Save(m, "Skidmarks");
     }
 
     static Material dustMat;   // one shared asset: re-saving it per car deleted the previous cars' material (magenta dust)
@@ -1356,7 +1408,7 @@ public static class BuildScene
                     ? RibbonV($"{(verge ? "Verge" : "RunOff")} {sn}{ri}", center, tangents, run.start, run.count, b, a, 0.04f, 8f, verge ? matVerge : matRunOff, trackRoot, true)
                     : RibbonV($"{(verge ? "Verge" : "RunOff")} {sn}{ri}", center, tangents, run.start, run.count, a, b, 0.04f, 8f, verge ? matVerge : matRunOff, trackRoot, true);
                 var su = go.AddComponent<Surface>();
-                if (verge) { su.grip = 0.70f; su.topSpeedFactor = 0.75f; su.extraDrag = 0.4f; su.kicksDust = true; }
+                if (verge) { su.grip = 0.70f; su.topSpeedFactor = 0.75f; su.extraDrag = 0.4f; su.kicksDust = true; su.skidColor = Palette.WithAlpha(Palette.SkidLaterite, 0.6f); }
                 else { su.grip = 0.95f; su.topSpeedFactor = 1f; su.extraDrag = 0f; su.kicksDust = false; }
                 ri++;
             }

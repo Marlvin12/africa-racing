@@ -91,6 +91,20 @@ public class VehicleConfig : ScriptableObject
     [Tooltip("Steady lateral g this car holds, measured by Verify.Skidpad (50 m radius); AIDriver scales its corner speeds by it")]
     public float aiGripG = 1.2f;
 
+    [Header("Nitro - SUNSCAR BOOST (GDD §6.3)")]
+    [Range(0f, 1f)] public float nitroStart = 0.35f;        // tank at the start of a race
+    [Range(0f, 1f)] public float nitroMinActivation = 0.10f;
+    public float nitroDrainPerSec = 0.25f;                  // a full bar lasts 4 s
+    public float nitroDriftRefill = 0.08f;                  // per s while |β| > nitroDriftSlipDeg above nitroDriftMinKmh
+    public float nitroDriftSlipDeg = 15f, nitroDriftMinKmh = 50f;
+    public float nitroDraftRefill = 0.06f;                  // per s within nitroDraftRange behind a car, inside the cone
+    public float nitroDraftRange = 12f, nitroDraftConeDeg = 10f;
+    public float nitroOvertakeBonus = 0.10f;
+    public float nitroCleanSectorBonus = 0.15f;             // a third of a lap with no wall hit
+    public float nitroTorqueMul = 1.4f;                     // drive torque while boosting
+    public float nitroSpeedCapMul = 1.12f;                  // boost torque only below topSpeed x this
+    public float nitroFov = 7f;
+
     [Header("Suspension (per wheel)")]
     public float travel = 0.15f;            // WheelCollider.suspensionDistance
     public float spring = 50000f;           // N/m

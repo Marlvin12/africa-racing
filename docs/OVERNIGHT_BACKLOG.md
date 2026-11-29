@@ -22,7 +22,11 @@ Status legend: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 - [x] T12b (see log; 53 merged renderers + 13 signs, keep-out PASSED, p95 4.2 ms) — Mbare dressing pass: flats, Mbare Musika market stalls, kombi rank, jacarandas, ZESA poles, durawalls, Rufaro stadium, grandstand + crowd, flags, fictional billboards, Kopje backdrop (GAME_DESIGN_PLAN §2.7–2.8 + TERRAIN_RESEARCH.md)
 - [x] T10 (see log; TT solo + sectors/medals/credits, records per track+mode+car) — Circuit Race + Time Trial modes, per-track records
 - [x] T11 (see log; MenuFlow pass) — Main menu, Quick Race select, garage-lite
-- [ ] ★T13 — Nitro
-- [ ] ★T14 — Skid marks + tyre smoke
+- [x] ★T13 — Nitro
+- [x] ★T14 — Skid marks + tyre smoke
 - [ ] ★T15 — macOS player build (only if ≥ 3 GB free)
 - [ ] R3 — Final QA + morning summary (start by 07:35)
+
+## Orchestrator notes for R3
+- Test runs have written fake progress into PlayerPrefs (credits ~17k, TT records, migrated 0:35.33) and the anonymous Cloud Save. R3 must reset test-generated local progress (PlayerPrefs keys `sunscar.*`, `africa_racing.*`) so the owner starts clean, and note that the cloud slot may hold test values.
+- Race3Laps on Mbare needs `--args [420,2,3]`.

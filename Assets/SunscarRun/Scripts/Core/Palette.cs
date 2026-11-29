@@ -52,6 +52,12 @@ public static class Palette
     public static readonly Color Amber        = Hex("#F29F05"); // ABS / TCS pips
     public static readonly Color White        = Hex("#FFFFFF"); // neutral tint (sprites/materials keep their own colour)
 
+    // Juice (GAME_DESIGN_PLAN §6.1-§6.3): skid rubber, sparks (HDR x3 in the material), nitro flame
+    public static readonly Color SkidRubber   = Hex("#231E1F"); // skid marks on asphalt (alpha 0.55)
+    public static readonly Color SkidLaterite = Hex("#5E2C18"); // Road x ~0.52: skid marks on red dirt
+    public static readonly Color SparkHot     = Hex("#FFD36B");
+    public static readonly Color SparkCool    = Hex("#FF7A2B");
+
     // Mbare Street Circuit, Harare (GAME_DESIGN_PLAN §2.5): "Sun-baked low-poly Harare street race: flat-shaded
     // chunky blocks of concrete, tin and tarp, jacaranda purple and flag colours against warm charcoal asphalt."
     public static class Mbare

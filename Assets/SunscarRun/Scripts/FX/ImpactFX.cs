@@ -1,0 +1,162 @@
+using Unity.Cinemachine;
+using UnityEngine;
+
+// Impacts (GAME_DESIGN_PLAN §6.2). Barrier (any non-car contact whose normal is mostly horizontal) above 6 m/s:
+// 20-40 sparks at the contact, plus 80/s while scraping above 8 m/s. Car-to-car above 4 m/s: sparks x 0.5, thud,
+// shake x 0.5. Shake (player only, through the CinemachineImpulseSource on the car and the listeners on the race
+// cameras): amplitude clamp01((v_n - 3) / 25) x 0.7, 0.25 s. Thud / scrape tones are pre-baked (SynthClips).
+[RequireComponent(typeof(CarController))]
+public class ImpactFX : MonoBehaviour
+{
+    [Tooltip("Spark material (additive, HDR x3 tint so sparks clear the bloom threshold)")]
+    public Material sparkMaterial;
+    [Tooltip("Player only: camera shake + 2D audio")]
+    public CinemachineImpulseSource impulse;
+    public bool playAudio;
+    public float barrierMinSpeed = 6f, carMinSpeed = 4f, scrapeMinSpeed = 8f;
+
+    public int LastImpactFrame { get; private set; } = -1;
+    public int LastImpulseFrame { get; private set; } = -1;
+    public float LastImpulseAmplitude { get; private set; }
+    public float LastNormalSpeed { get; private set; }
+    public int SparksEmitted { get; private set; }
+    /// <summary>Time.time of the last v_n > 15 m/s hit (HUD speed-text shake).</summary>
+    public float LastBigHitTime { get; private set; } = -10f;
+
+    CarController car;
+    NitroSystem nitro;
+    ParticleSystem sparks;
+    AudioSource oneShot, scrape;
+    static AudioClip concreteClip, carClip, scrapeClip;
+    float scrapeAcc, scrapeTarget, lastThud = -1f;
+    int scrapeFrame = -1;
+
+    void Awake()
+    {
+        car = GetComponent<CarController>();
+        nitro = GetComponent<NitroSystem>();
+        if (sparkMaterial) sparks = BuildSparks();
+        if (impulse)
+        {
+            var d = impulse.ImpulseDefinition;
+            d.ImpulseType = CinemachineImpulseDefinition.ImpulseTypes.Uniform;
+            d.ImpulseShape = CinemachineImpulseDefinition.ImpulseShapes.Bump;
+            d.ImpulseDuration = 0.25f;
+            impulse.ImpulseDefinition = d;
+            impulse.DefaultVelocity = new Vector3(0.6f, -1f, 0f);
+        }
+        if (playAudio)
+        {
+            if (!concreteClip) { concreteClip = SynthClips.ImpactConcrete(); carClip = SynthClips.ImpactCar(); scrapeClip = SynthClips.ScrapeLoop(); }
+            var go = new GameObject("Impact Audio");
+            go.transform.SetParent(transform, false);
+            oneShot = go.AddComponent<AudioSource>(); oneShot.playOnAwake = false; oneShot.spatialBlend = 0f;
+            scrape = go.AddComponent<AudioSource>(); scrape.playOnAwake = false; scrape.loop = true; scrape.clip = scrapeClip; scrape.spatialBlend = 0f; scrape.volume = 0f;
+        }
+    }
+
+    ParticleSystem BuildSparks()
+    {
+        var go = new GameObject("Sparks");
+        go.transform.SetParent(transform, false);
+        var ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = ps.main;
+        main.loop = true; main.playOnAwake = true;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.25f, 0.35f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(6f, 12f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.03f, 0.06f);
+        main.startColor = Palette.SparkHot;
+        main.gravityModifier = 1f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 200;
+        var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Hemisphere; shape.radius = 0.05f;
+        var em = ps.emission; em.rateOverTime = 0f;
+        var col = ps.colorOverLifetime; col.enabled = true;
+        var g = new Gradient();
+        g.SetKeys(new[] { new GradientColorKey(Palette.SparkHot, 0f), new GradientColorKey(Palette.SparkCool, 1f) },
+                  new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.6f), new GradientAlphaKey(0f, 1f) });
+        col.color = g;
+        var r = go.GetComponent<ParticleSystemRenderer>();
+        r.renderMode = ParticleSystemRenderMode.Stretch; r.velocityScale = 0.05f; r.lengthScale = 2f;
+        r.sharedMaterial = sparkMaterial;
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
+        ps.Play();
+        return ps;
+    }
+
+    static bool IsCar(Collision c, out CarController other)
+    {
+        other = c.rigidbody ? c.rigidbody.GetComponent<CarController>() : null;
+        return other;
+    }
+
+    void Burst(Vector3 point, Vector3 normal, int count)
+    {
+        if (!sparks || count <= 0) return;
+        var t = sparks.transform;
+        t.SetPositionAndRotation(point, Quaternion.LookRotation(normal));
+        sparks.Emit(count);
+        SparksEmitted += count;
+    }
+
+    void OnCollisionEnter(Collision c)
+    {
+        if (c.contactCount == 0) return;
+        var cp = c.GetContact(0);
+        bool isCar = IsCar(c, out _);
+        if (!isCar && Mathf.Abs(cp.normal.y) > 0.6f) return;   // ground / curb tops
+        Vector3 rel = c.relativeVelocity;
+        float vn = Mathf.Abs(Vector3.Dot(rel, cp.normal));
+        float v = rel.magnitude;
+        float min = isCar ? carMinSpeed : barrierMinSpeed;
+        if (v < min) return;
+        if (!isCar && nitro) nitro.NotifyWallHit();
+        LastImpactFrame = Time.frameCount;
+        LastNormalSpeed = vn;
+        float k = isCar ? 0.5f : 1f;
+        int n = Mathf.RoundToInt(Mathf.Lerp(20f, 40f, Mathf.Clamp01((v - min) / 20f)) * k);
+        Burst(cp.point, cp.normal, n);
+        float amp = Mathf.Clamp01((vn - 3f) / 25f) * 0.7f * k;
+        if (impulse && amp > 0.001f)
+        {
+            impulse.GenerateImpulseWithForce(amp);
+            LastImpulseFrame = Time.frameCount; LastImpulseAmplitude = amp;
+        }
+        if (vn > 15f) LastBigHitTime = Time.time;
+        if (oneShot && Time.time - lastThud > 0.08f)
+        {
+            lastThud = Time.time;
+            float vol = Mathf.Clamp01(0.25f + vn / 20f) * AudioMix.Master * AudioMix.Sfx;
+            oneShot.pitch = isCar ? 1f : Random.Range(0.92f, 1.08f);
+            oneShot.PlayOneShot(isCar ? carClip : concreteClip, vol);
+        }
+    }
+
+    void OnCollisionStay(Collision c)
+    {
+        if (c.contactCount == 0) return;
+        var cp = c.GetContact(0);
+        bool isCar = IsCar(c, out _);
+        if (!isCar && Mathf.Abs(cp.normal.y) > 0.6f) return;
+        Vector3 rel = c.relativeVelocity;
+        float tangential = Vector3.ProjectOnPlane(rel, cp.normal).magnitude;
+        if (!isCar && nitro) nitro.NotifyWallHit();
+        if (tangential < scrapeMinSpeed) return;
+        scrapeAcc += 80f * (isCar ? 0.5f : 1f) * Time.fixedDeltaTime;
+        int n = (int)scrapeAcc;
+        if (n > 0) { scrapeAcc -= n; Burst(cp.point, cp.normal, n); }
+        scrapeTarget = Mathf.Max(scrapeTarget, Mathf.Clamp01(tangential / 30f));
+        scrapeFrame = Time.frameCount;
+    }
+
+    void Update()
+    {
+        if (!scrape) return;
+        if (Time.frameCount - scrapeFrame > 2) scrapeTarget = 0f;
+        float target = scrapeTarget * 0.6f * AudioMix.Master * AudioMix.Sfx;
+        scrape.volume = Mathf.MoveTowards(scrape.volume, target, Time.deltaTime * 4f);
+        if (scrape.volume > 0.001f && !scrape.isPlaying) scrape.Play();
+        else if (scrape.volume <= 0.001f && scrape.isPlaying) scrape.Stop();
+    }
+}
