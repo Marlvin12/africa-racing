@@ -1,0 +1,3 @@
+"Modular Slums" by alexferrart3D (https://sketchfab.com/alexferrart3D) — CC Attribution — https://sketchfab.com/3d-models/modular-slums-e2b6f532e1fe4f7280890971d78183f4
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified: textures repainted to a clean primer and tinted (prep_retexture.py --preset slums); some modules excluded.

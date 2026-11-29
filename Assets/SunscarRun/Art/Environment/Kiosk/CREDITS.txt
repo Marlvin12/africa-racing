@@ -1,0 +1,3 @@
+"Simple 90's Kiosk" by Vagabondare (https://sketchfab.com/Vagabondare) — CC Attribution — https://sketchfab.com/3d-models/simple-90s-kiosk-a04e69a838054f7cb39a635943ab9b0d
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified: textures cleaned to primer, magazine-wall photo blurred (prep_retexture.py --preset kiosk).

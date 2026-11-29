@@ -19,7 +19,9 @@ prototype; de-badge/rename or license before any sale (see docs/ASSET_LIST.md).
 | ai_bmw_e36_m3 | BMW E36 M3 | [TinoD2](https://sketchfab.com/TinoD2) | CC BY 4.0 | https://sketchfab.com/3d-models/bmw-e36-m3-762b90efd3dc413cb61c3e3c8097b8ac | AI car — Kwame Asante #33 (Art/Vehicles/BMWE36M3) |
 | ai_koenigsegg_one1 | Koenigsegg One:1 | [OneSteven](https://sketchfab.com/OneSteven) | CC BY 4.0 | https://sketchfab.com/3d-models/koenigsegg-one1-b4e5a4c5fa5d4d45acd6715d3325254f | AI car — Amara Okafor #5 (Art/Vehicles/KoenigseggOne1) |
 
-## Downloaded, not yet in the game (staged in SketchfabStaging/, integrated in later tasks)
+## In the game (scenery, Assets/SunscarRun/Art/Environment/*, CREDITS.txt per folder)
+
+Modified copies: jacaranda = static copy + LOD1 + purple crown (prep_jacaranda.py); township modules, kiosk and crowd = repainted / brightened textures, kiosk magazine photo blurred (prep_retexture.py); kombi badge hidden at build time.
 
 | Asset | Title | Author | Licence | Source |
 |---|---|---|---|---|

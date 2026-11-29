@@ -1,0 +1,3 @@
+"Low Detail Animated Crowd" by shahriyarshahrabi (https://sketchfab.com/shahriyarshahrabi) — CC Attribution — https://sketchfab.com/3d-models/low-detail-animated-crowd-4fe76fdec12d456f9b0db06b45cc53d6
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified: atlas brightened (prep_retexture.py --preset crowd).

@@ -365,7 +365,7 @@ public class RaceHUD : MonoBehaviour
         switch (s)
         {
             case RaceState.Ready:
-                ShowPanel("AFRICA RACING",
+                ShowPanel("SUNSCAR RUN",
                     (loop.TimeTrial ? $"{TrackName}  ·  TIME TRIAL  ·  {(loop.Unlimited ? "unlimited laps" : $"{loop.laps} laps")}  ·  {MedalLine()}\n"
                                     : $"{TrackName}  ·  {loop.laps} laps  ·  {Mathf.Max(1, loop.Racers.Count)} cars, podium = P1–P{loop.podiumPlaces}\n") +
                     "W/S or ↑/↓  throttle & brake     A/D or ←/→  steer\nSpace  handbrake     Q/E  shift (M  auto)     F  reset\nC  camera     Esc  pause",

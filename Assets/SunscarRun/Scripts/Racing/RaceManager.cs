@@ -129,7 +129,7 @@ public class RaceManager : MonoBehaviour
         {
             var paint = car.GetComponent<CarPaint>();
             if (!paint) paint = car.gameObject.AddComponent<CarPaint>();
-            paint.color = GameSession.Paint.Value; paint.Apply();
+            paint.color = GameSession.Paint.Value; paint.solid = true; paint.Apply();
         }
         tracker = FindFirstObjectByType<PositionTracker>();
         if (car) car.InputEnabled = false;

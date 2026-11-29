@@ -8,9 +8,14 @@ public class CarPaint : MonoBehaviour
     public Color color = Color.white;
     [Tooltip("Material-name fragments (case-insensitive) of the body paint slots; set per car model by the builder")]
     public string[] slots = { "Carpaint" };
+    [Tooltip("Solid paint: the paint slots' base texture (e.g. a factory livery) is swapped for plain white, so the colour reads " +
+             "true instead of multiplying the livery (the GT3 R's dark livery turned every swatch navy). Player paint sets this.")]
+    public bool solid;
 
     static readonly int GltfBase = Shader.PropertyToID("baseColorFactor"); // glTFast shader graph
     static readonly int UrpBase = Shader.PropertyToID("_BaseColor");
+    static readonly int GltfTex = Shader.PropertyToID("baseColorTexture");
+    static readonly int UrpTex = Shader.PropertyToID("_BaseMap");
 
     void Awake() => Apply();
     void OnValidate() => Apply();
@@ -35,6 +40,11 @@ public class CarPaint : MonoBehaviour
                 r.GetPropertyBlock(mpb, i);
                 mpb.SetColor(GltfBase, color);
                 mpb.SetColor(UrpBase, color);
+                if (solid)
+                {
+                    if (mats[i].HasProperty(GltfTex) && mats[i].GetTexture(GltfTex)) mpb.SetTexture(GltfTex, Texture2D.whiteTexture);
+                    if (mats[i].HasProperty(UrpTex) && mats[i].GetTexture(UrpTex)) mpb.SetTexture(UrpTex, Texture2D.whiteTexture);
+                }
                 r.SetPropertyBlock(mpb, i);
             }
         }

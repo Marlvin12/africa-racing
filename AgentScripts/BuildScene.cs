@@ -46,9 +46,15 @@ public static class BuildScene
         return a + "\n" + b + "\n" + c + "\n" + d;
     }
 
+    // Sketchfab scenery models (SceneryAssets, docs/SCENERY_INTEGRATION_PLAN.md). true = primitive recipes only
+    // (fallback); each placement also falls back to its primitive recipe when its glb is not imported.
+    public static bool UsePrimitiveScenery = false;
+    static bool UseModel(string key) => !UsePrimitiveScenery && SceneryAssets.Available(key);
+
     static void BeginTrack(string folder)
     {
         log.Clear(); liteLogged = false;
+        SceneryAssets.ResetCache();
         barrierPm = null; carBodyPm = null; dustMat = null;
         gen = folder;
         carCfg = EnsureVehicleConfig();
@@ -60,6 +66,7 @@ public static class BuildScene
     public static string Savanna()
     {
         BeginTrack(Gen);
+        acaciaModels = 0;
 
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
@@ -139,7 +146,7 @@ public static class BuildScene
         {
             var p = new Vector3((float)(rng.NextDouble() * 900 - 450), 0, (float)(rng.NextDouble() * 900 - 450));
             if (MinDist(p, center) < keepOut) continue;
-            if (trees < 70) { Acacia(p, rng, matBark, matLeaf, scenery); trees++; }
+            if (trees < 70) { if (AcaciaAny(p, rng, matBark, matLeaf, scenery, MinDist(p, center) - keepOut)) trees++; }
             else { Kopje(p, rng, matRock, scenery); rocks++; }
         }
         // Termite mounds and rocks near the run-off for speed reference
@@ -149,8 +156,9 @@ public static class BuildScene
             Vector3 right = Vector3.Cross(Vector3.up, tangents[i]).normalized;
             var p = center[i] + right * side * (keepOut + 3f + (float)rng.NextDouble() * 8f);
             if (MinDist(p, center) < keepOut) continue;
-            if (i % 2 == 0) Acacia(p, rng, matBark, matLeaf, scenery); else Kopje(p, rng, matRock, scenery);
+            if (i % 2 == 0) AcaciaAny(p, rng, matBark, matLeaf, scenery, MinDist(p, center) - keepOut); else Kopje(p, rng, matRock, scenery);
         }
+        log.AppendLine($"scenery: {acaciaModels} Sketchfab acacias (primitive LOD1), {trees} scatter trees, {rocks} kopjes");
         // Distant ranges in the haze
         for (int i = 0; i < 26; i++)
         {
@@ -533,6 +541,31 @@ public static class BuildScene
         float best = float.MaxValue;
         for (int i = 0; i < c.Count; i += 2) best = Mathf.Min(best, (c[i] - p).sqrMagnitude);
         return Mathf.Sqrt(best);
+    }
+
+    // Sketchfab acacia (SceneryAssets "acacia", 8 m × scale) with the old primitive acacia as its LOD1; falls back to the
+    // primitive. `spare` = distance beyond the scatter keep-out: the model canopy reaches 7.4 m × scale from the trunk, so
+    // the scale is capped to keep the canopy outside the old 6 m margin (false = skipped).
+    static int acaciaModels;
+    static bool AcaciaAny(Vector3 p, System.Random rng, Material bark, Material leaf, Transform parent, float spare)
+    {
+        if (!UseModel("acacia")) { Acacia(p, rng, bark, leaf, parent); return true; }
+        float s = 0.8f + (float)rng.NextDouble() * 0.4f;
+        if (spare < 7.4f * s - 6f) { s = (spare + 6f) / 7.4f; if (s < 0.7f) return false; }
+        float yaw = (float)rng.NextDouble() * 360f;
+        var tmp = new GameObject("tmp").transform; tmp.SetParent(parent);
+        Acacia(p, rng, bark, leaf, tmp);
+        var prim = tmp.GetChild(0);
+        foreach (var c in prim.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+        var rs = prim.GetComponentsInChildren<Renderer>(true);
+        foreach (var r in rs) r.shadowCastingMode = ShadowCastingMode.Off;
+        var go = SceneryAssets.Place("acacia", p, yaw, s, parent, null, rs);
+        if (!go) { prim.SetParent(parent, true); Object.DestroyImmediate(tmp.gameObject); return true; }
+        prim.SetParent(go.transform, true); prim.name = "LOD1 (primitive)";
+        Object.DestroyImmediate(tmp.gameObject);
+        go.name = "Acacia";
+        acaciaModels++;
+        return true;
     }
 
     static void Acacia(Vector3 p, System.Random rng, Material bark, Material leaf, Transform parent)
@@ -1012,7 +1045,7 @@ public static class BuildScene
         impact.playAudio = isPlayer;
         if (isPlayer) impact.impulse = root.AddComponent<CinemachineImpulseSource>();
 
-        if (paint.HasValue && prof.paintSlots != null) { var cp = root.AddComponent<CarPaint>(); cp.slots = prof.paintSlots; cp.color = paint.Value; }
+        if (paint.HasValue && prof.paintSlots != null) { var cp = root.AddComponent<CarPaint>(); cp.slots = prof.paintSlots; cp.color = paint.Value; cp.solid = isPlayer; }
 
         root.transform.SetPositionAndRotation(pos + Vector3.up * 0.1f, Quaternion.LookRotation(fwd));
         return car;
@@ -1200,7 +1233,7 @@ public static class BuildScene
         carRoot.transform.SetParent(turntable, false);
         carRoot.transform.localPosition = Vector3.zero;
         carRoot.transform.localRotation = Quaternion.Euler(0, 35f, 0);
-        var paint = carRoot.AddComponent<CarPaint>(); paint.slots = PlayerCar.paintSlots; paint.color = Palette.CarPrimary;
+        var paint = carRoot.AddComponent<CarPaint>(); paint.slots = PlayerCar.paintSlots; paint.color = Palette.CarPrimary; paint.solid = true;
 
         // lights: warm key, violet-ish fill from the sky ambient, a rim from behind
         var keyGo = new GameObject("Key Light (warm)");
@@ -2073,6 +2106,23 @@ public static class BuildScene
         Material[] produce = { mRed, mOrng, mGreen, mYel };
         var root = new GameObject("Dressing").transform;
         var signs = new GameObject("Signs").transform; signs.SetParent(root);
+        var models = new GameObject("Models").transform; models.SetParent(root);
+        int modelViol = 0, modelCount = 0; string firstModelViol = "";
+        // keep-out for placed models (separate renderers, not in the merged groups): vertices below `below` m
+        void ModelCheck(GameObject go, float below)
+        {
+            int v = SceneryAssets.KeepOutViolations(go, Clear, below);
+            if (v > 0) { modelViol += v; if (firstModelViol == "") firstModelViol = $"{go.name} ({go.transform.position.x:F1},{go.transform.position.z:F1})"; }
+        }
+        // place a model at the current recipe matrix mbM (+ local offset), yaw = recipe yaw + yawOff
+        GameObject M(string key, Vector3 local, float yawOff = 0f, float scale = 1f, Color[] paints = null, float below = 4.5f)
+        {
+            var go = SceneryAssets.Place(key, mbM.MultiplyPoint3x4(local), mbM.rotation.eulerAngles.y + yawOff, scale, models, paints);
+            if (go) { modelCount++; ModelCheck(go, below); }
+            return go;
+        }
+        Color Livery() { double r = rng.NextDouble(); return r < 0.6 ? Palette.Mbare.LanePaint : r < 0.75 ? Palette.Mbare.KombiBlue : r < 0.85 ? Palette.Mbare.TarpGreen : r < 0.95 ? Palette.ZimYellow : Palette.Mbare.TarpRed; }
+        Color[] wallCols = { Palette.Mbare.PlasterOchre, Palette.Mbare.PlasterTerracotta, Palette.Mbare.PlasterMint };
 
         // ---------- recipes (§2.7); each writes parts into the current group at matrix mbM ----------
         void Stall(bool tall)
@@ -2091,6 +2141,27 @@ public static class BuildScene
             P(mWood, mbCube, new Vector3(rng.NextDouble() < 0.5 ? -1.75f : 1.75f, 0.25f, Rnd(-0.8f, 0.8f)), new Vector3(0.5f, 0.5f, 0.4f), Quaternion.Euler(0, Rnd(-20, 20), 0));
         }
         void Kombi(bool luggage)
+        {
+            if (UseModel("kombi") && M("kombi", Vector3.zero, 0f, 1f, new[] { Livery() }) != null) { KombiRack(luggage, -0.35f); return; }
+            KombiPrim(luggage);
+        }
+        void KombiRack(bool luggage, float dy)
+        {
+            foreach (float x in new[] { -0.9f, 0.9f }) P(mBlack, mbCube, new Vector3(x, 2.4f + dy, -0.2f), new Vector3(0.06f, 0.06f, 3.8f));
+            foreach (float z in new[] { -1.8f, -0.2f, 1.4f }) P(mBlack, mbCube, new Vector3(0, 2.3f + dy, z), new Vector3(1.86f, 0.06f, 0.06f));
+            foreach (var c in new[] { new Vector2(-0.9f, -2f), new Vector2(0.9f, -2f), new Vector2(-0.9f, 1.6f), new Vector2(0.9f, 1.6f) })
+                P(mBlack, mbCube, new Vector3(c.x, 2.25f + dy, c.y), new Vector3(0.06f, 0.3f, 0.06f));
+            if (luggage)
+            {
+                int k = 2 + rng.Next(3);
+                for (int j = 0; j < k; j++)
+                {
+                    var m = j % 2 == 0 ? tarps[rng.Next(tarps.Length)] : mWood;
+                    P(m, j % 2 == 0 ? mbSph : mbCube, new Vector3(Rnd(-0.5f, 0.5f), 2.6f + dy, -1.4f + j * 0.9f), new Vector3(Rnd(0.7f, 1.0f), Rnd(0.4f, 0.6f), Rnd(0.6f, 0.8f)));
+                }
+            }
+        }
+        void KombiPrim(bool luggage)
         {
             P(mWhite, mbCube, new Vector3(0, 1.3f, -0.2f), new Vector3(2.0f, 1.6f, 4.3f));
             P(mWhite, mbCube, new Vector3(0, 1.05f, 2.05f), new Vector3(1.98f, 1.2f, 0.7f), Quaternion.Euler(-25f, 0, 0));
@@ -2199,6 +2270,18 @@ public static class BuildScene
         // 20-person block (2 rows × 10) facing the track at spot; merged into one moving mesh with a Crowd bob.
         void CrowdBlock(string sector, Vector3 pos, Quaternion face, int people = 20, float tierRise = 0f)
         {
+            if (UseModel("crowd_row_front") && UseModel("crowd_row_mid"))
+            {
+                if (!Settle(ref pos, face, 8.8f, 1.6f, face * Vector3.back)) return;
+                int v = crowdBlocks++;
+                float fq = Rnd(0.6f, 1.4f), ph = Rnd(0f, 1f);
+                var a = SceneryAssets.PlaceCrowd("crowd_row_front", pos, face.eulerAngles.y, models, v);
+                var b = SceneryAssets.PlaceCrowd("crowd_row_mid", pos + face * new Vector3(0.8f, tierRise, -0.8f), face.eulerAngles.y, models, v + 1);
+                foreach (var go in new[] { a, b })
+                    if (go) { go.name = $"Crowd {v} {go.name}"; ModelCheck(go, 4.5f); modelCount++; var cr = go.AddComponent<Crowd>(); cr.freq = fq; cr.phase = ph + (go == b ? 0.3f : 0f); cr.amp = 0.05f; }
+                MbCount(sector, "spectators (model)", 12);
+                return;
+            }
             if (!Settle(ref pos, face, 7.4f, 1.6f, face * Vector3.back)) return;
             var g = MbBegin(sector, $"Crowd {crowdBlocks++}", false);
             g.moving = true; g.origin = Matrix4x4.TRS(pos, face, Vector3.one);
@@ -2223,8 +2306,24 @@ public static class BuildScene
         void PlaceTree(string sector, Vector3 pos, bool jac)
         {
             float cl = Clear(pos);
-            if (cl < 2.2f) { skipped++; return; }
+            bool model = jac && UseModel("jacaranda");
+            // model jacarandas: trunk >= 5 m from the wall face; the crown may overhang above 3.2 m (no colliders)
+            if (cl < (model ? 5f : 2.2f)) { skipped++; return; }
             float carpet = Mathf.Min(5f, cl - 1.7f);
+            if (model)
+            {
+                var go = SceneryAssets.Place("jacaranda", pos, Rnd(0, 360), Rnd(1.0f, 1.1f), models);
+                if (go)
+                {
+                    modelCount++; ModelCheck(go, 3.2f);
+                    MbBegin(sector, "Jacarandas");
+                    mbM = Matrix4x4.Translate(pos);
+                    if (carpet > 1.5f) P(mJacL, mbCyl, new Vector3(0, 0.06f, 0), new Vector3(carpet * 2f, 0.01f, carpet * 2f));
+                    mbM = Matrix4x4.identity;
+                    MbCount(sector, "jacarandas (model)");
+                    return;
+                }
+            }
             MbBegin(sector, jac ? "Jacarandas" : "Flamboyants");
             mbM = Matrix4x4.TRS(pos, Quaternion.Euler(0, Rnd(0, 360), 0), Vector3.one); Tree(jac, carpet); mbM = Matrix4x4.identity;
             MbCount(sector, jac ? "jacarandas" : "flamboyants");
@@ -2289,6 +2388,22 @@ public static class BuildScene
                 {
                     float s = 250f + k * 3.4f + (k >= 6 ? 6f : 0f);
                     var pos = Spot(s, -1, 1.5f + row * 4.2f, out var face);
+                    string[] sk = { "fruit_stall", "market_fish", "market_pottery" };
+                    int j = k / 2;
+                    string key = sk[(j + row) % 3];
+                    if (UseModel(key))
+                    {
+                        if (k % 2 == 1) continue;   // model stalls are ~4 m wide: every other slot (3.4 m pitch)
+                        int jj = j, rr = row;
+                        Place(S, "Market Stalls", "stalls (model)", pos, face, 4.4f, 3.6f, () =>
+                        {
+                            M(key, Vector3.zero);
+                            // hero vendors behind the front-row counters, facing the road
+                            if (rr == 0 && (jj == 0 || jj == 2 || jj == 3 || jj == 5) && UseModel("vendor_female")) { var vgo = M("vendor_female", new Vector3(0.6f, 0, -0.7f)); if (vgo) MbCount(S, "vendors"); }
+                            if (rr == 0 && (jj == 1 || jj == 4) && UseModel("vendor_male")) { var vgo = M("vendor_male", new Vector3(-0.5f, 0.70f, -0.7f)); if (vgo) MbCount(S, "vendors"); }
+                        });
+                        continue;
+                    }
                     Place(S, "Market Stalls", "stalls", pos, face, 4.2f, 3.2f, () => Stall(false));
                 }
             for (int k = 0; k < 6; k++) { var pos = Spot(330f + k * 25f, -1, 5f, out _); PlaceTree(S, pos, true); }
@@ -2451,6 +2566,18 @@ public static class BuildScene
             for (int k = 0; k < 4; k++)
             {
                 var pos = Spot(1460f + k * 22f, 1, 1.0f, out var face);
+                if (UseModel("kiosk") && UseModel("township_shop"))
+                {
+                    bool kiosk = k % 2 == 0; int kk = k;
+                    var pm = Place(S, "Tuckshops", kiosk ? "tuckshops (kiosk)" : "tuckshops (shop pair)", pos, face, kiosk ? 4.4f : 6.4f, kiosk ? 4.6f : 3.8f, () =>
+                    {
+                        if (kiosk) M("kiosk", Vector3.zero, 0f, 1f, new[] { wallCols[kk % 3], kk % 4 == 0 ? Palette.ZimYellow : Palette.Mbare.TarpRed, Palette.Mbare.TinGalv, Palette.Mbare.TarpBlue });
+                        else foreach (float x in new[] { -1.5f, 1.5f }) M("township_shop", new Vector3(x, 0, 0), 0f, 1f, new[] { x < 0 ? Palette.ZimYellow : Palette.Mbare.TarpBlue, Palette.Mbare.TinGalv });
+                    });
+                    if (pm.HasValue)
+                        MbText(signs, shops[k], pm.Value + face * (kiosk ? new Vector3(0, 2.55f, 2.15f) : new Vector3(0, 2.9f, 1.75f)), face * Quaternion.Euler(0, 180f, 0), new Vector2(kiosk ? 3.6f : 5.4f, 0.6f), Palette.Mbare.TarpRed, 4f);
+                    continue;
+                }
                 var placed = Place(S, "Tuckshops", "tuckshops", pos, face, 5.2f, 3.6f, () =>
                 {
                     P(plasters[k % 3], mbCube, new Vector3(0, 1.4f, 0), new Vector3(5f, 2.8f, 3.4f));
@@ -2462,6 +2589,16 @@ public static class BuildScene
                     MbText(signs, shops[k], placed.Value + face * new Vector3(0, 2.35f, 1.77f), face * Quaternion.Euler(0, 180f, 0), new Vector2(4.4f, 0.65f), Palette.Mbare.TarpRed, 4f);
             }
             for (int k = 0; k < 4; k++) Place(S, "Umbrellas", "vendor umbrellas", Spot(1455f + k * 22f, 1, 5.5f, out var f1), f1, 2.6f, 2.6f, () => Umbrella(tarps[k % 4]));
+            // parked cars between the tuckshops (generic traffic pack), parallel to the road
+            {
+                string[] cars = { "car_sedan", "car_pickup", "car_hatchback", "car_minivan", "car_wagon" };
+                for (int k = 0; k < 5; k++)
+                    if (UseModel(cars[k]))
+                    {
+                        string ck = cars[k];
+                        Place(S, "Parked Cars", "parked cars", Spot(1449f + k * 22f, 1, 1.2f, out var cf2), cf2 * Quaternion.Euler(0, 90f, 0), 2.3f, 5.4f, () => M(ck, Vector3.zero));
+                    }
+            }
             // second row of flats as a northern skyline
             for (int k = 0; k < 3; k++)
                 Place(S, "Flats", "flats (3-storey)", new Vector3(-60f - k * 70f, 0, 500f), Quaternion.identity, 42f, 15f, () => Flats(plasters[k], false));
@@ -2472,7 +2609,7 @@ public static class BuildScene
             // inside of the hairpin = left; walk the inside of both legs
             for (int k = 0; k < 8; k++) { var pos = Spot(1575f + k * 16f, -1, 4.5f, out _); PlaceTree(S, pos, true); }
             // T18: the avenue starts on the approach, on both sides, close behind the wall so the canopies overhang it
-            for (int k = 0; k < 6; k++) foreach (int sd in new[] { -1, 1 }) { var pos = Spot(1470f + k * 18f + (sd > 0 ? 9f : 0f), sd, 1.2f, out _); PlaceTree(S, pos, true); }
+            for (int k = 0; k < 6; k++) foreach (int sd in new[] { -1, 1 }) { var pos = Spot(1470f + k * 18f + (sd > 0 ? 9f : 0f), sd, UseModel("jacaranda") ? 3.8f : 1.2f, out _); PlaceTree(S, pos, true); }
             TyreStacks(S, 1600f, 1690f, 1);
             { var cp = Spot(1630f, 1, 3f, out var cf); CrowdBlock(S, cp, cf, 15); cp = Spot(1650f, 1, 3f, out cf); CrowdBlock(S, cp, cf, 15); }
             Place(S, "Flags", "flags", Spot(1665f, 1, 2f, out var ff), ff, 3.5f, 0.5f, () => Flag(6f));
@@ -2491,9 +2628,16 @@ public static class BuildScene
             {
                 var pos = Spot(1715f + k * 22f, 1, 5f, out var face);
                 var pl = plasters[rng.Next(3)];
+                int hk = k;
                 Place(S, "Houses", "single-storey houses", pos, face, 8.4f, 7.4f, () =>
                 {
-                    House(pl);
+                    if (UseModel("township_house") && UseModel("township_house_gate") && UseModel("township_house_steps"))
+                    {
+                        Color roof = hk % 4 == 3 ? Palette.Mbare.TinRust : Palette.Mbare.TinGalv;
+                        M("township_house", new Vector3(-1.45f, 0, 0), 0f, 1f, new[] { wallCols[hk % 3], roof });
+                        M(hk % 2 == 0 ? "township_house_gate" : "township_house_steps", new Vector3(1.45f, 0, 0), 0f, 1f, new[] { wallCols[(hk + 1) % 3] });
+                    }
+                    else House(pl);
                     var wall = k % 2 == 0 ? mYel : (k % 3 == 0 ? mBlue : mGreen);
                     P(wall, mbCube, new Vector3(0, 0.75f, 3.2f), new Vector3(8f, 1.5f, 0.2f));   // painted boundary wall
                 });
@@ -2566,6 +2710,8 @@ public static class BuildScene
         foreach (var kv in mbCounts) log.AppendLine($"dressing {kv.Key}: " + string.Join(", ", kv.Value.Select(x => $"{x.Value} {x.Key}")));
         int matCount = mbGroups.SelectMany(g => g.parts.Keys).Distinct().Count();
         log.AppendLine($"dressing totals: {renderers} merged renderers + {texts} TMP signs, {verts} verts, {matCount} materials, {crowdBlocks} crowd blocks, {skipped} placements skipped (keep-out), 0 colliders");
+        log.AppendLine($"scenery models: {modelCount} placed ({(UsePrimitiveScenery ? "primitive fallback forced" : "Sketchfab")}), {models.GetComponentsInChildren<Renderer>(true).Length} renderers, keep-out {modelViol} violations (jacaranda crowns checked below 3.2 m, others below 4.5 m){(modelViol == 0 ? "" : ", first " + firstModelViol)}");
+        violations += modelViol; if (firstViol == "" && modelViol > 0) firstViol = "model " + firstModelViol;
         bool ok = violations == 0;
         log.AppendLine($"keep-out assertion {(ok ? "PASSED" : "FAILED")}: every prop vertex below 4.5 m is > 1.5 m beyond the local outer wall face ({violations} violations{(ok ? "" : ", first " + firstViol)}); tyre stacks + ZESA wires exempt (wall line / overhead)");
         if (!ok) throw new System.Exception("Mbare keep-out violated: " + firstViol);
@@ -3415,6 +3561,35 @@ public static class BuildScene
         }
 
         // ================= flush: one mesh per group; keep-out + gorge assertion per vertex =================
+        // ---------- Sketchfab reuse (docs/SCENERY_INTEGRATION_PLAN.md §4.3): acacias among the mopane, a curio market by the hotel ----------
+        var vfModels = new GameObject("Models").transform; vfModels.SetParent(root);
+        int vfModelViol = 0;
+        bool VfModel(string key, Vector3 p, float yaw, float sc, string sector, string kind)
+        {
+            if (!UseModel(key)) return false;
+            var go = SceneryAssets.Place(key, p, yaw, sc, vfModels);
+            if (!go) return false;
+            vfModelViol += SceneryAssets.KeepOutViolations(go, Clear, 4.5f);
+            MbCount(sector, kind); return true;
+        }
+        for (int k = 0, placedA = 0; k < 80 && placedA < 8 && UseModel("acacia"); k++)
+        {
+            float s = Rnd(660f, 2040f); int i = Idx(WrapL(s, L)); int side = rng.NextDouble() < 0.5 ? -1 : 1;
+            float sc = Rnd(0.8f, 1.0f);
+            Vector3 p = center[i] + right[i] * side * (wallFace(i, side) + thick(i, side) + 1.6f + 7.4f * sc + Rnd(2f, 20f));
+            if (!Fits(p, 7.4f * sc + 0.5f)) continue;
+            if (VfModel("acacia", p, Rnd(0, 360), sc, "Mopane Woodland", "acacia (model)")) placedA++;
+        }
+        {
+            Vector3 hp = new Vector3(470f, 0, 225f);
+            string[] curio = { "market_pottery", "fruit_stall", "market_pottery", "market_pottery" };
+            for (int k = 0; k < 4; k++)
+            {
+                Vector3 p = hp + new Vector3(-13f, 0, -10.5f + k * 7f);
+                if (!Fits(p, 3f)) { skipped++; continue; }
+                VfModel(curio[k], p, 270f, 1f, "Hotel Terrace", "curio market stall (model)");
+            }
+        }
         int renderers = 0, verts = 0, violations = 0, floating = 0; string firstViol = "", firstFloat = "";
         var sectorRoots = new Dictionary<string, Transform>();
         foreach (var g in mbGroups)
@@ -3449,6 +3624,8 @@ public static class BuildScene
         foreach (var kv in mbCounts) log.AppendLine($"dressing {kv.Key}: " + string.Join(", ", kv.Value.Select(x => $"{x.Value} {x.Key}")));
         int matCount = mbGroups.SelectMany(g => g.parts.Keys).Distinct().Count();
         log.AppendLine($"dressing totals: {renderers} merged renderers, {verts} verts, {matCount} materials, {skipped} placements skipped (keep-out / gorge), 0 colliders");
+        if (vfModelViol > 0) { violations += vfModelViol; if (firstViol == "") firstViol = "Sketchfab models"; }
+        log.AppendLine($"scenery models: {vfModels.childCount} placed, keep-out {vfModelViol} violations");
         bool ok = violations == 0 && floating == 0;
         log.AppendLine($"keep-out assertion {(ok ? "PASSED" : "FAILED")}: prop vertices below 4.5 m > 1.5 m beyond the local outer wall face ({violations} violations{(violations == 0 ? "" : ", first " + firstViol)}); {floating} prop vertices over the gorge{(floating == 0 ? "" : ", first " + firstFloat)} (bridge exempt)");
         if (!ok) throw new System.Exception("VicFalls keep-out violated: " + firstViol + " " + firstFloat);
@@ -4173,6 +4350,35 @@ public static class BuildScene
         }
 
         // ================= flush: one mesh per group; keep-out assertion per vertex =================
+        // ---------- Sketchfab reuse (docs/SCENERY_INTEGRATION_PLAN.md §4.4): harbour market, crowd and minibus taxis on the Waterfront ----------
+        var ctModels = new GameObject("Models").transform; ctModels.SetParent(root);
+        int ctModelViol = 0;
+        {
+            string[] seq = { "market_fish", "fruit_stall", "market_fish", "kombi", "market_fish", "fruit_stall", "kombi", "crowd", "crowd" };
+            int q = 0;
+            for (int i = 0; i < n && q < seq.Length; i += 9)
+            {
+                if (sectorName(i) != "Waterfront Straight") continue;
+                foreach (int side in new[] { -1, 1 })
+                {
+                    if (q >= seq.Length) break;
+                    string key = seq[q];
+                    bool crowd = key == "crowd";
+                    float extra = crowd ? 1.6f : key == "kombi" ? 2.8f : 3.6f;
+                    Vector3 p = center[i] + right[i] * side * (wallFace(i, side) + thick(i, side) + 1.6f + extra);
+                    float yaw = Quaternion.LookRotation(-right[i] * side).eulerAngles.y;
+                    if (!Fits(p, crowd ? 4.6f : 3.4f)) continue;
+                    GameObject go = null;
+                    if (crowd) { if (UseModel("crowd_row_front")) { go = SceneryAssets.PlaceCrowd("crowd_row_front", p, yaw, ctModels, q); if (go) { var cr = go.AddComponent<Crowd>(); cr.freq = Rnd(0.6f, 1.4f); cr.phase = Rnd(0f, 1f); cr.amp = 0.05f; } } }
+                    else if (key == "kombi") { if (UseModel("kombi")) go = SceneryAssets.PlaceKombi(p, yaw + 90f, ctModels, q % 2 == 0 ? Palette.Mbare.LanePaint : Palette.Mbare.KombiBlue); }
+                    else if (UseModel(key)) go = SceneryAssets.Place(key, p, yaw, 1f, ctModels);
+                    q++;
+                    if (!go) continue;
+                    ctModelViol += SceneryAssets.KeepOutViolations(go, Clear, 4.5f);
+                    MbCount("Waterfront", crowd ? "spectators (model)" : key + " (model)", crowd ? 6 : 1);
+                }
+            }
+        }
         int renderers = 0, verts = 0, violations = 0; string firstViol = "";
         var sectorRoots = new Dictionary<string, Transform>();
         foreach (var g in mbGroups)
@@ -4204,6 +4410,8 @@ public static class BuildScene
         foreach (var kv in mbCounts) log.AppendLine($"dressing {kv.Key}: " + string.Join(", ", kv.Value.Select(x => $"{x.Value} {x.Key}")));
         int matCount = mbGroups.SelectMany(g => g.parts.Keys).Distinct().Count();
         log.AppendLine($"dressing totals: {renderers} merged renderers + 6 backdrop prisms, {verts} verts, {matCount} materials, {skipped} placements skipped (keep-out / sea), 0 colliders");
+        if (ctModelViol > 0) { violations += ctModelViol; if (firstViol == "") firstViol = "Sketchfab models"; }
+        log.AppendLine($"scenery models: {ctModels.childCount} placed, keep-out {ctModelViol} violations");
         bool ok = violations == 0;
         log.AppendLine($"keep-out assertion {(ok ? "PASSED" : "FAILED")}: prop vertices below 4.5 m > 1.5 m beyond the local outer wall face ({violations} violations{(ok ? "" : ", first " + firstViol)})");
         if (!ok) throw new System.Exception("CapeTown keep-out violated: " + firstViol);
@@ -4249,5 +4457,778 @@ public static class BuildScene
         foreach (var c in prof.components) AssetDatabase.AddObjectToAsset(c, prof);
         EditorUtility.SetDirty(prof);
         return prof;
+    }
+}
+
+// ================= SceneryAssets (inlined from AgentScripts/Staging/Scenery/SceneryAssets.cs: script run compiles one file) =================
+// SceneryAssets — places the Sketchfab scenery models (trees, kombis, township buildings, market stalls, crowd) from
+// BuildScene, replacing the primitive recipes. Staged here (outside Assets) while another agent owns the Editor; see
+// docs/SCENERY_INTEGRATION_PLAN.md for the import steps, the per-asset numbers and the replacement table.
+//
+// `unity command script run --file` compiles ONE file, so this class is meant to be PASTED at the end of
+// AgentScripts/BuildScene.cs (its usings are a subset of BuildScene's). It also compiles on its own for the dry run:
+//   unity command script run --file AgentScripts/Staging/Scenery/SceneryAssets.cs --entry SceneryAssets.Report --dry-run true
+//
+// What Place() does, per key (table below):
+//   * loads the imported glb prefab from Assets/SunscarRun/Art/Environment/<Name>/<file>.glb (glTFast importer);
+//   * keeps only the requested sub-objects (pack modules, one car of the traffic pack, one stall of the market pack);
+//   * fits it to a real size (height / length / fixed scale) from its VERTICES (renderer AABBs of rotated parts lie),
+//     puts the base centre on the origin (y = 0), applies the import yaw fix so the model's front faces +Z;
+//   * static props are baked ONCE per build into one mesh with a submesh per (material, paint channel), cached as
+//     Assets/Generated/Scenery/<key>.asset — 1 renderer per placement instead of 27 (kombi) / 205 (fruit stall) / 371
+//     (market pack). glTFast meshes are readable (BuildScene.BakeMesh already reads the car meshes);
+//   * paints channels with Palette colours through cached MATERIAL VARIANTS (saved .mat assets: serialized with the
+//     scene, SRP-Batcher friendly). MaterialPropertyBlocks are NOT saved with a scene; pass usePropertyBlock = true
+//     only together with a runtime re-applier (CarPaint does this for cars);
+//   * strips colliders (adds a trunk capsule only where the spec asks: Savanna acacias had trunk colliders), sets
+//     shadow casting, BatchingStatic where useful, and an optional LODGroup (LOD1 glb or caller renderers, cull %).
+// Crowd: PlaceCrowd() samples the walk clip at a per-variant time, bakes the skinned figures into ONE static mesh
+// (same idea as the primitive crowd blocks; add the Crowd bob component on the result), or keeps them animated.
+//
+// Pure editor code: no scene access at load time, nothing runs until called. C# 9-safe (no records/init/new()).
+
+public static class SceneryAssets
+{
+    public const string ArtEnv = "Assets/SunscarRun/Art/Environment/";
+    public const string GenDir = "Assets/Generated/Scenery";
+    const string GenMatDir = GenDir + "/Materials";
+
+    public enum Fit { Scale, Height, Length }   // Scale: target is a uniform scale; Length: longest horizontal side
+
+    public class Spec
+    {
+        public string key, path;
+        public Fit fit = Fit.Height;
+        public float target = 1f;              // metres (Height / Length) or the uniform scale (Scale)
+        public string[] keep;                  // tokens: renderer kept if it or an ancestor matches (null = all)
+        public string[] hide;                  // tokens: dropped after keep
+        public string carBody;                 // traffic pack: keep this body node + the wheel nodes nearest to it
+        public string[][] channels;            // paint channels: tokens per channel (see Match)
+        public Color[] defaultPaints;          // used when Place() gets no paints (primer assets must never stay white)
+        public bool primer;                    // prepped with prep_retexture.py (near-white primer textures)
+        public bool flatChannels;              // painted channels drop their texture entirely (flat colour)
+        public bool animated;                  // skinned + Legacy clip; never merged
+        public float cull = 0.01f;             // LODGroup cull height (screen fraction); 0 = no LODGroup
+        public string lod1Path;                // optional LOD1 glb (same keep/fit rules)
+        public float lod1At = 0.12f;           // LOD0 -> LOD1 transition height
+        public bool shadows = true;
+        public bool staticBatch = true;        // false for meshes repeated many times (instancing / SRP Batcher instead)
+        public float yaw;                      // import fix (deg about Y) so the front faces +Z
+        public bool alignLongAxisZ;            // rotate so the longest horizontal axis is Z (traffic pack cars)
+        public float trunkRadius;              // > 0: CapsuleCollider trunk (Savanna acacias had trunk colliders)
+        public System.Action<Transform> prep;  // fix-ups on the temp copy before baking (kombi wheels)
+        public string credit;
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Asset table. Paths are where the builder imports the files (plan §4). Sizes measured from the glb vertices.
+    // ------------------------------------------------------------------------------------------------------------
+    static string[] T(params string[] s) { return s; }
+    static string[][] C(params string[][] s) { return s; }
+    static Color[] P(params Color[] c) { return c; }
+
+    const string CrJac = "JACARANDA_TREE — RokoSama (CC BY 4.0)";
+    const string CrAca = "Acacia tree — evolveduk (CC BY 4.0)";
+    const string CrKombi = "Low Poly 2013 Toyota HiAce — Alvin.Woodly (CC BY 4.0)";
+    const string CrCars = "Generic passenger car pack — comrade1280 (CC BY 4.0)";
+    const string CrTown = "Modular Slums — alexferrart3D (CC BY 4.0), repainted";
+    const string CrKiosk = "Simple 90's Kiosk — Vagabondare (CC BY 4.0), repainted";
+    const string CrCrowd = "Low Detail Animated Crowd — shahriyarshahrabi (CC BY 4.0)";
+    const string CrPair = "Ps2 style Senegalese Casamance male and female — humansoftheworld (CC BY 4.0)";
+    const string CrFruit = "fruit market stall — Isa_van_den_Bosch (CC BY 4.0)";
+    const string CrMarket = "Market Props — shonesplash3 (CC BY 4.0)";
+
+    const string PJac = ArtEnv + "TreeJacaranda/tree_jacaranda_static.glb";      // prep_jacaranda.py --bloom
+    const string PJac1 = ArtEnv + "TreeJacaranda/tree_jacaranda_lod1.glb";
+    const string PAca = ArtEnv + "TreeAcacia/tree_acacia.glb";
+    const string PKombi = ArtEnv + "Kombi/kombi_toyota_hiace.glb";
+    const string PCars = ArtEnv + "TrafficCars/traffic_generic_cars.glb";
+    const string PTown = ArtEnv + "Township/township_modules.glb";              // prep_retexture.py --preset slums
+    const string PKiosk = ArtEnv + "Kiosk/building_kiosk_90s_clean.glb";        // prep_retexture.py --preset kiosk
+    const string PCrowd = ArtEnv + "Crowd/people_low_detail_crowd_bright.glb";  // prep_retexture.py --preset crowd
+    const string PPair = ArtEnv + "VendorsCasamance/people_casamance_pair.glb";
+    const string PFruit = ArtEnv + "MarketStall/prop_fruit_market_stall.glb";
+    const string PMarket = ArtEnv + "MarketProps/prop_market_props.glb";
+
+    // Market Props pack: three stalls side by side under node "Market" (polySurfaceNNN groups, no semantic names).
+    const string MkProduce = "polySurface433-435,polySurface440-480,polySurface500-511,polySurface544-649";
+    const string MkFish = "polySurface436-439,polySurface481,polySurface499,polySurface512-543,polySurface650-651";
+    const string MkPottery = "polySurface482-498";
+
+    static Dictionary<string, Spec> specs;
+    public static Dictionary<string, Spec> Specs { get { if (specs == null) specs = BuildTable(); return specs; } }
+
+    static Dictionary<string, Spec> BuildTable()
+    {
+        var l = new List<Spec>();
+        // ---- trees (staticBatch off: 20+ copies of 32k-tri meshes would bloat the static batch; SRP Batcher draws them)
+        l.Add(new Spec { key = "jacaranda", path = PJac, lod1Path = PJac1, fit = Fit.Height, target = 10f, cull = 0.025f, lod1At = 0.16f,
+            staticBatch = false, credit = CrJac });
+        l.Add(new Spec { key = "acacia", path = PAca, fit = Fit.Height, target = 8f, cull = 0.015f, lod1At = 0.10f, staticBatch = false,
+            trunkRadius = 0.3f, credit = CrAca });
+        // ---- kombi: body material "base" takes the livery; "secondary" (black trim) stays. Front = +Z already.
+        //      The BADGE CHROME mesh is the Toyota emblem + HIACE lettering (real brand marks): always hidden (−1.9k tris).
+        l.Add(new Spec { key = "kombi", path = PKombi, fit = Fit.Length, target = 4.7f, cull = 0.01f, lod1At = 0.10f, staticBatch = false,
+            hide = T("HiAce Body_BADGE*"), channels = C(T("mat:base")), defaultPaints = P(Palette.Mbare.LanePaint), prep = KombiWheels, credit = CrKombi });
+        // ---- traffic pack (real scale already ~1:1 after the pack's 0.00089 root scale; the turntable disc is dropped)
+        foreach (var kv in new[] { ("car_compact", "Compact Body"), ("car_coupe", "Coupe Body"), ("car_hatchback", "Hatchback Body"),
+                                   ("car_minivan", "minivan body"), ("car_offroad", "Offroad Body"), ("car_pickup", "Pickup Body"),
+                                   ("car_sedan", "Sedan Body"), ("car_sport", "Sport body"), ("car_suv", "SUV Body"), ("car_wagon", "Wagon Body") })
+            l.Add(new Spec { key = kv.Item1, path = PCars, carBody = kv.Item2, fit = Fit.Scale, target = 1f, alignLongAxisZ = true,
+                hide = T("Cylinder001"), cull = 0.01f, staticBatch = false, credit = CrCars });
+        // ---- township modules (2 m cubes; ×1.35 → 2.7 m storeys). Facades face +Z. One material per module, so a
+        //      channel = a set of modules. Columns E (open frame E1), F (holed F5) and B (cage grille B2) are not used.
+        Color[] town = P(Palette.Mbare.PlasterOchre, Palette.Mbare.TinGalv);
+        l.Add(new Spec { key = "township_shop", path = PTown, keep = T("A6_30", "A5_31"), fit = Fit.Scale, target = 1.35f, primer = true,
+            channels = C(T("A6_30"), T("A5_31")), defaultPaints = P(Palette.ZimYellow, Palette.Mbare.TinGalv), credit = CrTown });
+        l.Add(new Spec { key = "township_house", path = PTown, keep = T("C5_20", "C4_21"), fit = Fit.Scale, target = 1.35f, primer = true,
+            channels = C(T("C5_20"), T("C4_21")), defaultPaints = town, credit = CrTown });
+        l.Add(new Spec { key = "township_house_gate", path = PTown, keep = T("F6_4"), fit = Fit.Scale, target = 1.35f, primer = true,
+            channels = C(T("F6_4")), defaultPaints = P(Palette.Mbare.PlasterMint), credit = CrTown });
+        l.Add(new Spec { key = "township_house_steps", path = PTown, keep = T("B5_25"), fit = Fit.Scale, target = 1.35f, primer = true,
+            channels = C(T("B5_25")), defaultPaints = P(Palette.Mbare.PlasterTerracotta), credit = CrTown });
+        l.Add(new Spec { key = "township_block_a", path = PTown, keep = T("A6_30", "A5_31", "A4_32", "A3_33", "A2_34", "A1_35"), fit = Fit.Scale,
+            target = 1.35f, primer = true, channels = C(T("A6_30", "A4_32", "A2_34"), T("A5_31", "A3_33", "A1_35")), defaultPaints = town, credit = CrTown });
+        l.Add(new Spec { key = "township_block_c", path = PTown, keep = T("C5_20", "C4_21", "C3_22", "C2_23", "C1_24"), fit = Fit.Scale,
+            target = 1.35f, primer = true, channels = C(T("C5_20", "C3_22"), T("C4_21", "C2_23", "C1_24")), defaultPaints = town, credit = CrTown });
+        l.Add(new Spec { key = "township_block_g", path = PTown, keep = T("G4_0", "G3_1", "G2_2", "G1_3"), fit = Fit.Scale,
+            target = 1.35f, primer = true, channels = C(T("G4_0", "G2_2", "G1_3"), T("G3_1")), defaultPaints = town, credit = CrTown });
+        // ---- kiosk (tuckshop). Front (serving windows) = +Z. 5.6 × 4.3 × 6.0 m raw → 3.0 m tall.
+        l.Add(new Spec { key = "kiosk", path = PKiosk, fit = Fit.Height, target = 3.0f, primer = true,
+            channels = C(T("mat:hots3"), T("mat:met2", "mat:met4"), T("mat:material"), T("mat:metall")),
+            defaultPaints = P(Palette.Mbare.PlasterOchre, Palette.ZimYellow, Palette.Mbare.TinGalv, Palette.Mbare.TarpBlue), credit = CrKiosk });
+        // ---- market (fronts face -Z in both glbs → yaw 180 so the counter faces +Z = the road; verify in the first shot)
+        l.Add(new Spec { key = "fruit_stall", path = PFruit, fit = Fit.Height, target = 2.4f, yaw = 180f, cull = 0.01f, staticBatch = false, credit = CrFruit });
+        l.Add(new Spec { key = "market_produce", path = PMarket, keep = Range(MkProduce), fit = Fit.Height, target = 2.6f, yaw = 180f, cull = 0.01f, credit = CrMarket });
+        l.Add(new Spec { key = "market_fish", path = PMarket, keep = Range(MkFish), fit = Fit.Height, target = 2.6f, yaw = 180f, cull = 0.01f, credit = CrMarket });
+        l.Add(new Spec { key = "market_pottery", path = PMarket, keep = Range(MkPottery), fit = Fit.Height, target = 2.6f, yaw = 180f, cull = 0.01f, credit = CrMarket });
+        // ---- people. Crowd rows: 6 figures each, 1.6 m apart (x), facing +Z, walk-in-place clip 1.2 s.
+        l.Add(new Spec { key = "crowd_row_front", path = PCrowd, keep = Arm(7, 12), fit = Fit.Height, target = 1.75f, animated = true,
+            shadows = false, cull = 0.02f, credit = CrCrowd });
+        l.Add(new Spec { key = "crowd_row_mid", path = PCrowd, keep = Arm(1, 6), fit = Fit.Height, target = 1.75f, animated = true,
+            shadows = false, cull = 0.02f, credit = CrCrowd });
+        l.Add(new Spec { key = "crowd_row_back", path = PCrowd, keep = Arm(13, 18), fit = Fit.Height, target = 1.75f, animated = true,
+            shadows = false, cull = 0.02f, credit = CrCrowd });
+        // Hero vendors (unlit PS2 style, 566-bone face rigs: keep to a handful). The male's jogger pants (Object_610)
+        // have corrupt vertex data in the glb (spans 17 m) and are always hidden: place him behind a counter.
+        l.Add(new Spec { key = "vendor_female", path = PPair, keep = T("Armature.F"), fit = Fit.Height, target = 1.7f, animated = true,
+            cull = 0.03f, credit = CrPair });
+        l.Add(new Spec { key = "vendor_male", path = PPair, keep = T("Armature"), hide = T("Object_610"), fit = Fit.Scale, target = 0.95f,
+            animated = true, cull = 0.03f, credit = CrPair });
+        var d = new Dictionary<string, Spec>();
+        foreach (var s in l) d[s.key] = s;
+        return d;
+    }
+
+    static string[] Arm(int a, int b)
+    {
+        var r = new List<string>();
+        for (int i = a; i <= b; i++) r.Add("Armature." + i.ToString("000"));
+        return r.ToArray();
+    }
+
+    // "polySurface433-435,polySurface500" -> exact tokens
+    static string[] Range(string s)
+    {
+        var r = new List<string>();
+        foreach (var part in s.Split(','))
+        {
+            int k = 0;
+            while (k < part.Length && !char.IsDigit(part[k])) k++;
+            string stem = part.Substring(0, k);
+            var nums = part.Substring(k).Split('-');
+            int a = int.Parse(nums[0]), b = nums.Length > 1 ? int.Parse(nums[1]) : a;
+            for (int i = a; i <= b; i++) r.Add(stem + i);
+        }
+        return r.ToArray();
+    }
+
+    public static string[] Credits() { return Specs.Values.Select(s => s.credit).Where(c => !string.IsNullOrEmpty(c)).Distinct().ToArray(); }
+
+    public static bool Available(string key)
+    {
+        Spec s;
+        return Specs.TryGetValue(key, out s) && AssetDatabase.LoadAssetAtPath<GameObject>(s.path) != null;
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Baking: one normalised mesh per key per build.
+    // ------------------------------------------------------------------------------------------------------------
+    class Baked
+    {
+        public Mesh mesh, lod1;
+        public Material[] mats, lod1Mats;
+        public int[] channel, lod1Channel;   // per submesh: paint channel (-1 = none)
+        public Vector3 size;                 // fitted size (m)
+        public float factor;                 // applied uniform scale
+        public long tris;
+    }
+
+    static readonly Dictionary<string, Baked> baked = new Dictionary<string, Baked>();
+    static readonly Dictionary<string, Material> painted = new Dictionary<string, Material>();
+
+    // Call at the start of each track build (BeginTrack) so meshes/materials are re-baked once per build.
+    public static void ResetCache() { baked.Clear(); painted.Clear(); }
+
+    static bool Match(string token, string name)
+    {
+        if (string.IsNullOrEmpty(token) || name == null) return false;
+        if (token.EndsWith("*")) return name.StartsWith(token.Substring(0, token.Length - 1), System.StringComparison.OrdinalIgnoreCase);
+        return string.Equals(token, name, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool NodeMatch(Transform t, Transform stop, string[] tokens)
+    {
+        if (tokens == null) return false;
+        for (var p = t; p != null && p != stop; p = p.parent)
+            foreach (var k in tokens) if (!k.StartsWith("mat:") && Match(k, p.name)) return true;
+        return false;
+    }
+
+    static int ChannelOf(Spec s, Renderer r, Material m, Transform root)
+    {
+        if (s.channels == null) return -1;
+        for (int c = 0; c < s.channels.Length; c++)
+            foreach (var k in s.channels[c])
+            {
+                if (k.StartsWith("mat:")) { if (m && Match(k.Substring(4), m.name)) return c; }
+                else if (NodeMatch(r.transform, root, new[] { k })) return c;
+            }
+        return -1;
+    }
+
+    // Temp copy of the asset with only the wanted renderers left; spec.prep applied. Caller destroys it.
+    static GameObject TempCopy(Spec s, string path)
+    {
+        var src = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        if (!src) return null;
+        var go = (GameObject)Object.Instantiate(src);
+        go.name = "tmp " + s.key;
+        // keep the prefab root's own rotation + scale: glTFast puts the Sketchfab Z-up root (and the traffic pack's
+        // 0.00089 scale) on the prefab root itself; overwriting them lays models on their side / at 1000x.
+        go.transform.SetPositionAndRotation(Vector3.zero, Quaternion.Euler(0, s.yaw, 0) * src.transform.rotation);
+        go.transform.localScale = src.transform.localScale;
+        Prune(s, go.transform);
+        if (s.prep != null) s.prep(go.transform);
+        return go;
+    }
+
+    static void Prune(Spec s, Transform root)
+    {
+        HashSet<Transform> carKeep = null;
+        if (!string.IsNullOrEmpty(s.carBody)) carKeep = CarParts(root, s.carBody);
+        foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+        {
+            bool keep = s.keep == null || NodeMatch(r.transform, root, s.keep);
+            if (carKeep != null) { keep = false; for (var p = r.transform; p != null && p != root; p = p.parent) if (carKeep.Contains(p)) { keep = true; break; } }
+            if (keep && NodeMatch(r.transform, root, s.hide)) keep = false;
+            if (keep) continue;
+            var mf = r.GetComponent<MeshFilter>();
+            Object.DestroyImmediate(r);
+            if (mf) Object.DestroyImmediate(mf);
+        }
+        foreach (var col in root.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
+    }
+
+    // Traffic pack: wheels are siblings of the bodies (names repeat between cars), so each wheel node goes to the
+    // body whose centre is nearest; the chosen body keeps its own.
+    static HashSet<Transform> CarParts(Transform root, string body)
+    {
+        var bodies = new List<Transform>(); var wheels = new List<Transform>();
+        foreach (var t in root.GetComponentsInChildren<Transform>(true))
+        {
+            if (t.GetComponentsInChildren<Renderer>(true).Length == 0) continue;
+            if (t.name.StartsWith("Wheel", System.StringComparison.OrdinalIgnoreCase) && t.GetComponent<Renderer>() == null) wheels.Add(t);
+            else if (t.name.IndexOf("body", System.StringComparison.OrdinalIgnoreCase) >= 0 && t.GetComponent<Renderer>() == null) bodies.Add(t);
+        }
+        var keep = new HashSet<Transform>();
+        var mine = bodies.FirstOrDefault(b => string.Equals(b.name, body, System.StringComparison.OrdinalIgnoreCase));
+        if (mine == null) { Debug.LogWarning("SceneryAssets: car body not found: " + body); return keep; }
+        keep.Add(mine);
+        foreach (var w in wheels)
+        {
+            Vector3 wc = Centre(w);
+            Transform best = null; float bd = float.MaxValue;
+            foreach (var b in bodies) { Vector3 d = Centre(b) - wc; d.y = 0; if (d.sqrMagnitude < bd) { bd = d.sqrMagnitude; best = b; } }
+            if (best == mine) keep.Add(w);
+        }
+        return keep;
+    }
+
+    static Vector3 Centre(Transform t)
+    {
+        var rs = t.GetComponentsInChildren<Renderer>(true);
+        var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
+        return b.center;
+    }
+
+    // Kombi: the source poses the front-right wheel steered ~22° and cambered, the rears cambered ~4.5°. Parked
+    // kombis get all four wheels square: left wheels copy the front-left pose, right wheels the same turned 180°.
+    static void KombiWheels(Transform root)
+    {
+        Transform fl = null;
+        var wheels = new List<Transform>();
+        foreach (var t in root.GetComponentsInChildren<Transform>(true))
+        {
+            string n = t.name.ToLowerInvariant();
+            if (!n.Contains("wheel") || t.GetComponent<Renderer>() != null) continue;
+            wheels.Add(t);
+            if (n.Contains("front left")) fl = t;
+        }
+        if (fl == null) { Debug.LogWarning("SceneryAssets: kombi front-left wheel not found; wheels left as imported"); return; }
+        Quaternion left = fl.rotation, right = Quaternion.AngleAxis(180f, root.up) * fl.rotation;
+        foreach (var w in wheels) if (w != fl) w.rotation = w.name.ToLowerInvariant().Contains("right") ? right : left;
+    }
+
+    // Vertex-accurate bounds of the kept renderers in `space` (renderer AABBs of rotated wheels/branches lie).
+    static Bounds VertexBounds(GameObject go, Matrix4x4 space, out List<Vector3> horiz)
+    {
+        bool any = false; var b = new Bounds(); horiz = new List<Vector3>();
+        foreach (var mf in go.GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (!mf.sharedMesh || !mf.GetComponent<Renderer>()) continue;
+            var m = space * mf.transform.localToWorldMatrix;
+            var v = mf.sharedMesh.vertices;
+            int step = Mathf.Max(1, v.Length / 4000);
+            for (int i = 0; i < v.Length; i++)
+            {
+                var p = m.MultiplyPoint3x4(v[i]);
+                if (!any) { b = new Bounds(p, Vector3.zero); any = true; } else b.Encapsulate(p);
+                if (i % step == 0) horiz.Add(p);
+            }
+        }
+        foreach (var sm in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            if (!sm.sharedMesh) continue;
+            var tmp = new Mesh(); sm.BakeMesh(tmp, false);
+            var m = space * Matrix4x4.TRS(sm.transform.position, sm.transform.rotation, Vector3.one);
+            foreach (var v in tmp.vertices) { var p = m.MultiplyPoint3x4(v); if (!any) { b = new Bounds(p, Vector3.zero); any = true; } else b.Encapsulate(p); }
+            Object.DestroyImmediate(tmp);
+        }
+        return b;
+    }
+
+    // Normalising matrix: yaw-align (optional) → base centre to origin → fit scale.
+    static Matrix4x4 Normaliser(Spec s, GameObject go, out Vector3 size, out float factor)
+    {
+        List<Vector3> pts;
+        var rot = Matrix4x4.identity;
+        if (s.alignLongAxisZ)
+        {
+            VertexBounds(go, Matrix4x4.identity, out pts);
+            float bestA = 0, bestW = float.MaxValue;
+            for (int a = 0; a < 180; a++)
+            {
+                var q = Quaternion.Euler(0, a, 0); float lo = float.MaxValue, hi = float.MinValue;
+                foreach (var p in pts) { float x = (q * p).x; if (x < lo) lo = x; if (x > hi) hi = x; }
+                if (hi - lo < bestW) { bestW = hi - lo; bestA = a; }
+            }
+            rot = Matrix4x4.Rotate(Quaternion.Euler(0, bestA, 0));
+        }
+        var b = VertexBounds(go, rot, out pts);
+        size = b.size;
+        switch (s.fit)
+        {
+            case Fit.Height: factor = s.target / Mathf.Max(0.001f, b.size.y); break;
+            case Fit.Length: factor = s.target / Mathf.Max(0.001f, Mathf.Max(b.size.x, b.size.z)); break;
+            default: factor = s.target; break;
+        }
+        size *= factor;
+        var baseCentre = new Vector3(b.center.x, b.min.y, b.center.z);
+        return Matrix4x4.Scale(Vector3.one * factor) * Matrix4x4.Translate(-baseCentre) * rot;
+    }
+
+    static Baked Bake(Spec s, bool save = true)
+    {
+        Baked bk;
+        if (baked.TryGetValue(s.key, out bk)) return bk;
+        bk = new Baked();
+        var go = TempCopy(s, s.path);
+        if (!go) return null;
+        try
+        {
+            Vector3 size; float factor;
+            var norm = Normaliser(s, go, out size, out factor);
+            bk.size = size; bk.factor = factor;
+            Combine(s, go, norm, out bk.mesh, out bk.mats, out bk.channel, out bk.tris);
+            if (!string.IsNullOrEmpty(s.lod1Path))
+            {
+                var g1 = TempCopy(s, s.lod1Path);
+                if (g1)
+                {
+                    try { long t1; Combine(s, g1, norm, out bk.lod1, out bk.lod1Mats, out bk.lod1Channel, out t1); }
+                    finally { Object.DestroyImmediate(g1); }
+                }
+            }
+        }
+        finally { Object.DestroyImmediate(go); }
+        if (save)
+        {
+            EnsureFolder(GenDir);
+            bk.mesh = SaveAsset(bk.mesh, GenDir + "/" + s.key + ".asset");
+            if (bk.lod1) bk.lod1 = SaveAsset(bk.lod1, GenDir + "/" + s.key + "_lod1.asset");
+            baked[s.key] = bk;
+        }
+        return bk;
+    }
+
+    static void Combine(Spec s, GameObject go, Matrix4x4 norm, out Mesh mesh, out Material[] mats, out int[] chans, out long tris)
+    {
+        var groups = new Dictionary<(Material, int), List<CombineInstance>>();
+        var order = new List<(Material, int)>();
+        tris = 0;
+        foreach (var r in go.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            var mf = r.GetComponent<MeshFilter>();
+            if (!mf || !mf.sharedMesh) continue;
+            var m = mf.sharedMesh; var sm = r.sharedMaterials;
+            for (int i = 0; i < m.subMeshCount; i++)
+            {
+                var mat = i < sm.Length ? sm[i] : null;
+                var k = (mat, ChannelOf(s, r, mat, go.transform));
+                List<CombineInstance> l;
+                if (!groups.TryGetValue(k, out l)) { groups[k] = l = new List<CombineInstance>(); order.Add(k); }
+                l.Add(new CombineInstance { mesh = m, subMeshIndex = i, transform = norm * r.transform.localToWorldMatrix });
+                tris += m.GetIndexCount(i) / 3;
+            }
+        }
+        var subs = new List<CombineInstance>();
+        foreach (var k in order)
+        {
+            var part = new Mesh { indexFormat = IndexFormat.UInt32 };
+            part.CombineMeshes(groups[k].ToArray(), true, true);
+            subs.Add(new CombineInstance { mesh = part, transform = Matrix4x4.identity });
+        }
+        // pick the index format BEFORE combining: changing it afterwards wiped the indices + submeshes (invisible models)
+        int vc = subs.Sum(c => c.mesh.vertexCount);
+        mesh = new Mesh { name = "Scn_" + s.key, indexFormat = vc < 65000 ? IndexFormat.UInt16 : IndexFormat.UInt32 };
+        mesh.CombineMeshes(subs.ToArray(), false, false);
+        foreach (var c in subs) Object.DestroyImmediate(c.mesh);
+        mesh.RecalculateBounds();
+        mats = order.Select(k => k.Item1).ToArray();
+        chans = order.Select(k => k.Item2).ToArray();
+    }
+
+    static Mesh SaveAsset(Mesh m, string path)
+    {
+        if (AssetDatabase.LoadAssetAtPath<Mesh>(path)) AssetDatabase.DeleteAsset(path);
+        AssetDatabase.CreateAsset(m, path);
+        return m;
+    }
+
+    static void EnsureFolder(string path)
+    {
+        if (AssetDatabase.IsValidFolder(path)) return;
+        int k = path.LastIndexOf('/');
+        EnsureFolder(path.Substring(0, k));
+        AssetDatabase.CreateFolder(path.Substring(0, k), path.Substring(k + 1));
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Paint: cached material variants (serialized), or a MaterialPropertyBlock (not serialized; see header).
+    // ------------------------------------------------------------------------------------------------------------
+    static readonly int GltfBase = Shader.PropertyToID("baseColorFactor");    // glTFast shader graphs
+    static readonly int UrpBase = Shader.PropertyToID("_BaseColor");          // URP Lit / Simple Lit
+    static readonly int GltfTex = Shader.PropertyToID("baseColorTexture");
+    static readonly int UrpTex = Shader.PropertyToID("_BaseMap");
+
+    public static Material Painted(Material src, Color c, bool flat)
+    {
+        if (!src) return null;
+        string key = src.GetInstanceID() + "_" + ColorUtility.ToHtmlStringRGB(c) + (flat ? "_flat" : "");
+        Material m;
+        if (painted.TryGetValue(key, out m) && m) return m;
+        m = new Material(src) { name = src.name + "_" + ColorUtility.ToHtmlStringRGB(c) + (flat ? "_flat" : "") };
+        if (m.HasProperty(GltfBase)) m.SetColor(GltfBase, c);
+        if (m.HasProperty(UrpBase)) m.SetColor(UrpBase, c);
+        if (flat) { if (m.HasProperty(GltfTex)) m.SetTexture(GltfTex, null); if (m.HasProperty(UrpTex)) m.SetTexture(UrpTex, null); }
+        m.enableInstancing = true;
+        EnsureFolder(GenMatDir);
+        string path = GenMatDir + "/" + Safe(m.name) + ".mat";
+        if (AssetDatabase.LoadAssetAtPath<Material>(path)) AssetDatabase.DeleteAsset(path);
+        AssetDatabase.CreateAsset(m, path);
+        painted[key] = m;
+        return m;
+    }
+
+    static string Safe(string s)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (char ch in s) sb.Append(char.IsLetterOrDigit(ch) || ch == '_' || ch == '-' ? ch : '_');
+        return sb.ToString();
+    }
+
+    static Material[] PaintSet(Spec s, Material[] mats, int[] chans, Color[] paints)
+    {
+        var res = (Material[])mats.Clone();
+        var p = (paints != null && paints.Length > 0) ? paints : s.defaultPaints;
+        if (p == null) return res;
+        for (int i = 0; i < res.Length; i++)
+            if (chans[i] >= 0 && chans[i] < p.Length) res[i] = Painted(mats[i], p[chans[i]], s.flatChannels);
+        return res;
+    }
+
+    // MPB variant (as CarPaint does). NOT saved in the scene: only for runtime use or with a re-applier component.
+    public static void PaintWithPropertyBlock(Renderer r, int submesh, Color c)
+    {
+        var mpb = new MaterialPropertyBlock();
+        r.GetPropertyBlock(mpb, submesh);
+        mpb.SetColor(GltfBase, c);
+        mpb.SetColor(UrpBase, c);
+        r.SetPropertyBlock(mpb, submesh);
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Placement
+    // ------------------------------------------------------------------------------------------------------------
+    // Places `key` with its base centre at pos (y as given; pass ground height), facing yawDeg (model front = +Z →
+    // the builder's `face` rotation works as is). scale multiplies the fitted size. paints: one colour per channel
+    // (null = the spec defaults). Returns the root, or null when the asset is not imported (caller falls back to the
+    // primitive recipe). lod1 / extraLod1: optional LOD1 renderers (e.g. the old primitive tree, built under root).
+    public static GameObject Place(string key, Vector3 pos, float yawDeg, float scale, Transform parent,
+                                   Color[] paints = null, Renderer[] extraLod1 = null, bool usePropertyBlock = false)
+    {
+        Spec s;
+        if (!Specs.TryGetValue(key, out s)) { Debug.LogWarning("SceneryAssets: unknown key " + key); return null; }
+        if (s.animated) return PlaceAnimated(s, pos, yawDeg, scale, parent);
+        var bk = Bake(s);
+        if (bk == null || !bk.mesh) return null;
+        var root = new GameObject(key);
+        root.transform.SetParent(parent, false);
+        root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0, yawDeg, 0));
+        root.transform.localScale = Vector3.one * scale;
+        var lod0 = Part(root.transform, "LOD0", bk.mesh, bk.mats, bk.channel, s, paints, usePropertyBlock, s.shadows);
+        MeshRenderer lod1 = null;
+        if (bk.lod1) lod1 = Part(root.transform, "LOD1", bk.lod1, bk.lod1Mats, bk.lod1Channel, s, paints, usePropertyBlock, false);
+        if (s.trunkRadius > 0f)
+        {
+            var cap = root.AddComponent<CapsuleCollider>();
+            float h = bk.size.y * 0.42f;   // crown underside ≈ 0.42 H on the acacia
+            cap.radius = s.trunkRadius; cap.height = h; cap.center = new Vector3(0, h / 2f, 0);
+        }
+        if (s.cull > 0f)
+        {
+            var lods = new List<LOD>();
+            var r1 = new List<Renderer>();
+            if (lod1) r1.Add(lod1);
+            if (extraLod1 != null) r1.AddRange(extraLod1.Where(r => r));
+            if (r1.Count > 0) { lods.Add(new LOD(s.lod1At, new Renderer[] { lod0 })); lods.Add(new LOD(s.cull, r1.ToArray())); }
+            else lods.Add(new LOD(s.cull, new Renderer[] { lod0 }));
+            var g = root.AddComponent<LODGroup>();
+            g.SetLODs(lods.ToArray());
+            g.RecalculateBounds();
+        }
+        var flags = s.staticBatch ? StaticEditorFlags.BatchingStatic : (StaticEditorFlags)0;
+        foreach (var t in root.GetComponentsInChildren<Transform>(true)) GameObjectUtility.SetStaticEditorFlags(t.gameObject, flags);
+        return root;
+    }
+
+    static MeshRenderer Part(Transform root, string name, Mesh mesh, Material[] mats, int[] chans, Spec s, Color[] paints, bool mpb, bool shadows)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(root, false);
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var r = go.AddComponent<MeshRenderer>();
+        if (mpb)
+        {
+            r.sharedMaterials = mats;
+            var p = (paints != null && paints.Length > 0) ? paints : s.defaultPaints;
+            if (p != null) for (int i = 0; i < chans.Length; i++) if (chans[i] >= 0 && chans[i] < p.Length) PaintWithPropertyBlock(r, i, p[chans[i]]);
+        }
+        else r.sharedMaterials = PaintSet(s, mats, chans, paints);
+        r.shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+        r.receiveShadows = true;
+        return r;
+    }
+
+    // Animated people: a prefab instance (unpacked so unused figures can be removed), fitted through a child
+    // transform, Legacy Animation left to play. Needs ConfigureImporters() (animationMethod = Legacy) first.
+    static GameObject PlaceAnimated(Spec s, Vector3 pos, float yawDeg, float scale, Transform parent)
+    {
+        var src = AssetDatabase.LoadAssetAtPath<GameObject>(s.path);
+        if (!src) return null;
+        var root = new GameObject(s.key);
+        root.transform.SetParent(parent, false);
+        root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0, yawDeg, 0));
+        root.transform.localScale = Vector3.one * scale;
+        var inst = (GameObject)PrefabUtility.InstantiatePrefab(src);
+        PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+        inst.transform.SetPositionAndRotation(Vector3.zero, Quaternion.Euler(0, s.yaw, 0));
+        inst.transform.localScale = Vector3.one;
+        Prune(s, inst.transform);
+        Vector3 size; float f;
+        var norm = Normaliser(s, inst, out size, out f);
+        inst.transform.SetParent(root.transform, false);
+        // norm = S(f) · T(-c): apply as child transform (rotation part is the yaw already on inst)
+        Vector3 c = -(Vector3)norm.GetColumn(3) / f;
+        inst.transform.localScale = Vector3.one * f;
+        inst.transform.localPosition = -c * f;
+        inst.transform.localRotation = Quaternion.Euler(0, s.yaw, 0);
+        foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+        {
+            r.shadowCastingMode = s.shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            var sk = r as SkinnedMeshRenderer;
+            if (sk) sk.updateWhenOffscreen = true;   // imported localBounds are in the 0.01-scaled bone space (cm): culled wrongly otherwise
+        }
+        if (s.cull > 0f)
+        {
+            var g = root.AddComponent<LODGroup>();
+            g.SetLODs(new[] { new LOD(s.cull, inst.GetComponentsInChildren<Renderer>(true)) });
+            g.RecalculateBounds();
+        }
+        return root;
+    }
+
+    // Crowd row baked to ONE static mesh at a sampled pose (variant picks the time): the cheap path that matches the
+    // existing merged crowd blocks (add the Crowd bob component on the returned root). animated = true keeps the
+    // skinned figures and the Legacy clip instead (12 skinned renderers per block).
+    public static GameObject PlaceCrowd(string key, Vector3 pos, float yawDeg, Transform parent, int variant = 0, bool animated = false)
+    {
+        Spec s;
+        if (!Specs.TryGetValue(key, out s)) return null;
+        if (animated) return PlaceAnimated(s, pos, yawDeg, 1f, parent);
+        string bkKey = key + "_pose" + (variant % 4);
+        Baked bk;
+        if (!baked.TryGetValue(bkKey, out bk))
+        {
+            var src = AssetDatabase.LoadAssetAtPath<GameObject>(s.path);
+            if (!src) return null;
+            var go = (GameObject)Object.Instantiate(src);
+            try
+            {
+                Prune(s, go.transform);
+                var clip = AssetDatabase.LoadAllAssetsAtPath(s.path).OfType<AnimationClip>().FirstOrDefault();
+                if (clip) clip.SampleAnimation(go, clip.length * ((variant % 4) * 0.25f + 0.1f));
+                Vector3 size; float f;
+                var norm = Normaliser(s, go, out size, out f);
+                bk = new Baked { size = size, factor = f };
+                var parts = new Dictionary<Material, List<CombineInstance>>();
+                foreach (var sm in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    if (!sm.sharedMesh) continue;
+                    var m = new Mesh(); sm.BakeMesh(m, false);   // false + TRS(pos,rot,1) = world (true double-applies the 0.01 armature scale)
+                    var tr = norm * Matrix4x4.TRS(sm.transform.position, sm.transform.rotation, Vector3.one);
+                    var mats = sm.sharedMaterials;
+                    for (int i = 0; i < m.subMeshCount; i++)
+                    {
+                        var mat = i < mats.Length ? mats[i] : null;
+                        List<CombineInstance> l;
+                        if (!parts.TryGetValue(mat, out l)) parts[mat] = l = new List<CombineInstance>();
+                        l.Add(new CombineInstance { mesh = m, subMeshIndex = i, transform = tr });
+                        bk.tris += m.GetIndexCount(i) / 3;
+                    }
+                }
+                var subs = new List<CombineInstance>();
+                var order = parts.Keys.ToList();
+                foreach (var mat in order) { var pm = new Mesh { indexFormat = IndexFormat.UInt32 }; pm.CombineMeshes(parts[mat].ToArray(), true, true); subs.Add(new CombineInstance { mesh = pm }); }
+                var mesh = new Mesh { name = "Scn_" + bkKey, indexFormat = IndexFormat.UInt32 };
+                mesh.CombineMeshes(subs.ToArray(), false, false);
+                foreach (var c in subs) Object.DestroyImmediate(c.mesh);
+                foreach (var l in parts.Values) foreach (var c in l.Select(x => x.mesh).Distinct().ToList()) Object.DestroyImmediate(c);
+                mesh.RecalculateBounds();   // BakeMesh normals are already correct
+                EnsureFolder(GenDir);
+                bk.mesh = SaveAsset(mesh, GenDir + "/" + bkKey + ".asset");
+                bk.mats = order.ToArray();
+                bk.channel = order.Select(x => -1).ToArray();
+                baked[bkKey] = bk;
+            }
+            finally { Object.DestroyImmediate(go); }
+        }
+        var root = new GameObject(key);
+        root.transform.SetParent(parent, false);
+        root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0, yawDeg, 0));
+        var r = Part(root.transform, "Figures", bk.mesh, bk.mats, bk.channel, s, null, false, s.shadows);
+        if (s.cull > 0f) { var g = root.AddComponent<LODGroup>(); g.SetLODs(new[] { new LOD(s.cull, new Renderer[] { r }) }); g.RecalculateBounds(); }
+        return root;
+    }
+
+    // Convenience: kombi with a livery colour (body "base" material); add the primitive roof rack/luggage on top.
+    public static GameObject PlaceKombi(Vector3 pos, float yawDeg, Transform parent, Color body)
+    {
+        return Place("kombi", pos, yawDeg, 1f, parent, new[] { body });
+    }
+
+    // Keep-out check for a placed model: every vertex below `below` metres must be ≥ minClear from the walls
+    // (BuildScene.MbDress Clear()). stride samples every n-th vertex. Returns the violation count.
+    public static int KeepOutViolations(GameObject placed, System.Func<Vector3, float> clear, float below = 4.5f, float minClear = 1.48f, int stride = 7)
+    {
+        int bad = 0;
+        foreach (var mf in placed.GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (!mf.sharedMesh) continue;
+            var r = mf.GetComponent<Renderer>(); if (!r || !r.enabled) continue;
+            var l2w = mf.transform.localToWorldMatrix; var v = mf.sharedMesh.vertices;
+            for (int i = 0; i < v.Length; i += stride) { var w = l2w.MultiplyPoint3x4(v[i]); if (w.y <= below && clear(w) < minClear) bad++; }
+        }
+        return bad;
+    }
+
+    // Size the caller can use for Settle()/FitsBox() footprints (fitted, before the placement scale).
+    public static Vector3 FittedSize(string key)
+    {
+        Spec s;
+        if (!Specs.TryGetValue(key, out s) || !Available(key)) return Vector3.zero;
+        if (s.animated)
+        {
+            var go = TempCopy(s, s.path);
+            try { Vector3 size; float f; Normaliser(s, go, out size, out f); return size; } finally { Object.DestroyImmediate(go); }
+        }
+        var bk = Bake(s);
+        return bk != null ? bk.size : Vector3.zero;
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Importer settings + report (run once after importing the glbs; both are safe to re-run).
+    // ------------------------------------------------------------------------------------------------------------
+    // glTFast ImportSettings.animationMethod: 0 None, 1 Legacy, 2 Mecanim. People → Legacy (auto-playing clip, and
+    // AnimationClip.SampleAnimation for the baked crowd poses); everything else → None (the jacaranda source had a
+    // 250-key morph clip; the cars were imported with 2 by the car agent and are not touched here).
+    public static string ConfigureImporters()
+    {
+        var sb = new System.Text.StringBuilder();
+        var paths = new Dictionary<string, int>();
+        foreach (var s in Specs.Values)
+        {
+            paths[s.path] = s.animated ? 1 : 0;
+            if (!string.IsNullOrEmpty(s.lod1Path)) paths[s.lod1Path] = 0;
+        }
+        foreach (var kv in paths)
+        {
+            var imp = AssetImporter.GetAtPath(kv.Key);
+            if (imp == null) { sb.AppendLine("missing " + kv.Key); continue; }
+            var so = new SerializedObject(imp);
+            var p = so.FindProperty("importSettings.animationMethod");
+            if (p == null) { sb.AppendLine("no importSettings.animationMethod on " + kv.Key + " (" + imp.GetType().Name + ")"); continue; }
+            if (p.intValue == kv.Value) { sb.AppendLine("ok " + kv.Key + " animationMethod=" + p.intValue); continue; }
+            p.intValue = kv.Value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            imp.SaveAndReimport();
+            sb.AppendLine("set " + kv.Key + " animationMethod=" + kv.Value + " (reimported)");
+        }
+        return sb.ToString();
+    }
+
+    // Read-only report: for each key — imported?, fitted size, scale factor, triangles, renderers before merge.
+    public static string Report()
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var s in Specs.Values)
+        {
+            var src = AssetDatabase.LoadAssetAtPath<GameObject>(s.path);
+            if (!src) { sb.AppendLine($"{s.key,-22} MISSING {s.path}"); continue; }
+            var go = TempCopy(s, s.path);
+            try
+            {
+                int rcount = go.GetComponentsInChildren<Renderer>(true).Length;
+                Vector3 size; float f;
+                Normaliser(s, go, out size, out f);
+                long tris = 0;
+                foreach (var mf in go.GetComponentsInChildren<MeshFilter>(true)) if (mf.sharedMesh && mf.GetComponent<Renderer>()) for (int i = 0; i < mf.sharedMesh.subMeshCount; i++) tris += mf.sharedMesh.GetIndexCount(i) / 3;
+                foreach (var sm in go.GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (sm.sharedMesh) for (int i = 0; i < sm.sharedMesh.subMeshCount; i++) tris += sm.sharedMesh.GetIndexCount(i) / 3;
+                sb.AppendLine($"{s.key,-22} size {size.x:F2}×{size.y:F2}×{size.z:F2} m  scale ×{f:F3}  tris {tris}  renderers {rcount}{(s.animated ? " (skinned)" : " -> 1 merged")}");
+            }
+            finally { Object.DestroyImmediate(go); }
+        }
+        return sb.ToString();
     }
 }

@@ -78,7 +78,7 @@ public class MainMenu : MonoBehaviour
     readonly List<TMP_Text> itemText = new List<TMP_Text>();
     TMP_Text pressEnter, creditsText, footer;
 
-    /// <summary>Car model attributions (Sketchfab, CC BY 4.0); the full list incl. non-car assets is docs/CREDITS.md.</summary>
+    /// <summary>Car + scenery model attributions (Sketchfab, CC BY 4.0); the full list incl. non-car assets is docs/CREDITS.md.</summary>
     public const string ModelCredits =
         "CREDITS — 3D car models from Sketchfab, CC BY 4.0 (creativecommons.org/licenses/by/4.0)\n" +
         "Porsche_911_GT3_R_Porsche_Motorsport — MattDoesBlender — sketchfab.com/3d-models/porsche-911-gt3-r-porsche-motorsport-a8e576ea58c3442ba51914717011546e\n" +
@@ -87,6 +87,8 @@ public class MainMenu : MonoBehaviour
         "Nissan Skyline R34 GT-R — Lexyc16 — sketchfab.com/3d-models/nissan-skyline-r34-gt-r-ff8fb2251dfa4bb9979e7022c5a6666c\n" +
         "BMW E36 M3 — TinoD2 — sketchfab.com/3d-models/bmw-e36-m3-762b90efd3dc413cb61c3e3c8097b8ac\n" +
         "Koenigsegg One:1 — OneSteven — sketchfab.com/3d-models/koenigsegg-one1-b4e5a4c5fa5d4d45acd6715d3325254f\n" +
+        "Scenery: JACARANDA_TREE — RokoSama · Acacia tree — evolveduk · Low Poly 2013 Toyota HiAce — Alvin.Woodly · Generic passenger car pack — comrade1280 · Modular Slums — alexferrart3D (repainted)\n" +
+        "Simple 90's Kiosk — Vagabondare (repainted) · Low Detail Animated Crowd — shahriyarshahrabi · Ps2 style Senegalese Casamance male and female — humansoftheworld · fruit market stall — Isa_van_den_Bosch · Market Props — shonesplash3\n" +
         "Brand names and liveries belong to their owners; prototype use only.";
     // Quick Race
     readonly Image[] trackCards = new Image[TrackInfos.Length];
@@ -383,6 +385,7 @@ public class MainMenu : MonoBehaviour
     {
         if (!carPaint) return;
         carPaint.color = Swatches[i].color;
+        carPaint.solid = true;
         carPaint.Apply();
     }
 

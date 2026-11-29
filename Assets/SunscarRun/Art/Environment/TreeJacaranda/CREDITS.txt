@@ -1,0 +1,3 @@
+"JACARANDA_TREE" by RokoSama (https://sketchfab.com/RokoSama) — CC Attribution — https://sketchfab.com/3d-models/jacaranda-tree-380a2c4bfa6d4ac5b73dc6b001651b4c
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified: static copy (wind morphs + animation removed), LOD1 decimated, crown recoloured to jacaranda purple (prep_jacaranda.py).
