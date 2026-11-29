@@ -6,7 +6,7 @@ Rules: one Unity-driving agent at a time · builder brief = TECH_PLAN §6.1 · r
 Status legend: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 
 - [x] B1 (00:40–00:58, commit 04651af) — AI opponents: RacingLine + AIDriver + PositionTracker + 5 AI Porsches on a 6-car grid + POS on HUD. Overlaps TECH_PLAN T06–T08; later tasks refine it rather than rewrite it.
-- [~] T01 — Ride height sign fix, persist 100 Hz (TimeManager.asset), ABS-lite + brake torque, slalom diagnosis, AgentScripts/Verify.cs harness
+- [x] T01 (commit below) — Ride height (rest drop = travel·(1−target), PhysX preloads springs), persist 100 Hz (TimeManager.asset), ABS-lite + brake torque, slalom diagnosis, AgentScripts/Verify.cs harness
 - [ ] T02 — Move code to Assets/SunscarRun (AssetDatabase.MoveAsset), VehicleConfig SO (GT3R)
 - [ ] T03 — Drivetrain (torque curve, 6-speed), aero drag/downforce, ABS/TC, feel tuning. DECISION: feel targets come from GAME_DESIGN_PLAN §1 (0–100 3.4 s, vmax 232 km/h, 100–0 30–38 m, gearbox bands §1.2, assists §1.3–1.4, tests §1.5) — not TECH_PLAN's 300 km/h. Savanna ×1.5 scaling is optional (skip if short on time).
 - [ ] T04 — HUD gear/RPM/shift light, RPM-driven engine audio, manual shifting

@@ -12,6 +12,8 @@ public class CarController : MonoBehaviour
     public WheelCollider[] wheels = new WheelCollider[4];
     public Transform[] wheelVisuals = new Transform[4];   // hub pivots of the model's wheels
     public float wheelRadius = 0.34f;
+    [Tooltip("Hub centres at rest, in the car root's local space (set by the scene builder)")]
+    public Vector3[] hubRestLocal = new Vector3[4];
 
     [Header("Mass")]
     public Vector3 centerOfMass = new Vector3(0f, 0.3f, 0.1f); // local, root is at ground level
@@ -20,7 +22,12 @@ public class CarController : MonoBehaviour
     public float topSpeed = 46f;            // m/s (~165 km/h)
     public float motorTorque = 2600f;       // N·m total at the wheels
     [Range(0f, 1f)] public float rearBias = 0.7f;
-    public float brakeTorque = 3200f;       // per wheel
+    public float brakeTorque = 1300f;       // average per wheel (front 1560 / rear 1040 at 60/40): 100-0 in ~34 m
+    [Range(0f, 1f)] public float frontBrakeShare = 0.6f;
+    [Tooltip("ABS-lite: a wheel whose forward slip is below -absSlip gets its brake scaled by absRelease")]
+    public float absSlip = 0.35f;           // just under the forward-friction extremum (0.4)
+    public float absRelease = 0.35f;
+    public bool abs = true;
     public float handbrakeTorque = 5000f;   // rear wheels
     public float reverseSpeed = 14f;
     public float coastBrake = 120f;         // engine braking per wheel when off throttle
@@ -51,6 +58,7 @@ public class CarController : MonoBehaviour
     public float Throttle { get; private set; }
     public bool Grounded { get; private set; }
     public bool Drifting { get; private set; }
+    public bool AbsActive { get; private set; }
     public bool Flipped => Vector3.Dot(transform.up, Vector3.up) < 0.3f;
 
     // External input override (tests, scripted drivers, future network input).
@@ -163,16 +171,22 @@ public class CarController : MonoBehaviour
         }
         else brake = coastBrake;
 
+        bool absNow = false;
         for (int i = 0; i < 4; i++)
         {
             bool rear = i >= 2;
             float share = (rear ? rearBias : 1f - rearBias) * 0.5f;
             float t = driveTorque * share;
+            bool hit = wheels[i].GetGroundHit(out var h);
             // Traction control: trim torque on a wheel that's spinning up
-            if (wheels[i].GetGroundHit(out var h) && Mathf.Abs(h.forwardSlip) > tractionSlip) t *= 0.5f;
+            if (hit && Mathf.Abs(h.forwardSlip) > tractionSlip) t *= 0.5f;
             wheels[i].motorTorque = t;
-            wheels[i].brakeTorque = brake + (rear && handbrake ? handbrakeTorque : 0f);
+            // Service brake split front/rear (brake is the per-wheel average); ABS-lite releases a locking wheel.
+            float b = brake * 2f * (rear ? 1f - frontBrakeShare : frontBrakeShare);
+            if (brake > coastBrake && abs && hit && h.forwardSlip < -absSlip && !(rear && handbrake)) { b *= absRelease; absNow = true; }
+            wheels[i].brakeTorque = b + (rear && handbrake ? handbrakeTorque : 0f);
         }
+        AbsActive = absNow;
 
         // Anti-roll bars (front and rear axles)
         AntiRoll(wheels[0], wheels[1]);

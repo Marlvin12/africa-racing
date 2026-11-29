@@ -532,9 +532,17 @@ public static class BuildScene
         // Built-in WheelColliders on their own objects (siblings of the visual pivots).
         // Starting values for a ~1300 kg GT car: 0.15 m travel, ~2 Hz ride, tyre force near CoM height.
         const float travel = 0.15f, spring = 50000f, damperRate = 4000f, target = 0.5f;
-        float sprung = rb.mass * 9.81f / 4f;
-        // Place each collider so the wheel settles exactly at the model's hub at rest.
-        float restDrop = travel * (1f - target) + sprung / spring;
+        // Per-axle sprung load from the CoM's position between the axles (CoM z +0.1 loads the front more).
+        var com = new Vector3(0f, 0.3f, 0.1f);
+        float zf = (hubs[0].z + hubs[1].z) * 0.5f, zr = (hubs[2].z + hubs[3].z) * 0.5f;
+        float frontFrac = Mathf.Clamp01((com.z - zr) / (zf - zr));
+        // Place each collider so the wheel settles exactly at the model's hub at rest. Measured (T01): PhysX
+        // preloads each spring with its sprung weight, so at rest the wheel sits AT targetPosition whatever the
+        // load: hub = pivot - travel*(1-target). The old "+ F/k" (and TECH_PLAN's "- F/k") both put it 0.06 m off.
+        // sagPerAxle is kept for the log / later tuning (it is what a non-preloaded spring would sag).
+        float Sag(int i) => rb.mass * 9.81f * (i < 2 ? frontFrac : 1f - frontFrac) * 0.5f / spring;
+        float RestDrop(int i) => travel * (1f - target);
+        float restDrop = RestDrop(0);
         var wcRoot = new GameObject("Wheel Colliders").transform;
         wcRoot.SetParent(root.transform, false);
         var wcs = new WheelCollider[4];
@@ -542,7 +550,7 @@ public static class BuildScene
         {
             var go = new GameObject("WheelCollider " + ids[i]);
             go.transform.SetParent(wcRoot, false);
-            go.transform.position = hubs[i] + Vector3.up * restDrop;
+            go.transform.position = hubs[i] + Vector3.up * RestDrop(i);
             var wc = go.AddComponent<WheelCollider>();
             wc.radius = radius;
             wc.mass = 25f;
@@ -555,8 +563,10 @@ public static class BuildScene
             wcs[i] = wc;
         }
         car.wheels = wcs;
-        car.centerOfMass = new Vector3(0f, 0.3f, 0.1f);
-        if (isPlayer) log.AppendLine($"wheel radius {radius:F2} m, rest drop {restDrop:F3} m, WheelColliders placed");
+        car.centerOfMass = com;
+        // Root is still at the origin with identity rotation here, so world hub positions are root-local.
+        car.hubRestLocal = (Vector3[])hubs.Clone();
+        if (isPlayer) log.AppendLine($"wheel radius {radius:F3} m, front load {frontFrac:P0}, rest drop {restDrop:F3} m (unpreloaded sag would be F {Sag(0):F3} / R {Sag(2):F3}), hub y {hubs[0].y:F3}, WheelColliders placed");
 
         // Dust from the rear
         var dustGo = new GameObject("Dust");
