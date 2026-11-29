@@ -229,3 +229,22 @@ Owner's ask: plan the game from docs/GDD_SunscarRun.md with agents, then build a
 - 16:41 — N2 DONE (a3f8ca2): terrain/haze/ground on 4 tracks, 0 corridor intrusions; tracks ~4/10 (skylines + mid-ground next). +400 MB generated meshes. Started R-N1 (perf, mesh compression, re-score).
 - 16:58 — Night heartbeat: R-N1 running; N1b (realistic trees/houses fetch) running; audit done (2c2a51d). Disk 11Gi free.
 - 17:05 — N1b DONE: realistic trees/houses prepped (67 MB), RealismAssets.cs staged; Bo-Kaap/mopane/protea/Cape Dutch have stand-ins (none free on Sketchfab).
+- 17:14 — OWNER ORDER: fix ALL 131 below-7 audit items, even if it takes 2 days. Campaign heartbeats added through Dec 1 (Nov 30 08:17→23:47, Dec 1 all day); tracker agent building docs/AUDIT_TRACKER.md (one row per item, batches, reviewer gate every 2 batches, DONE only when re-rated ≥ 7 with a capture).
+- 17:16 — OWNER: full autonomy of the laptop until tomorrow (owner away); use best judgement; may use the Fable model for agents where it helps (creative/art-direction/review). No Unity pauses needed for owner presence.
+- 17:20 — R-N1 DONE — PASS-WITH-NOTES for N2 (a3f8ca2). Owner's SunscarRun.app closed, but the Mac was on **battery** → perf numbers indicative (FIX-N1b). **Perf (PerfRace p95, Game view 843×465):** N2 as committed Mb 24.8 / Sv 15.2 / VF 13.4 / CT 22.9 ms (pre-N2 9.5 / 4.5 / 4.3 / 13.8) — the 64 terrain tiles × 96² quads (0.9–1.2 M tris per track) were the regression. **Fix (R-N1 commit):** Sv2Ground far-tile LOD (tiles > 200 m from every centreline sample → quads/4; 33–48 of 54–64 tiles), ground vertex colours off (URP Lit ignores them), Medium mesh compression + 16-bit indices on every SceneryV2 mesh (SceneryV2.Pack). Applied in place to the committed assets (same GUIDs, scenes untouched) and in BuildScene for rebuilds. After: Mb 9.2 / Sv 4.3 / VF 3.9 / CT 12.8 ms (CT max 28 ms MSAA spikes, known); ground tris Mb 1.18 M→575 k, Sv →350 k, VF 1.11 M→498 k, CT 920 k→384 k; batches 1.0–1.9 k. LOD seams: coarse/fine tile edges can leave small cracks ≥ 200 m out (hazed; not seen in captures). **Size:** Assets/Generated/SceneryV2 403 MB → 112 MB (near tile 1.43 MB → 0.44 MB, far tile 28 KB); merged-group meshes (M0xx) get Pack on the next rebuild only. .git 1.2 GB (objects 316 MB + lfs 873 MB); `git lfs prune` → 770 local objects, 770 retained (no remote, so every LFS object is "unpushed" and kept — prune cannot help until a remote exists; each SceneryV2 rebuild now adds ~110 MB, not ~400). **Regressions:** Race3Laps Mb [420,2,3] PASS P3 259.9 s 0 resets; Sv [400,2,4] PASS P3 132.0 s 0 resets; VF [520,2,4] PASS P6 299.6 s 0 resets; CT [560,2,4] PASS P3 337.3 s **1 reset** (worst drop 0.86 m → FIX-N1a); Hud, Cameras PASS (Mbare), MenuFlow PASS (fresh Play start from MainMenu). Console 0 new errors (cursor 707→723). **Colour:** Mbare ground read as orange desert sand → Sv2Ground material tint (0.78, 0.78, 0.88) (Cfg.groundTint, Mbare only): near ground now red-brown laterite; Savanna's terrain is pale beige already (its saturated orange is the run-off band, not N2 terrain) → left. **Code review (N2 diff = AgentScripts/BuildScene.cs only, editor build code):** no runtime/game-script changes, no Debug.Log, no hand-edited YAML, no files outside P, Scratch not committed; SceneryV2.Apply deletes and recreates its asset folder on every rebuild (new GUIDs each time → full LFS re-upload; acceptable now that it is ~110 MB). **Scores (rubric, fresh 1920×1080 captures Screenshots/RN1_<track>_{wide,chase}.png, compared with ArtRefs/):**
+
+| Criterion | Mbare | Savanna | Victoria Falls | Cape Town |
+|---|---|---|---|---|
+| Composition / silhouette | 3 | 3 | 4 | 4 |
+| Density and clustering | 3 | 2 | 3 | 3 |
+| Colour harmony | 4 | 4 | 4 | 4 |
+| Scale consistency | 4 | 3 | 3 | 3 |
+| Ground / terrain | 4 | 5 | 4 | 6 |
+| Vistas / landmarks | 3 | 2 | 4 | 3 |
+| Roadside detail | 5 | 3 | 3 | 4 |
+| Lighting integration | 5 | 4 | 4 | 4 |
+| Authenticity | 4 | 4 | 4 | 4 |
+| "Clean" factor | 3 | 3 | 3 | 3 |
+| **Mean** | **3.8** | **3.3** | **3.6** | **3.8** |
+
+  What still drags each track: Mbare — empty 50–400 m mid-ground (reads as open desert from height), 3 identical flats, stacked buses (N4); Savanna — pastel dome "mountains" and sparse props on a sand sea (N3/N4); VF — flat white falls planes, box gorge wall, lollipop trees (N3/N4); CT — box/pyramid Table Mountain, block Bo-Kaap, umbrella trees (N3/N4). Terrain itself works on CT/VF. Target ≥ 7 needs N3 + N4.

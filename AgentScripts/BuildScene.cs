@@ -7105,6 +7105,7 @@ public sealed class Sv2GroundSettings
     public float size = 1600f;               // metres
     public int tiles = 8;                    // tiles per side
     public int quads = 96;                   // quads per tile side (1600 / 8 / 96 = 2.08 m)
+    public float lodDist = 200f; public int lodStep = 4;   // R-N1: far tiles (> lodDist m from the centreline) get quads / lodStep
     public int seed = 1;
 
     // --- height ---
@@ -7133,7 +7134,7 @@ public sealed class Sv2GroundSettings
     // --- output ---
     public bool colliders = false;           // MeshCollider per tile (Savanna: the ground is drivable)
     public bool castShadows = false;         // ground receives, never casts (cheap)
-    public bool vertexColors = true;         // masks in vertex colours (R wear, G veg, B tint, A slope) for a custom blend shader; URP Lit ignores them — false saves 25 % per tile
+    public bool vertexColors = false;        // R-N1: off (unused by URP Lit; −25 % per tile). Masks in vertex colours (R wear, G veg, B tint, A slope) for a custom blend shader; URP Lit ignores them — false saves 25 % per tile
 }
 
 public sealed class Sv2GroundPalette
@@ -7234,12 +7235,15 @@ public sealed class Sv2Ground
     public List<Mesh> BuildMeshes(string namePrefix)
     {
         var meshes = new List<Mesh>();
-        float tileSize = s.size / s.tiles, q = tileSize / s.quads;
+        float tileSize = s.size / s.tiles;
         Vector2 o = s.centre - Vector2.one * s.size * 0.5f;
-        int vpr = s.quads + 1;
         for (int tz = 0; tz < s.tiles; tz++)
             for (int tx = 0; tx < s.tiles; tx++)
             {
+                // R-N1 LOD: tiles whose square is > lodDist (xz) from every centreline sample get quads / lodStep
+                float tdist = float.MaxValue; float x0 = o.x + tx * tileSize, z0 = o.y + tz * tileSize;
+                for (int i = 0; i < field.Count; i++) { var cp = field.Point(i); tdist = Mathf.Min(tdist, new Vector2(cp.x - Mathf.Clamp(cp.x, x0, x0 + tileSize), cp.z - Mathf.Clamp(cp.z, z0, z0 + tileSize)).magnitude); }
+                int tq = tdist > s.lodDist && s.quads % s.lodStep == 0 ? s.quads / s.lodStep : s.quads, vpr = tq + 1; float q = tileSize / tq;
                 var verts = new Vector3[vpr * vpr];
                 var cols = new Color[vpr * vpr];
                 var uv = new Vector2[vpr * vpr];
@@ -7255,9 +7259,9 @@ public sealed class Sv2Ground
                         solid[k] = s.hole == null || !s.hole(p);
                         cols[k] = Masks(p, hit, Vector3.up);   // slope patched after normals
                     }
-                var tris = new List<int>(s.quads * s.quads * 6);
-                for (int z = 0; z < s.quads; z++)
-                    for (int x = 0; x < s.quads; x++)
+                var tris = new List<int>(tq * tq * 6);
+                for (int z = 0; z < tq; z++)
+                    for (int x = 0; x < tq; x++)
                     {
                         int a = z * vpr + x, b = a + 1, c = a + vpr, d = c + 1;
                         if (!(solid[a] && solid[b] && solid[c] && solid[d])) continue;
@@ -7353,10 +7357,19 @@ public static class SceneryV2
         public string[] skipRoots = new string[0];   // subtrees left exactly as built (and pinned flat around)
         public string[] pinNames = new string[0];    // merged groups that stay rigid (relief fades to 0 around them)
         public Color fog; public float fogDensity;
+        public Color groundTint = Color.white;   // R-N1: material multiply on the baked macro map (Mbare read as orange desert sand)
         public string[] grassKeys; public int grassCap = 350;
     }
 
     static Color Hex(string h) { ColorUtility.TryParseHtmlString(h, out var c); return c; }
+    // R-N1: SceneryV2 meshes are ~400 MB of text YAML in LFS and every rebuild re-uploads them. Medium compression
+    // (quantised, ~mm error at these extents) roughly halves each asset; 16-bit indices where the vertex count allows.
+    public static Mesh Pack(Mesh m)
+    {
+        if (m.vertexCount <= 65000 && m.indexFormat == IndexFormat.UInt32) { var t = Enumerable.Range(0, m.subMeshCount).Select(i => m.GetTriangles(i)).ToArray(); m.indexFormat = IndexFormat.UInt16; for (int i = 0; i < t.Length; i++) m.SetTriangles(t[i], i); }
+        MeshUtility.SetMeshCompression(m, ModelImporterMeshCompression.Medium);
+        return m;
+    }
 
     static Cfg For(string id)
     {
@@ -7378,7 +7391,7 @@ public static class SceneryV2
                 pal = new Sv2GroundPalette { soil = Hex("#93573A"), soilAlt = Hex("#A08D74"), vegetation = Hex("#8E8650"), wear = Hex("#6B4A32"), rock = Hex("#8A8378"), macroTint = 0.08f },
                 detailSet = "laterite_red", albedoScale = 0.72f, oldGround = new[] { "Red Earth Ground" }, skipRoots = new[] { "Backdrop" },
                 pinNames = new[] { "Rufaro Stadium", "Grandstand", "Houses", "Market Stalls", "Market Parasols", "Netball", "Mural Wall", "Rank Shelters", "Catch Fence", "Billboards", "Banner Gantry", "ZESA Poles", "ZESA Lines", "Umbrellas", "Parked Kombis", "Rank Kombis", "Flags" },
-                fog = Hex("#E6D6BE"), fogDensity = 0.0019f, grassKeys = new[] { "dry_grass", "grass_mid" }, grassCap = 250
+                fog = Hex("#E6D6BE"), fogDensity = 0.0019f, groundTint = new Color(0.78f, 0.78f, 0.88f), grassKeys = new[] { "dry_grass", "grass_mid" }, grassCap = 250
             };
             case "vicfalls": return new Cfg
             {
@@ -7615,7 +7628,7 @@ public static class SceneryV2
             m.vertices = vs; m.RecalculateBounds();
             mv += vs.Length;
             string path = $"{dir}/M{merged.IndexOf(mf):D3}_{Safe(src.name)}.asset";
-            AssetDatabase.CreateAsset(m, path);
+            Pack(m); AssetDatabase.CreateAsset(m, path);
             mf.sharedMesh = m; mergedSrc.Add((mf, src));
             var mc = mf.GetComponent<MeshCollider>(); if (mc && mc.sharedMesh == src) mc.sharedMesh = m;
         }
@@ -7650,7 +7663,7 @@ public static class SceneryV2
         ti.sRGBTexture = true; ti.wrapMode = TextureWrapMode.Clamp; ti.anisoLevel = 8; ti.maxTextureSize = 2048; ti.textureCompression = TextureImporterCompression.CompressedHQ; ti.SaveAndReimport();
         var mat = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "Sv2Ground_" + id };
         mat.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(macroPath));
-        mat.SetColor("_BaseColor", Color.white); mat.SetFloat("_Smoothness", 0.06f); mat.SetFloat("_Metallic", 0f);
+        mat.SetColor("_BaseColor", c.groundTint); mat.SetFloat("_Smoothness", 0.06f); mat.SetFloat("_Metallic", 0f);
         var set = HDVisuals.Sets.FirstOrDefault(x => x.name == c.detailSet);
         if (set != null)
         {
@@ -7666,7 +7679,7 @@ public static class SceneryV2
         mat.enableInstancing = true;
         AssetDatabase.CreateAsset(mat, $"{dir}/Sv2Ground.mat");
         int nTile = 0;
-        var groundRoot = g.Spawn(root.transform, mat, m => { nTile++; AssetDatabase.CreateAsset(m, $"{dir}/{m.name}.asset"); return m; });
+        var groundRoot = g.Spawn(root.transform, mat, m => { nTile++; Pack(m); AssetDatabase.CreateAsset(m, $"{dir}/{m.name}.asset"); return m; });
         foreach (var r in groundRoot.GetComponentsInChildren<MeshRenderer>()) { r.staticShadowCaster = false; GameObjectUtility.SetStaticEditorFlags(r.gameObject, StaticEditorFlags.ReflectionProbeStatic | StaticEditorFlags.BatchingStatic); }
         int hidden = 0;
         foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))

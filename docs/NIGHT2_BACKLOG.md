@@ -19,7 +19,9 @@ Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 - [x] N2 (done 16:45; perf invalid — owner app running; looks still ~4/10, see log) — Terrain + haze + ground transitions on all 4 tracks (SceneryV2 terrain generator: flat at track, dip behind
       barrier, rising hills; per-track haze/fog colour script; dirt bands + contact shadows at wall/building bases;
       fix black grass alpha) — top-3 items of the doc
-- [~] R-N1 (started 16:4x) — Review gate (scores re-rated by the reviewer against the doc's rubric with captures)
+- [x] R-N1 (done 17:20; PASS-WITH-NOTES, see log) — Review gate (scores re-rated by the reviewer against the doc's rubric with captures)
+- [ ] FIX-N1a — Cape Town Race3Laps: 1 reset again (worst drop 0.86 m; N2 also 1, D10 had 0) — find the reset spot (prop/terrain/merged group near the line?) and the 2 props buried 0.44 m on the slope; target 0 resets
+- [ ] FIX-N1b — Perf re-check on AC power: R-N1 measured on BATTERY (Editor Game view 843×465); after the LOD fix p95 Mb 9.2 / Sv 4.3 / VF 3.9 / CT 12.8 ms (CT max 28 ms spikes = MSAA, known). Tris still 2–6 M (Mbare 6.1 M mean: non-terrain — shadows/merged scatter); re-measure at 1920×1080 on AC before N4 adds real trees/houses (budget LODs/impostors there)
 - [x] N1b (done 17:0x: 88 MB CC-BY; stone pines, rainforest broadleaf + ferns, woodland, rondavel, 2nd acacia, Mbare tin-roof/plaster houses, shops, balcony flats) — Realistic trees + houses asset fetch (owner 16:31: trees look fake — primitive umbrella/lollipop trees; houses are coloured blocks) → SketchfabStaging/realism, SCENERY_ART_DIRECTION '## N1b realism assets' (no Unity)
 - [ ] N3 — Skylines + landmarks (replace primitive skylines: layered ridges, real Table Mountain + flowing tablecloth,
       Lion's Head/Signal Hill, VicFalls separate cascades + rock + visible spray column, Mbare Kopje + CBD silhouette,
