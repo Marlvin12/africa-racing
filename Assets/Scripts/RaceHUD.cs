@@ -8,7 +8,7 @@ public class RaceHUD : MonoBehaviour
     public RaceLoop loop;
     public CarController car;
 
-    TMP_Text lapText, timeText, parText, speedText, bestText, bigText, subText;
+    TMP_Text lapText, timeText, parText, speedText, bestText, bigText, subText, hintText;
     GameObject panel;
     TMP_Text panelTitle, panelBody, panelHint;
     float bigTimer, bigPunch;
@@ -43,6 +43,9 @@ public class RaceHUD : MonoBehaviour
         // Center: big call-outs
         bigText = Label(root, "", 150, TextAlignmentOptions.Center, new Vector2(0, 120), Palette.Accent, FontStyles.Bold, true);
         subText = Label(root, "", 36, TextAlignmentOptions.Center, new Vector2(0, 20), Palette.CarSecondary, FontStyles.Normal, true);
+
+        // Stuck hint, bottom centre
+        hintText = Label(root, "", 34, TextAlignmentOptions.Center, new Vector2(0, -380), Palette.Accent, FontStyles.Bold, true);
 
         // Title / end / pause panel
         panel = Plate(root, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 460)).gameObject;
@@ -128,6 +131,9 @@ public class RaceHUD : MonoBehaviour
             ? Color.Lerp(Palette.Accent, Palette.Road, Mathf.PingPong(Time.time * 3f, 1f)) : Palette.Accent;
         bestText.text = $"BEST LAP {RaceLoop.FormatTime(loop.BestLap)}";
         if (car) speedText.text = Mathf.RoundToInt(car.SpeedKmh).ToString();
+
+        bool stuck = loop.State == RaceState.Running && loop.StuckSeconds > loop.stuckHintAfter;
+        hintText.text = stuck ? $"Stuck?  Hold  S  to reverse   ·   F  to reset   ({Mathf.CeilToInt(loop.autoResetAfter - loop.StuckSeconds)})" : "";
 
         bigTimer -= Time.unscaledDeltaTime;
         bigPunch = Mathf.MoveTowards(bigPunch, 0f, Time.unscaledDeltaTime * 4f);

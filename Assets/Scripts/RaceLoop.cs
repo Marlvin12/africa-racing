@@ -32,6 +32,8 @@ public class RaceLoop : MonoBehaviour
     public bool Paused { get; private set; }
     public float CountdownLeft { get; private set; }
     public float TimeLeft => Mathf.Max(0f, parSeconds - RaceTime);
+    public float StuckSeconds { get; private set; }   // how long the car has been crawling
+    public float stuckHintAfter = 2f, autoResetAfter = 6f;
 
     public event Action<RaceState> StateChanged;
     public event Action<int> CheckpointPassed;   // checkpoint index
@@ -123,6 +125,10 @@ public class RaceLoop : MonoBehaviour
             RaceTime += Time.deltaTime;
             if (RaceTime >= parSeconds) Lose();
             if (car && car.transform.position.y < -20f) ResetCarToCheckpoint();
+            // Stuck against a barrier or flipped: hint first, then put the car back on track.
+            bool crawling = car && ((car.SpeedKmh < 4f && Mathf.Abs(car.Throttle) > 0.1f) || Vector3.Dot(car.transform.up, Vector3.up) < 0.3f);
+            StuckSeconds = crawling ? StuckSeconds + Time.deltaTime : 0f;
+            if (StuckSeconds > autoResetAfter) { ResetCarToCheckpoint(); StuckSeconds = 0f; }
         }
     }
 

@@ -17,22 +17,22 @@ public class CarController : MonoBehaviour
 
     [Header("Suspension")]
     public float restLength = 0.5f;
-    public float springStrength = 32000f;
-    public float damper = 3200f;
+    public float springStrength = 60000f; // race-car stiff: body must not bottom out
+    public float damper = 5200f;
 
     [Header("Drive")]
     public float topSpeed = 38f;        // m/s (~137 km/h)
     public float engineForce = 9500f;
     public float brakeForce = 14000f;
-    public float reverseSpeed = 12f;
+    public float reverseSpeed = 14f;
     public float rollingDrag = 1.2f;
-    public float downforce = 4f;
+    public float downforce = 2f;
 
     [Header("Steering & grip")]
     public float maxSteerLow = 34f;
-    public float maxSteerHigh = 9f;
-    public float steerSpeed = 6f;
-    public float frontGrip = 0.9f;
+    public float maxSteerHigh = 15f;
+    public float steerSpeed = 8f;
+    public float frontGrip = 1.0f;
     public float rearGrip = 0.85f;
     public float driftRearGrip = 0.28f;
 
@@ -155,7 +155,7 @@ public class CarController : MonoBehaviour
             else if (throttle < -0.01f)
             {
                 if (fwdSpeed > 1f) drive = throttle * brakeForce / 4f;
-                else if (fwdSpeed > -reverseSpeed) drive = throttle * engineForce * 0.5f / 4f;
+                else if (fwdSpeed > -reverseSpeed) drive = throttle * engineForce * 0.7f / 4f;
             }
             else
             {

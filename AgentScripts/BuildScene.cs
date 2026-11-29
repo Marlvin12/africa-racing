@@ -35,6 +35,7 @@ public static class BuildScene
     public static string All()
     {
         log.Clear();
+        barrierPm = null;
         Directory.CreateDirectory(Gen);
         Directory.CreateDirectory(Gen + "/Materials");
         Directory.CreateDirectory(Gen + "/Meshes");
@@ -67,7 +68,7 @@ public static class BuildScene
         ground.AddComponent<MeshRenderer>().sharedMaterial = matSavanna;
         var gcol = ground.AddComponent<BoxCollider>();
         gcol.center = new Vector3(0, -0.5f, 0); gcol.size = new Vector3(1800, 1, 1800);
-        var gs = ground.AddComponent<Surface>(); gs.grip = 0.75f; gs.topSpeedFactor = 0.55f; gs.extraDrag = 0.6f;
+        var gs = ground.AddComponent<Surface>(); gs.grip = 0.85f; gs.topSpeedFactor = 0.7f; gs.extraDrag = 0.3f;
 
         // Road
         var road = Ribbon("Road", center, tangents, -RoadWidth / 2, RoadWidth / 2, 0.03f, 0.03f, RoadWidth, matRoad, trackRoot, true);
@@ -316,7 +317,21 @@ public static class BuildScene
         go.transform.SetParent(parent);
         go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, name.Replace(" ", ""));
         go.AddComponent<MeshRenderer>().sharedMaterial = mat;
-        go.AddComponent<MeshCollider>().sharedMesh = go.GetComponent<MeshFilter>().sharedMesh;
+        var mc = go.AddComponent<MeshCollider>();
+        mc.sharedMesh = go.GetComponent<MeshFilter>().sharedMesh;
+        mc.sharedMaterial = BarrierPhysics();
+    }
+
+    static PhysicsMaterial barrierPm;
+    static PhysicsMaterial BarrierPhysics()
+    {
+        if (barrierPm) return barrierPm;
+        string path = Gen + "/Barrier.physicMaterial";
+        AssetDatabase.DeleteAsset(path);
+        barrierPm = new PhysicsMaterial("Barrier") { dynamicFriction = 0f, staticFriction = 0f, bounciness = 0.15f,
+            frictionCombine = PhysicsMaterialCombine.Minimum, bounceCombine = PhysicsMaterialCombine.Average };
+        AssetDatabase.CreateAsset(barrierPm, path);
+        return barrierPm;
     }
 
     static Checkpoint Gate(int index, Vector3 pos, Vector3 tan, Material banner, Material pole, Transform parent)
@@ -457,6 +472,7 @@ public static class BuildScene
         col.center = new Vector3(0, (clearance + all.max.y) / 2f, 0);
         col.size = new Vector3(all.size.x * 0.95f, all.max.y - clearance, all.size.z * 0.97f);
         var pm = new PhysicsMaterial("CarBody") { dynamicFriction = 0.2f, staticFriction = 0.2f, bounciness = 0.1f, frictionCombine = PhysicsMaterialCombine.Minimum };
+        AssetDatabase.DeleteAsset(Gen + "/CarBody.physicMaterial");
         AssetDatabase.CreateAsset(pm, Gen + "/CarBody.physicMaterial");
         col.sharedMaterial = pm;
 
