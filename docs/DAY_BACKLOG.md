@@ -16,7 +16,7 @@ Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 - [ ] R-D — Review gate (D1–D3): full regression, perf per track (AC power, no game app running), screenshots, code review. Known UI issues from orchestrator review of D2 captures: (1) car glass renders frosty/white on the GT3 R (glTFast transmission/transparent material under URP — fix material), (2) keycap glyph labels in the key-hint bar are unreadably small, (3) minimap not visible in UI_hud_race.png, (4) test runs re-added credits (CR 45k) — R-final must reset local progress, (5) HUD GC re-measure in a player build
 - [ ] D4 (prep done ~10:05: Staging/Feel + docs/FEEL_GHOST_PLAN.md) — Camera & speed feel (research #3): look-into-corner, speed-based distance/FOV, wall avoidance, high-speed shake, motion blur excluding player car
 - [ ] D5 (prep done ~10:05: same plan; rewind = hold Backspace / pad B, 3 per race) — Time Trial ghost + 10 s rewind (research #2)
-- [ ] D6 — Controls & assists (research #4): rebindable InputActions, steering curve, rumble, Beginner/Standard/Pro assist presets, optional braking line
+- [ ] D6 (prep done ~10:40: Staging/Controls + docs/CONTROLS_ASSISTS_PLAN.md) — Controls & assists (research #4): rebindable InputActions, steering curve, rumble, Beginner/Standard/Pro assist presets, optional braking line
 - [ ] D7 — Quick wins from docs/RESEARCH_RACING_POLISH.md (pick the 5 highest-impact < 1 h items)
 - [ ] D8 — Drift scoring mode (research #5) — stretch
 - [ ] R-final (13:20–14:00) — regression on all 4 tracks, rebuild macOS app, git clean check, morning-style summary for the owner at the top of docs/OVERNIGHT_LOG.md ("Day summary")
