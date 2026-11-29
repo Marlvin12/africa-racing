@@ -10,7 +10,7 @@ Status legend: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 - [x] T02 (see git log) — Move code to Assets/SunscarRun (AssetDatabase.MoveAsset), VehicleConfig SO (GT3R), CarController.ApplyConfig, EnsureBuildScenes, EngineSynth split
 - [x] T03 (see git log) — Drivetrain (torque curve, 6-speed), aero drag/downforce, ABS/TC, feel tuning. DECISION: feel targets come from GAME_DESIGN_PLAN §1 (0–100 3.4 s, vmax 232 km/h, 100–0 30–38 m, gearbox bands §1.2, assists §1.3–1.4, tests §1.5) — not TECH_PLAN's 300 km/h. Savanna ×1.5 scaling is optional (skip if short on time).
 - [x] T04 (see git log) — HUD gear/RPM/shift light, RPM-driven engine audio, manual shifting (+ UIKit, Zim palette, squeal, magenta-dust fix)
-- [ ] T05 — Cameras chase/hood/cockpit, C to cycle
+- [x] T05 (see git log) — Cameras chase/hood/cockpit, C to cycle, persisted (CameraController, Verify.Cameras/CameraPersist)
 - [ ] R1 — Review gate (B1, T01–T05)
 - [ ] T06′ — Racing refactor to RaceManager/LapTracker/PositionTracker/TrackPath/TrackConfig, keeping B1's AI working
 - [ ] T07′/T08′ — Bring B1's AI up to TECH_PLAN §2 (elastic-band line, speed profile from aiGripG, avoidance, recovery, mistakes, results table) + driver roster from GAME_DESIGN_PLAN

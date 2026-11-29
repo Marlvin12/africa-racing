@@ -620,6 +620,76 @@ public static class Verify
         return Result("HudShot", true, new Json().Add("kmh", c.SpeedKmh).Add("gear", hud.GearText).Add("rpm01", c.Rpm01).Add("fill", hud.RpmBarFill));
     }
 
+    // ---------------- T05 cameras ----------------
+    // Cameras: cycle CameraController.Next() 3x and check the brain's active camera each time; in cockpit the
+    // rendering camera must sit inside the player's body collider with near clip 0.05. Restores the start view.
+    public static async Task<string> Cameras()
+    {
+        RequirePlay();
+        var ctl = Object.FindFirstObjectByType<CameraController>();
+        var brain = Object.FindFirstObjectByType<Unity.Cinemachine.CinemachineBrain>();
+        var c = Player();
+        var box = c.GetComponent<BoxCollider>();
+        var start = ctl.Current;
+        bool namesOk = true, cockpitInside = false, oneActive = true; float cockpitNear = -1f;
+        var seen = new List<string>();
+        for (int i = 0; i < 3; i++)
+        {
+            ctl.Next();
+            for (int f = 0; f < 3; f++) await NextFrame();
+            string want = ctl.ActiveCamera.name;
+            string got = brain.ActiveVirtualCamera != null ? brain.ActiveVirtualCamera.Name : "null";
+            int active = ctl.cameras.Count(v => v.gameObject.activeInHierarchy);
+            oneActive &= active == 1;
+            namesOk &= got == want;
+            seen.Add($"{ctl.Current}:{got}");
+            if (ctl.Current == CameraView.Cockpit)
+            {
+                var cam = Camera.main;
+                Vector3 lp = box.transform.InverseTransformPoint(cam.transform.position) - box.center;
+                Vector3 h = box.size * 0.5f;
+                cockpitInside = Mathf.Abs(lp.x) <= h.x && Mathf.Abs(lp.y) <= h.y && Mathf.Abs(lp.z) <= h.z;
+                cockpitNear = cam.nearClipPlane;
+                seen.Add($"eyeLocal({lp.x + box.center.x:0.00},{lp.y + box.center.y:0.00},{lp.z + box.center.z:0.00})");
+            }
+        }
+        bool backToStart = ctl.Current == start;
+        int pref = PlayerPrefs.GetInt(CameraController.PrefKey, -1);
+        bool pass = namesOk && oneActive && cockpitInside && Mathf.Abs(cockpitNear - 0.05f) < 1e-4f && backToStart && pref == (int)start;
+        return Result("Cameras", pass, new Json().Add("sequence", string.Join(" ", seen)).Add("namesMatch", namesOk).Add("exactlyOneActive", oneActive)
+            .Add("cockpitInsideBody", cockpitInside).Add("cockpitNear", cockpitNear).Add("pref", pref).Add("start", start.ToString()));
+    }
+
+    // CameraPersist: set a view, reload the scene, and read the view the new CameraController starts in.
+    public static async Task<string> CameraPersist(int view = 1)
+    {
+        RequirePlay();
+        var ctl = Object.FindFirstObjectByType<CameraController>();
+        var before = ctl.Current;
+        ctl.Set((CameraView)view);
+        Object.FindFirstObjectByType<RaceLoop>().Restart();
+        await Task.Delay(500);
+        for (int f = 0; f < 5; f++) await NextFrame();
+        var ctl2 = Object.FindFirstObjectByType<CameraController>();
+        bool fresh = ctl2 && ctl2 != ctl;
+        var brain = Object.FindFirstObjectByType<Unity.Cinemachine.CinemachineBrain>();
+        string got = brain.ActiveVirtualCamera != null ? brain.ActiveVirtualCamera.Name : "null";
+        string after = ctl2.Current.ToString();
+        bool pass = fresh && (int)ctl2.Current == view && got == ctl2.ActiveCamera.name;
+        ctl2.Set(before);
+        return Result("CameraPersist", pass, new Json().Add("reloaded", fresh).Add("after", after).Add("active", got).Add("restored", before.ToString()));
+    }
+
+    // CamShot: switch to (and persist) a view, then run HudShot (race start + 6 s of driving) so a capture shows the view at speed.
+    public static async Task<string> CamShot(int view)
+    {
+        RequirePlay();
+        Object.FindFirstObjectByType<CameraController>().Set((CameraView)view);   // persisted, so the restart keeps it
+        var r = await HudShot();
+        var ctl = Object.FindFirstObjectByType<CameraController>();
+        return r.Replace("\"metrics\":{", $"\"metrics\":{{\"view\":\"{ctl.Current}\",");
+    }
+
     public static string ReleasePlayer()
     {
         var c = Player();

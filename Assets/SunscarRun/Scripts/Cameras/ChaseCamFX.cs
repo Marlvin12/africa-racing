@@ -7,8 +7,8 @@ public class ChaseCamFX : MonoBehaviour
 {
     public CarController car;
     public RaceLoop loop;
-    public float baseFov = 58f;
-    public float speedFov = 14f;
+    public float baseFov = 60f;
+    public float speedFov = 12f;
     public float kickFov = 6f;
 
     CinemachineCamera cam;

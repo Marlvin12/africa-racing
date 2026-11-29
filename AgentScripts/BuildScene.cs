@@ -200,24 +200,46 @@ public static class BuildScene
         camData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
         camGo.transform.SetPositionAndRotation(car.transform.TransformPoint(0, 2.5f, -7f), car.transform.rotation);
 
-        var lookTarget = new GameObject("Camera Look Target").transform;
-        lookTarget.SetParent(car.transform, false);
-        lookTarget.localPosition = new Vector3(0, 0.9f, 2.5f);
+        camGo.GetComponent<CinemachineBrain>().DefaultBlend = new CinemachineBlendDefinition(CinemachineBlendDefinition.Styles.Cut, 0f);
 
-        var vcamGo = new GameObject("Chase Cam");
-        var vcam = vcamGo.AddComponent<CinemachineCamera>();
-        vcam.Follow = car.transform; vcam.LookAt = lookTarget;
-        var lens = vcam.Lens; lens.FieldOfView = 58f; lens.FarClipPlane = 1400f; lens.NearClipPlane = 0.2f; vcam.Lens = lens;
+        // Three views (GAME_DESIGN_PLAN §5) under a "Cameras" root; CameraController keeps exactly one active.
+        BuildCameraTargets(car);
+        var camsRoot = new GameObject("Cameras").transform;
+        CinemachineCamera VCam(string n, float fov, float near)
+        {
+            var go = new GameObject(n);
+            go.transform.SetParent(camsRoot, false);
+            go.transform.SetPositionAndRotation(camGo.transform.position, camGo.transform.rotation);
+            var v = go.AddComponent<CinemachineCamera>();
+            var l = v.Lens; l.FieldOfView = fov; l.FarClipPlane = 1400f; l.NearClipPlane = near; v.Lens = l;
+            return v;
+        }
+        // Chase: follow the root with world up, compose on a look target ahead of the car.
+        var vcam = VCam("Chase Cam", 60f, 0.2f);
+        var vcamGo = vcam.gameObject;
         var follow = vcamGo.AddComponent<CinemachineFollow>();
-        follow.FollowOffset = new Vector3(0f, 2.3f, -6.8f);
+        follow.FollowOffset = new Vector3(0f, 2.05f, -6.2f);
         var ts = follow.TrackerSettings;
         ts.BindingMode = Unity.Cinemachine.TargetTracking.BindingMode.LockToTargetWithWorldUp;
-        ts.PositionDamping = new Vector3(0.4f, 0.3f, 0.25f);
-        ts.RotationDamping = new Vector3(0f, 0.9f, 0f);
+        ts.PositionDamping = new Vector3(0.30f, 0.25f, 0.15f);
+        ts.RotationDamping = new Vector3(0f, 0.55f, 0f);
         follow.TrackerSettings = ts;
         var comp = vcamGo.AddComponent<CinemachineRotationComposer>();
-        comp.Damping = new Vector2(0.2f, 0.2f);
+        comp.Damping = new Vector2(0.15f, 0.15f);
         var fx = vcamGo.AddComponent<ChaseCamFX>();
+        fx.baseFov = 60f; fx.speedFov = 12f;
+        // Hood: hard-locked to the hood anchor, rotating with it.
+        var hood = VCam("Hood Cam", 68f, 0.1f);
+        hood.gameObject.AddComponent<CinemachineHardLockToTarget>().Damping = 0f;
+        hood.gameObject.AddComponent<CinemachineRotateWithFollowTarget>().Damping = 0.05f;
+        // Cockpit: the driver's eye (left-hand drive).
+        var cockpit = VCam("Cockpit Cam", 72f, 0.05f);
+        cockpit.gameObject.AddComponent<CinemachineHardLockToTarget>().Damping = 0f;
+        cockpit.gameObject.AddComponent<CinemachineRotateWithFollowTarget>().Damping = 0.08f;
+        var camCtl = camsRoot.gameObject.AddComponent<CameraController>();
+        camCtl.cameras = new[] { vcam, hood, cockpit };
+        camCtl.Bind(car);
+        camCtl.Set(CameraView.Chase, false);
 
         // ---------- race loop ----------
         var raceGo = new GameObject("Race");
@@ -250,6 +272,56 @@ public static class BuildScene
         AssetDatabase.SaveAssets();
         log.AppendLine("saved " + ScenePath);
         return log.ToString();
+    }
+
+    // ================= camera targets =================
+    // Body/CameraTargets/{ChaseCamera, HoodCamera, CockpitCamera} (GAME_DESIGN_PLAN §5), plus a "Steer Pivot" at the
+    // steering wheel's centre so the wheel visual can turn about its column (the glb's STEER_HR node sits at the car
+    // origin, so rotating it directly would swing the wheel around the car).
+    static void BuildCameraTargets(CarController car)
+    {
+        var body = car.bodyVisual;
+        var root = car.transform;
+        var targets = new GameObject(CameraController.TargetsName).transform;
+        targets.SetParent(body, false);
+        Transform Anchor(string n, Vector3 local)
+        {
+            var t = new GameObject(n).transform;
+            t.SetParent(targets, false);
+            t.position = root.TransformPoint(local); t.rotation = root.rotation;
+            return t;
+        }
+        Anchor("ChaseCamera", new Vector3(0f, 1.0f, 3.2f));
+        Anchor("HoodCamera", new Vector3(0f, 1.04f, 0.70f));
+
+        Vector3 eye = new Vector3(-0.36f, 1.02f, -0.15f);   // fallback (left-hand drive)
+        var steer = body.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "STEER_HR");
+        if (steer)
+        {
+            var pts = new List<Vector3>();
+            foreach (var mf in steer.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (!mf.sharedMesh) continue;
+                foreach (var v in mf.sharedMesh.vertices) pts.Add(root.InverseTransformPoint(mf.transform.TransformPoint(v)));
+            }
+            if (pts.Count > 10)
+            {
+                Vector3 c = Vector3.zero; foreach (var p in pts) c += p; c /= pts.Count;
+                // Rim bounds are dominated by the hub/paddles, so the column axis is taken as the driver's line of
+                // sight to the wheel centre (eye 0.20 m up, 0.50 m back): the wheel faces the driver, as in the glb.
+                eye = c + Vector3.up * 0.20f - Vector3.forward * 0.50f;
+                Vector3 axis = (c - eye).normalized;
+                var pivot = new GameObject("Steer Pivot").transform;
+                pivot.SetParent(steer.parent, false);
+                pivot.position = root.TransformPoint(c);
+                pivot.rotation = root.rotation * Quaternion.LookRotation(axis, Vector3.up);
+                steer.SetParent(pivot, true);
+                log.AppendLine($"steering wheel centre {c.x:F2},{c.y:F2},{c.z:F2}, column axis {axis.x:F2},{axis.y:F2},{axis.z:F2}");
+            }
+        }
+        else log.AppendLine("STEER_HR not found: cockpit eye uses the fallback");
+        Anchor("CockpitCamera", eye);
+        log.AppendLine($"cockpit eye {eye.x:F2},{eye.y:F2},{eye.z:F2}");
     }
 
     // ================= track =================

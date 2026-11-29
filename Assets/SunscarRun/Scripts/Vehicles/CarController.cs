@@ -72,6 +72,8 @@ public class CarController : MonoBehaviour
     public float Rpm01 => Drivetrain != null ? Drivetrain.Rpm01 : 0f;
     /// <summary>Speed-sensitive full-lock angle (deg) at the current speed.</summary>
     public float MaxSteerAngle => MaxSteerAt(Mathf.Abs(Speed));
+    /// <summary>Smoothed steering input, -1 (left) .. +1 (right).</summary>
+    public float SteerInput => steer;
     public bool Flipped => Vector3.Dot(transform.up, Vector3.up) < 0.3f;
 
     // External input override (tests, scripted drivers, future network input).

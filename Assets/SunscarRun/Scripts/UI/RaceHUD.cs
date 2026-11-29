@@ -160,7 +160,7 @@ public class RaceHUD : MonoBehaviour
             case RaceState.Ready:
                 ShowPanel("AFRICA RACING",
                     $"Savanna Circuit  ·  {loop.laps} laps  ·  beat the clock: {RaceLoop.FormatTime(loop.parSeconds)}\n" +
-                    "W/S or ↑/↓  throttle & brake     A/D or ←/→  steer\nSpace  handbrake     Q/E  shift (M  auto)     F  reset     Esc  pause",
+                    "W/S or ↑/↓  throttle & brake     A/D or ←/→  steer\nSpace  handbrake     Q/E  shift (M  auto)     F  reset\nC  camera     Esc  pause",
                     "Press  ENTER  to race");
                 break;
             case RaceState.Countdown:
