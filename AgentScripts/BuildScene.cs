@@ -198,7 +198,7 @@ public static class BuildScene
             Vector3 pos = racingLine.PointAtDistance(d) + racingLine.RightAt(d) * (col == 0 ? -3.5f : 3.5f);
             if (slot == playerSlot)
             {
-                car = BuildCar(pos, fwd, true, Palette.CarPrimary, "Player Car (Porsche 992 GT3 R)");
+                car = BuildCar(pos, fwd, true, Palette.CarPrimary, $"Player Car ({PlayerCar.display})");
                 var me = AIDriverProfile.PlayerBrain();
                 var pr = car.gameObject.AddComponent<Racer>(); pr.driverName = me.driverName; pr.isPlayer = true;
                 pr.number = me.number; pr.code = me.code; pr.team = me.team;
@@ -207,7 +207,7 @@ public static class BuildScene
                 continue;
             }
             var prof = roster[ai];
-            var aiCar = BuildCar(pos, fwd, false, prof.paint, $"AI Car #{prof.number} {prof.code} ({prof.team})");
+            var aiCar = BuildCar(pos, fwd, false, prof.paint, $"AI Car #{prof.number} {prof.code} ({prof.team})", CarFor(prof.code));
             var drv = aiCar.gameObject.AddComponent<AIDriver>();
             drv.profile = prof; drv.line = racingLine; drv.laneBias = bias[ai];
             var ar = aiCar.gameObject.AddComponent<Racer>(); ar.driverName = prof.driverName;
@@ -635,64 +635,303 @@ public static class BuildScene
         log.AppendLine("build scenes: " + string.Join(", ", list.Select(s => s.path)));
     }
 
-    // isPlayer: the player's car (camera, audio and HUD hook onto it elsewhere).
-    // paint: body colour for the "Carpaint" material slots (null keeps the model's own).
-    static CarController BuildCar(Vector3 pos, Vector3 fwd, bool isPlayer, Color? paint, string name)
+    // ================= car models (Sketchfab cars, 2026-11-29) =================
+    // One entry per glb. Wheel parts are found by rule ("node:<substring of the node or an ancestor>" or
+    // "mat:<exact material name>"; the FIRST rule is the tyre and sets the hub + radius). Every wheel-part triangle is
+    // assigned to a corner by quadrant (x vs the wheel-set centre, z vs mid-wheelbase) and baked into a mesh under that
+    // corner's pivot, so merged axles (911 GT3 R rear) and all-wheels-in-one meshes (R34, E36) spin and steer too.
+    public class CarModelProfile
     {
-        var cfg = carCfg ? carCfg : EnsureVehicleConfig();
-        var prefab = cfg.modelPrefab ? cfg.modelPrefab : AssetDatabase.LoadAssetAtPath<GameObject>(CarModel);
-        if (!prefab) throw new System.Exception("Car model not imported: " + CarModel);
+        public string id, display, glb, configPath;
+        public string[] wheels;          // wheel-part rules, tyre first
+        public string[] hide = new string[0];    // node-name substrings or "mat:" names, hidden on every instance (LOD1+, ground planes)
+        public string[] aiHide = new string[0];  // extra parts hidden on AI cars (interior)
+        public string[] paintSlots;      // CarPaint material fragments; null = keep the model's livery
+        public float length;             // real length (m) the model is scaled to
+        public float importYaw;          // forward-axis fix (deg about Y) applied before detection; front must end up +Z
+        public string credit;            // title — author (CC BY 4.0)
+    }
 
-        var root = new GameObject(name);
+    const string ArtCars = "Assets/SunscarRun/Art/Vehicles/";
+    const string CfgDir = "Assets/SunscarRun/ScriptableObjects/Vehicles/";
+    public static readonly Dictionary<string, CarModelProfile> Cars = new Dictionary<string, CarModelProfile>
+    {
+        ["gt3r"] = new CarModelProfile { id = "GT3R", display = "Porsche 911 GT3 R", glb = ArtCars + "Porsche911GT3R/player_porsche_911_gt3r.glb", configPath = CarConfigPath,
+            wheels = new[] { "mat:Porsche_911_GT3.R_2022_Wheels" }, hide = new[] { "LOD1", "CarShadowProjection", "CarTrail" },
+            aiHide = new[] { "Driver_LOD0" }, paintSlots = new[] { "BasicLivery_CarPaint" }, length = 4.62f,
+            credit = "Porsche 911 GT3 R (Porsche Motorsport) — MattDoesBlender" },
+        ["gt3r992"] = new CarModelProfile { id = "GT3R992", display = "Porsche 992 GT3 R (alt, CC BY-NC-SA)", glb = CarModel, configPath = CfgDir + "GT3R992.asset",
+            wheels = new[] { "node:WHEEL_" }, hide = new[] { "RIM_BLUR_" }, paintSlots = new[] { "Carpaint" }, length = 4.62f,
+            credit = "Porsche 992 GT3 R — MattDoesBlender (CC BY-NC-SA 4.0)" },
+        ["m4gt3"] = new CarModelProfile { id = "M4GT3", display = "BMW M4 GT3", glb = ArtCars + "BMWM4GT3/ai_bmw_m4_gt3.glb", configPath = CfgDir + "M4GT3.asset",
+            wheels = new[] { "node:LOD_A_TYRE", "node:LOD_A_WHEEL", "node:LOD_A_ROTOR" }, hide = new[] { "LOD_B", "LOD_C", "LOD_D" },
+            aiHide = new[] { "LOD_A_INTERIOR", "LOD_A_STEERING" }, paintSlots = null, length = 5.0f,
+            credit = "2021 BMW M4 GT3 — MattDoesBlender" },
+        ["p930"] = new CarModelProfile { id = "P930", display = "Porsche 911 (930) Turbo", glb = ArtCars + "Porsche930Turbo/ai_porsche_930_turbo.glb", configPath = CfgDir + "P930.asset",
+            wheels = new[] { "node:Circle." }, paintSlots = new[] { "Material.001" }, length = 4.29f,
+            credit = "Porsche 911 (930) Turbo 1975 — Lexyc16" },
+        ["r34"] = new CarModelProfile { id = "R34", display = "Nissan Skyline R34 GT-R", glb = ArtCars + "NissanR34GTR/ai_nissan_r34_gtr.glb", configPath = CfgDir + "R34.asset",
+            wheels = new[] { "mat:Material.010", "mat:Material.012" }, paintSlots = new[] { "Material.001" }, length = 4.6f,
+            credit = "Nissan Skyline R34 GT-R — Lexyc16" },
+        ["e36"] = new CarModelProfile { id = "E36M3", display = "BMW E36 M3", glb = ArtCars + "BMWE36M3/ai_bmw_e36_m3.glb", configPath = CfgDir + "E36M3.asset",
+            wheels = new[] { "mat:Tire.001", "mat:SeconadryColor.001", "mat:Textures.001", "mat:MainColor.001" }, hide = new[] { "mat:Scene" },
+            paintSlots = new[] { "CarPaint" }, length = 4.43f,
+            credit = "BMW E36 M3 — TinoD2" },
+        ["one1"] = new CarModelProfile { id = "ONE1", display = "Koenigsegg One:1", glb = ArtCars + "KoenigseggOne1/ai_koenigsegg_one1.glb", configPath = CfgDir + "ONE1.asset",
+            wheels = new[] { "node:wheel." }, paintSlots = new[] { "material_17" }, length = 4.5f,
+            credit = "Koenigsegg One:1 — OneSteven" },
+    };
 
-        var body = new GameObject("Body").transform;
-        body.SetParent(root.transform, false);
+    // GAME_DESIGN_PLAN §3.2 roster → car (by driver code). The player drives "gt3r".
+    static readonly Dictionary<string, string> AiCarByCode = new Dictionary<string, string>
+        { ["MOY"] = "m4gt3", ["NDL"] = "p930", ["MUT"] = "r34", ["ASA"] = "e36", ["OKA"] = "one1" };
+    public static CarModelProfile CarFor(string driverCode) => Cars[AiCarByCode.TryGetValue(driverCode, out var k) ? k : "gt3r"];
+    public static CarModelProfile PlayerCar => Cars["gt3r"];
+
+    // One VehicleConfig per car. Physics is copied from GT3R.asset on every build so every car is identical (fairness;
+    // the GDD has no per-class numbers yet); only id, display name and model differ.
+    public static VehicleConfig EnsureCarConfig(CarModelProfile p)
+    {
+        var baseCfg = EnsureVehicleConfig();
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(p.glb);
+        if (!prefab) throw new System.Exception("Car model not imported: " + p.glb);
+        if (p.configPath == CarConfigPath)
+        {
+            if (baseCfg.modelPrefab != prefab || baseCfg.displayName != p.display) { baseCfg.modelPrefab = prefab; baseCfg.displayName = p.display; EditorUtility.SetDirty(baseCfg); }
+            return baseCfg;
+        }
+        var cfg = AssetDatabase.LoadAssetAtPath<VehicleConfig>(p.configPath);
+        if (!cfg) { cfg = ScriptableObject.CreateInstance<VehicleConfig>(); AssetDatabase.CreateAsset(cfg, p.configPath); log.AppendLine("created " + p.configPath); }
+        EditorUtility.CopySerialized(baseCfg, cfg);
+        cfg.name = Path.GetFileNameWithoutExtension(p.configPath);
+        cfg.id = p.id; cfg.displayName = p.display; cfg.modelPrefab = prefab;
+        EditorUtility.SetDirty(cfg);
+        return cfg;
+    }
+
+    static bool NodeOrAncestor(Transform t, Transform stop, string sub)
+    {
+        for (var x = t; x && x != stop; x = x.parent) if (x.name.Contains(sub)) return true;
+        return false;
+    }
+
+    static bool MatchRule(Renderer r, Transform model, string rule)
+    {
+        if (rule.StartsWith("mat:")) { string n = rule.Substring(4); return r.sharedMaterials.Any(m => m && m.name == n); }
+        if (rule.StartsWith("node:")) return NodeOrAncestor(r.transform, model.parent, rule.Substring(5));
+        return NodeOrAncestor(r.transform, model.parent, rule);
+    }
+
+    public class CarRig
+    {
+        public Transform[] pivots = new Transform[4];
+        public Vector3[] hubs = new Vector3[4];
+        public float[] radii = new float[4];
+        public Bounds all;
+        public float scale;
+        public string report;
+    }
+
+    // World-space vertices of a renderer's mesh (cached per call site).
+    static Vector3[] WorldVerts(MeshFilter mf)
+    {
+        var v = mf.sharedMesh.vertices; var m = mf.transform.localToWorldMatrix;
+        for (int i = 0; i < v.Length; i++) v[i] = m.MultiplyPoint3x4(v[i]);
+        return v;
+    }
+
+    // Corner index from a point: 0 LF, 1 RF, 2 LR, 3 RR (x < cx → left; z > cz → front).
+    static int Corner(Vector3 p, Vector3 c) => (p.z > c.z ? 0 : 2) + (p.x < c.x ? 0 : 1);
+
+    // Instantiates the profile's model under body (root at the origin, identity), hides parts, orients front to +Z,
+    // scales to the real length, puts it on y = 0, and bakes the wheel parts into 4 hub pivots (children of root).
+    static CarRig BuildVisual(CarModelProfile p, Transform root, Transform body, bool isPlayer)
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(p.glb);
+        if (!prefab) throw new System.Exception("Car model not imported: " + p.glb);
         var model = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
         model.transform.SetParent(body, false);
-        // Unpack so the wheel nodes can be re-parented onto hub pivots
         PrefabUtility.UnpackPrefabInstance(model, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+        var mt = model.transform;
+        var hideRules = isPlayer ? p.hide : p.hide.Concat(p.aiHide).ToArray();
+        foreach (var t in mt.GetComponentsInChildren<Transform>(true))
+            foreach (var h in hideRules)
+            {
+                if (h.StartsWith("mat:")) { var r = t.GetComponent<Renderer>(); if (r && r.sharedMaterials.Any(m => m && m.name == h.Substring(4))) t.gameObject.SetActive(false); }
+                else if (t != mt && t.name.Contains(h)) t.gameObject.SetActive(false);
+            }
+        mt.rotation = Quaternion.Euler(0, p.importYaw, 0) * mt.rotation;
 
-        // Hide the motion-blur rim duplicates
-        foreach (var t in model.GetComponentsInChildren<Transform>(true))
-            if (t.name.StartsWith("RIM_BLUR_")) t.gameObject.SetActive(false);
-
-        Transform Find(string n) => model.GetComponentsInChildren<Transform>(true).First(t => t.name == n);
         Bounds B(Transform t)
         {
             var rs = t.GetComponentsInChildren<Renderer>(false);
             var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds); return b;
         }
-
-        // Orient: front wheels toward +Z
-        Vector3 lf = B(Find("WHEEL_LF")).center, lr = B(Find("WHEEL_LR")).center;
-        Vector3 axis = lf - lr; axis.y = 0;
-        model.transform.rotation = Quaternion.FromToRotation(axis.normalized, Vector3.forward) * model.transform.rotation;
-        // Scale to a real GT3 R length (4.62 m)
-        var all = B(model.transform);
-        float scale = 4.62f / all.size.z;
-        model.transform.localScale *= scale;
-        all = B(model.transform);
-        // Centre on the root, bottom at y = 0
-        model.transform.position += new Vector3(-all.center.x, -all.min.y, -all.center.z);
-        all = B(model.transform);
-        if (isPlayer) log.AppendLine($"car bounds {all.size.x:F2} x {all.size.y:F2} x {all.size.z:F2} m (scale {scale:F4})");
-
-        // Wheel pivots at each hub
-        string[] ids = { "LF", "RF", "LR", "RR" };
-        var pivots = new Transform[4];
-        var hubs = new Vector3[4];
-        float radius = 0.35f;
-        for (int i = 0; i < 4; i++)
+        List<MeshFilter> Parts(int rule) => mt.GetComponentsInChildren<MeshRenderer>(false)
+            .Where(r => r.GetComponent<MeshFilter>() && r.GetComponent<MeshFilter>().sharedMesh)
+            .Where(r => rule < 0 ? p.wheels.Any(w => MatchRule(r, mt, w)) : MatchRule(r, mt, p.wheels[rule]))
+            .Select(r => r.GetComponent<MeshFilter>()).ToList();
+        // Per-corner bounds of the tyre rule's vertices
+        Bounds[] CornerBounds(out Vector3 centre)
         {
-            var wheel = Find("WHEEL_" + ids[i]);
-            var wb = B(wheel);
-            radius = wb.extents.y;
-            var pivot = new GameObject("Wheel Pivot " + ids[i]).transform;
-            pivot.SetParent(root.transform, false);
-            pivot.position = wb.center; pivot.rotation = root.transform.rotation;
-            wheel.SetParent(pivot, true);
-            pivots[i] = pivot; hubs[i] = wb.center;
+            var verts = Parts(0).SelectMany(WorldVerts).ToList();
+            if (verts.Count == 0) throw new System.Exception($"{p.id}: no wheel parts match {p.wheels[0]}");
+            var cb = new Bounds(verts[0], Vector3.zero); foreach (var v in verts) cb.Encapsulate(v);
+            centre = cb.center;
+            var bs = new Bounds[4]; var has = new bool[4];
+            foreach (var v in verts) { int k = Corner(v, centre); if (!has[k]) { bs[k] = new Bounds(v, Vector3.zero); has[k] = true; } else bs[k].Encapsulate(v); }
+            for (int k = 0; k < 4; k++) if (!has[k]) throw new System.Exception($"{p.id}: no tyre vertices in corner {k}");
+            return bs;
         }
+
+        // Orient: front axle mid → +Z
+        var cb0 = CornerBounds(out _);
+        Vector3 axis = (cb0[0].center + cb0[1].center) - (cb0[2].center + cb0[3].center); axis.y = 0;
+        mt.rotation = Quaternion.FromToRotation(axis.normalized, Vector3.forward) * mt.rotation;
+        var all = B(mt);
+        float scale = p.length / all.size.z;
+        mt.localScale *= scale;
+        all = B(mt);
+        mt.position += new Vector3(-all.center.x, -all.min.y, -all.center.z);
+        all = B(mt);
+
+        var rig = new CarRig { all = all, scale = scale };
+        var cbs = CornerBounds(out var wc);
+        string[] ids = { "LF", "RF", "LR", "RR" };
+        var toLocal = new Matrix4x4[4];
+        var rep = new StringBuilder();
+        for (int k = 0; k < 4; k++)
+        {
+            rig.hubs[k] = cbs[k].center; rig.radii[k] = cbs[k].extents.y;
+            var pivot = new GameObject("Wheel Pivot " + ids[k]).transform;
+            pivot.SetParent(root, false);
+            pivot.position = rig.hubs[k]; pivot.rotation = root.rotation;
+            rig.pivots[k] = pivot;
+            // A wheel modelled steered/toed (One:1 fronts): the axle is the thinnest direction of the tyre's vertices.
+            var tv = Parts(0).SelectMany(WorldVerts).Where(v => Corner(v, wc) == k).ToList();
+            float best = 0f, bestVar = float.MaxValue;
+            for (float a = -30f; a <= 30.01f; a += 0.5f)
+            {
+                var d = new Vector3(Mathf.Cos(a * Mathf.Deg2Rad), 0f, Mathf.Sin(a * Mathf.Deg2Rad));
+                double s = 0, s2 = 0; foreach (var v in tv) { double x = Vector3.Dot(v - rig.hubs[k], d); s += x; s2 += x * x; }
+                double var = s2 / tv.Count - (s / tv.Count) * (s / tv.Count);
+                if (var < bestVar) { bestVar = (float)var; best = a; }
+            }
+            // d(a) = (cos a, 0, sin a) is the axle; rotating the geometry by +a about Y maps it back onto X
+            var fix = Mathf.Abs(best) >= 3f ? Quaternion.Euler(0f, best, 0f) : Quaternion.identity;
+            toLocal[k] = Matrix4x4.Rotate(fix) * pivot.worldToLocalMatrix;
+            rep.Append($"{ids[k]} r={rig.radii[k]:F3}{(Mathf.Abs(best) >= 3f ? $" toe-fix {best:F1}°" : "")}; ");
+        }
+
+        // Bake every wheel-part triangle near a hub into that corner's pivot; the rest stays on the body.
+        int baked = 0, partIdx = 0;
+        foreach (var mf in Parts(-1))
+        {
+            var mesh = mf.sharedMesh; var r = mf.GetComponent<MeshRenderer>();
+            var wv = WorldVerts(mf);
+            var keep = new List<int>[mesh.subMeshCount];
+            var corner = new List<int>[4, mesh.subMeshCount];
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                keep[s] = new List<int>();
+                for (int k = 0; k < 4; k++) corner[k, s] = new List<int>();
+                var tri = mesh.GetTriangles(s);
+                for (int i = 0; i < tri.Length; i += 3)
+                {
+                    var c = (wv[tri[i]] + wv[tri[i + 1]] + wv[tri[i + 2]]) / 3f;
+                    int k = Corner(c, wc);
+                    var dh = c - rig.hubs[k];
+                    bool near = new Vector2(dh.y, dh.z).magnitude < rig.radii[k] * 1.15f && Mathf.Abs(dh.x) < rig.radii[k] * 1.2f;
+                    var dst = near ? corner[k, s] : keep[s];
+                    dst.Add(tri[i]); dst.Add(tri[i + 1]); dst.Add(tri[i + 2]);
+                }
+            }
+            for (int k = 0; k < 4; k++)
+            {
+                var subs = Enumerable.Range(0, mesh.subMeshCount).Select(s => corner[k, s]).ToArray();
+                if (subs.All(l => l.Count == 0)) continue;
+                var go = new GameObject($"{ids[k]} {r.name}");
+                go.transform.SetParent(rig.pivots[k], false);
+                var m = BakeMesh(mesh, mf.transform.localToWorldMatrix, subs, toLocal[k], $"{p.id}_{ids[k]}_{partIdx}");
+                go.AddComponent<MeshFilter>().sharedMesh = m;
+                var nr = go.AddComponent<MeshRenderer>();
+                nr.sharedMaterials = Enumerable.Range(0, mesh.subMeshCount).Where(s => subs[s].Count > 0).Select(s => r.sharedMaterials[Mathf.Min(s, r.sharedMaterials.Length - 1)]).ToArray();
+                nr.shadowCastingMode = r.shadowCastingMode;
+                baked++;
+            }
+            if (keep.All(l => l.Count == 0)) { Object.DestroyImmediate(r); Object.DestroyImmediate(mf); }
+            else
+            {
+                var remain = BakeMesh(mesh, mf.transform.localToWorldMatrix, keep, mf.transform.worldToLocalMatrix, $"{p.id}_body_{partIdx}");
+                var mats = r.sharedMaterials;
+                r.sharedMaterials = Enumerable.Range(0, mesh.subMeshCount).Where(s => keep[s].Count > 0).Select(s => mats[Mathf.Min(s, mats.Length - 1)]).ToArray();
+                mf.sharedMesh = remain;
+            }
+            partIdx++;
+        }
+        rig.report = $"{p.id}: scale {scale:F4}, bounds {all.size.x:F2} x {all.size.y:F2} x {all.size.z:F2} m, {baked} wheel parts baked; {rep}";
+        log.AppendLine("car " + rig.report);
+        return rig;
+    }
+
+    // Copies the listed triangles of src into a mesh asset in the space toLocal·srcL2W (positions, normals, tangents;
+    // winding flipped under a mirroring matrix). The asset keeps its GUID across rebuilds, so earlier scenes stay valid.
+    static Mesh BakeMesh(Mesh src, Matrix4x4 srcL2W, List<int>[] subs, Matrix4x4 toLocal, string name)
+    {
+        string dir = "Assets/Generated/Cars";
+        Directory.CreateDirectory(dir);
+        string path = $"{dir}/{name}.asset";
+        var used = subs.SelectMany(l => l).Distinct().OrderBy(i => i).ToArray();
+        var map = new Dictionary<int, int>(used.Length);
+        for (int i = 0; i < used.Length; i++) map[used[i]] = i;
+        var M = toLocal * srcL2W;
+        var N = M.inverse.transpose;
+        bool flip = M.determinant < 0f;
+        var v0 = src.vertices; var nrm = src.normals; var tan = src.tangents; var uv = src.uv; var uv2 = src.uv2; var col = src.colors;
+        int n = v0.Length;
+        var m = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+        bool create = !m;
+        if (create) m = new Mesh();
+        m.Clear();
+        m.name = name;
+        m.indexFormat = used.Length > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+        m.vertices = used.Select(i => M.MultiplyPoint3x4(v0[i])).ToArray();
+        if (nrm != null && nrm.Length == n) m.normals = used.Select(i => N.MultiplyVector(nrm[i]).normalized).ToArray();
+        if (tan != null && tan.Length == n) m.tangents = used.Select(i => { var t = M.MultiplyVector(tan[i]).normalized; return new Vector4(t.x, t.y, t.z, flip ? -tan[i].w : tan[i].w); }).ToArray();
+        if (uv != null && uv.Length == n) m.uv = used.Select(i => uv[i]).ToArray();
+        if (uv2 != null && uv2.Length == n) m.uv2 = used.Select(i => uv2[i]).ToArray();
+        if (col != null && col.Length == n) m.colors = used.Select(i => col[i]).ToArray();
+        var nonEmpty = subs.Where(l => l.Count > 0).ToArray();
+        m.subMeshCount = nonEmpty.Length;
+        for (int s = 0; s < nonEmpty.Length; s++)
+        {
+            var t = nonEmpty[s].Select(i => map[i]).ToArray();
+            if (flip) for (int i = 0; i < t.Length; i += 3) { int a = t[i + 1]; t[i + 1] = t[i + 2]; t[i + 2] = a; }
+            m.SetTriangles(t, s);
+        }
+        m.RecalculateBounds();
+        if (create) AssetDatabase.CreateAsset(m, path); else EditorUtility.SetDirty(m);
+        return m;
+    }
+
+    // isPlayer: the player's car (camera, audio and HUD hook onto it elsewhere).
+    // paint: body colour for the profile's paint slots (null, or a profile without paint slots, keeps the model's livery).
+    // prof: the car model (CarModelProfile); null = the player's 911 GT3 R.
+    static CarController BuildCar(Vector3 pos, Vector3 fwd, bool isPlayer, Color? paint, string name, CarModelProfile prof = null)
+    {
+        prof ??= PlayerCar;
+        var cfg = EnsureCarConfig(prof);
+
+        var root = new GameObject(name);
+        var body = new GameObject("Body").transform;
+        body.SetParent(root.transform, false);
+        var rig = BuildVisual(prof, root.transform, body, isPlayer);
+        var model = body.GetChild(0).gameObject;
+        var all = rig.all;
+        string[] ids = { "LF", "RF", "LR", "RR" };
+        var pivots = rig.pivots;
+        var hubs = rig.hubs;
+        float radius = rig.radii.Average();
 
         // T09: AI cars get the "lite" model (the cockpit view is player-only): no interior, no tiny parts,
         // shadows only from parts >= 0.5 m. The player keeps the full model.
@@ -732,7 +971,7 @@ public static class BuildScene
             go.transform.SetParent(wcRoot, false);
             go.transform.position = hubs[i] + Vector3.up * restDrop;
             var wc = go.AddComponent<WheelCollider>();
-            wc.radius = radius;
+            wc.radius = rig.radii[i];
             wcs[i] = wc;
         }
         car.wheels = wcs;
@@ -773,7 +1012,7 @@ public static class BuildScene
         impact.playAudio = isPlayer;
         if (isPlayer) impact.impulse = root.AddComponent<CinemachineImpulseSource>();
 
-        if (paint.HasValue) root.AddComponent<CarPaint>().color = paint.Value;
+        if (paint.HasValue && prof.paintSlots != null) { var cp = root.AddComponent<CarPaint>(); cp.slots = prof.paintSlots; cp.color = paint.Value; }
 
         root.transform.SetPositionAndRotation(pos + Vector3.up * 0.1f, Quaternion.LookRotation(fwd));
         return car;
@@ -953,23 +1192,15 @@ public static class BuildScene
         turntable.position = new Vector3(0, 0.24f, 0);
 
         // the car: visual only (no physics), oriented + scaled like BuildCar
-        var prefab = carCfg.modelPrefab ? carCfg.modelPrefab : AssetDatabase.LoadAssetAtPath<GameObject>(CarModel);
-        var carRoot = new GameObject("Menu Car (Porsche 992 GT3 R)");
+        // Built at the origin (BuildVisual works in world space), then parented onto the turntable top.
+        EnsureCarConfig(PlayerCar);
+        var carRoot = new GameObject($"Menu Car ({PlayerCar.display})");
+        var carBody = new GameObject("Body").transform; carBody.SetParent(carRoot.transform, false);
+        BuildVisual(PlayerCar, carRoot.transform, carBody, true);
         carRoot.transform.SetParent(turntable, false);
-        var model = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
-        model.transform.SetParent(carRoot.transform, false);
-        PrefabUtility.UnpackPrefabInstance(model, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
-        foreach (var t in model.GetComponentsInChildren<Transform>(true)) if (t.name.StartsWith("RIM_BLUR_")) t.gameObject.SetActive(false);
-        Transform Find(string n) => model.GetComponentsInChildren<Transform>(true).First(t => t.name == n);
-        Bounds B(Transform t) { var rs = t.GetComponentsInChildren<Renderer>(false); var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds); return b; }
-        Vector3 axis = B(Find("WHEEL_LF")).center - B(Find("WHEEL_LR")).center; axis.y = 0;
-        model.transform.rotation = Quaternion.FromToRotation(axis.normalized, Vector3.forward) * model.transform.rotation;
-        var all = B(model.transform);
-        model.transform.localScale *= 4.62f / all.size.z;
-        all = B(model.transform);
-        model.transform.position += new Vector3(-all.center.x, turntable.position.y - all.min.y, -all.center.z);
+        carRoot.transform.localPosition = Vector3.zero;
         carRoot.transform.localRotation = Quaternion.Euler(0, 35f, 0);
-        var paint = carRoot.AddComponent<CarPaint>(); paint.color = Palette.CarPrimary;
+        var paint = carRoot.AddComponent<CarPaint>(); paint.slots = PlayerCar.paintSlots; paint.color = Palette.CarPrimary;
 
         // lights: warm key, violet-ish fill from the sky ambient, a rim from behind
         var keyGo = new GameObject("Key Light (warm)");
@@ -1563,7 +1794,7 @@ public static class BuildScene
             Box("Grid Mark", gridMarks, pos + fwd * 2.1f + rr * outer * 1.2f + Vector3.up * 0.045f, rot, new Vector3(0.25f, 0.01f, 1.8f), matLine, false);
             if (slot == playerSlot)
             {
-                car = BuildCar(pos, fwd, true, Palette.CarPrimary, "Player Car (Porsche 992 GT3 R)");
+                car = BuildCar(pos, fwd, true, Palette.CarPrimary, $"Player Car ({PlayerCar.display})");
                 var me = AIDriverProfile.PlayerBrain();
                 var pr = car.gameObject.AddComponent<Racer>(); pr.driverName = me.driverName; pr.isPlayer = true;
                 pr.number = me.number; pr.code = me.code; pr.team = me.team;
@@ -1571,7 +1802,7 @@ public static class BuildScene
                 continue;
             }
             var prof = roster[ai];
-            var aiCar = BuildCar(pos, fwd, false, prof.paint, $"AI Car #{prof.number} {prof.code} ({prof.team})");
+            var aiCar = BuildCar(pos, fwd, false, prof.paint, $"AI Car #{prof.number} {prof.code} ({prof.team})", CarFor(prof.code));
             var drv = aiCar.gameObject.AddComponent<AIDriver>();
             drv.profile = prof; drv.line = racingLine; drv.laneBias = bias[ai];
             var ar = aiCar.gameObject.AddComponent<Racer>(); ar.driverName = prof.driverName;
@@ -2768,7 +2999,7 @@ public static class BuildScene
             Box("Grid Mark", gridMarks, pos + fwd * 2.1f + rr * Mathf.Sign(lat) * 1.2f + Vector3.up * 0.045f, rot, new Vector3(0.25f, 0.01f, 1.8f), matLine, false);
             if (slot == playerSlot)
             {
-                car = BuildCar(pos, fwd, true, Palette.CarPrimary, "Player Car (Porsche 992 GT3 R)");
+                car = BuildCar(pos, fwd, true, Palette.CarPrimary, $"Player Car ({PlayerCar.display})");
                 var me = AIDriverProfile.PlayerBrain();
                 var pr = car.gameObject.AddComponent<Racer>(); pr.driverName = me.driverName; pr.isPlayer = true;
                 pr.number = me.number; pr.code = me.code; pr.team = me.team;
@@ -2776,7 +3007,7 @@ public static class BuildScene
                 continue;
             }
             var prof = roster[ai];
-            var aiCar = BuildCar(pos, fwd, false, prof.paint, $"AI Car #{prof.number} {prof.code} ({prof.team})");
+            var aiCar = BuildCar(pos, fwd, false, prof.paint, $"AI Car #{prof.number} {prof.code} ({prof.team})", CarFor(prof.code));
             var drv = aiCar.gameObject.AddComponent<AIDriver>();
             drv.profile = prof; drv.line = racingLine; drv.laneBias = bias[ai];
             var ar = aiCar.gameObject.AddComponent<Racer>(); ar.driverName = prof.driverName;
@@ -3604,7 +3835,7 @@ public static class BuildScene
             Box("Grid Mark", gridMarks, pos + fwd * 2.1f + rr * Mathf.Sign(lat) * 1.2f + Vector3.up * 0.045f, rot, new Vector3(0.25f, 0.01f, 1.8f), matLine, false);
             if (slot == playerSlot)
             {
-                car = BuildCar(pos, fwd, true, Palette.CarPrimary, "Player Car (Porsche 992 GT3 R)");
+                car = BuildCar(pos, fwd, true, Palette.CarPrimary, $"Player Car ({PlayerCar.display})");
                 var me = AIDriverProfile.PlayerBrain();
                 var pr = car.gameObject.AddComponent<Racer>(); pr.driverName = me.driverName; pr.isPlayer = true;
                 pr.number = me.number; pr.code = me.code; pr.team = me.team;
@@ -3612,7 +3843,7 @@ public static class BuildScene
                 continue;
             }
             var prof = roster[ai];
-            var aiCar = BuildCar(pos, fwd, false, prof.paint, $"AI Car #{prof.number} {prof.code} ({prof.team})");
+            var aiCar = BuildCar(pos, fwd, false, prof.paint, $"AI Car #{prof.number} {prof.code} ({prof.team})", CarFor(prof.code));
             var drv = aiCar.gameObject.AddComponent<AIDriver>();
             drv.profile = prof; drv.line = racingLine; drv.laneBias = bias[ai];
             var ar = aiCar.gameObject.AddComponent<Racer>(); ar.driverName = prof.driverName;

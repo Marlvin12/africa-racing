@@ -1432,7 +1432,7 @@ public static class Verify
             {
                 var mats = r.sharedMaterials;
                 for (int i = 0; i < mats.Length && !mpbOk; i++)
-                    if (mats[i] && mats[i].name.Contains("Carpaint")) { r.GetPropertyBlock(mpb, i); mpbOk = mpb.GetColor("_BaseColor") == chosen; }
+                    if (mats[i] && cp.slots.Any(sl => mats[i].name.IndexOf(sl, System.StringComparison.OrdinalIgnoreCase) >= 0)) { r.GetPropertyBlock(mpb, i); mpbOk = mpb.GetColor("_BaseColor") == chosen; }
                 if (mpbOk) break;
             }
         }

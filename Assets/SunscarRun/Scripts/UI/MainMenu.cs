@@ -77,6 +77,17 @@ public class MainMenu : MonoBehaviour
     readonly List<Image> itemBg = new List<Image>();       // per-screen selectable rows (rebuilt on screen change)
     readonly List<TMP_Text> itemText = new List<TMP_Text>();
     TMP_Text pressEnter, creditsText, footer;
+
+    /// <summary>Car model attributions (Sketchfab, CC BY 4.0); the full list incl. non-car assets is docs/CREDITS.md.</summary>
+    public const string ModelCredits =
+        "CREDITS — 3D car models from Sketchfab, CC BY 4.0 (creativecommons.org/licenses/by/4.0)\n" +
+        "Porsche_911_GT3_R_Porsche_Motorsport — MattDoesBlender — sketchfab.com/3d-models/porsche-911-gt3-r-porsche-motorsport-a8e576ea58c3442ba51914717011546e\n" +
+        "2021 BMW M4 GT3 — MattDoesBlender — sketchfab.com/3d-models/2021-bmw-m4-gt3-0bc3c533179f428db2838e573e0d0b92\n" +
+        "Porsche 911 (930) Turbo 1975 — Lexyc16 — sketchfab.com/3d-models/porsche-911-930-turbo-1975-de1ffd344c41481892511f7fd332c136\n" +
+        "Nissan Skyline R34 GT-R — Lexyc16 — sketchfab.com/3d-models/nissan-skyline-r34-gt-r-ff8fb2251dfa4bb9979e7022c5a6666c\n" +
+        "BMW E36 M3 — TinoD2 — sketchfab.com/3d-models/bmw-e36-m3-762b90efd3dc413cb61c3e3c8097b8ac\n" +
+        "Koenigsegg One:1 — OneSteven — sketchfab.com/3d-models/koenigsegg-one1-b4e5a4c5fa5d4d45acd6715d3325254f\n" +
+        "Brand names and liveries belong to their owners; prototype use only.";
     // Quick Race
     readonly Image[] trackCards = new Image[TrackInfos.Length];
     readonly TMP_Text[] trackTexts = new TMP_Text[TrackInfos.Length], trackRecords = new TMP_Text[TrackInfos.Length];
@@ -421,7 +432,7 @@ public class MainMenu : MonoBehaviour
         var gar = Group("Garage");
         Header(gar, "GARAGE");
         var gp = UIKit.Rect(gar, "Garage Plate", new Vector2(0f, 0.5f), new Vector2(120, -10), new Vector2(760, 640), Palette.WithAlpha(Palette.Shadow, 0.85f));
-        UIKit.Label(gp.transform, "PORSCHE 992 GT3 R", 44, TextAlignmentOptions.TopLeft, new Vector2(32, -28), Palette.CarSecondary, FontStyles.Bold);
+        UIKit.Label(gp.transform, "PORSCHE 911 GT3 R", 44, TextAlignmentOptions.TopLeft, new Vector2(32, -28), Palette.CarSecondary, FontStyles.Bold);
         string[] stat = { "POWER", "WEIGHT", "TOP SPEED", "GRIP" };
         string[] val = { "565 hp", "1,300 kg", "232 km/h", "85" };
         float[] frac = { 0.8f, 0.6f, 0.75f, 0.85f };
@@ -460,7 +471,7 @@ public class MainMenu : MonoBehaviour
         // Always: credits top right, footer, fade overlay
         var crPlate = UIKit.Rect(root, "Credits Plate", new Vector2(1f, 1f), new Vector2(-40, -40), new Vector2(300, 64), Palette.WithAlpha(Palette.Shadow, 0.85f));
         creditsText = UIKit.Label(crPlate.transform, "", 32, TextAlignmentOptions.Center, Vector2.zero, Palette.Accent, FontStyles.Bold);
-        footer = UIKit.Label(root, "Porsche 992 GT3 R model by MattDoesBlender · CC BY-NC-SA 4.0", 20, TextAlignmentOptions.Bottom, new Vector2(0, 18),
+        footer = UIKit.Label(root, ModelCredits, 13, TextAlignmentOptions.BottomRight, new Vector2(-24, 14),
                              Palette.WithAlpha(Palette.CarSecondary, 0.75f));
         var f = UIKit.Rect(root, "Fade", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(4000, 3000), Palette.Shadow);
         fade = f.gameObject.AddComponent<CanvasGroup>(); fade.alpha = 1f;

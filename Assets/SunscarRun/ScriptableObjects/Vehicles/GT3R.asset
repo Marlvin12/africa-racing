@@ -13,9 +13,9 @@ MonoBehaviour:
   m_Name: GT3R
   m_EditorClassIdentifier: Assembly-CSharp::VehicleConfig
   id: GT3R
-  displayName: Porsche 992 GT3 R
+  displayName: Porsche 911 GT3 R
   carClass: A
-  modelPrefab: {fileID: -6689036041284674117, guid: 497f0db9d97ca403fa130a367d26f1c7, type: 3}
+  modelPrefab: {fileID: -6689036041284674117, guid: 198b8a99d67b342c0a88eab3bf6ef9e6, type: 3}
   mass: 1300
   centerOfMass: {x: 0, y: 0.3, z: 0.1}
   angularDamping: 0.3
@@ -138,6 +138,20 @@ MonoBehaviour:
   airDensity: 1.225
   rollingResistance: 0.015
   aiGripG: 1.266
+  nitroStart: 0.35
+  nitroMinActivation: 0.1
+  nitroDrainPerSec: 0.25
+  nitroDriftRefill: 0.08
+  nitroDriftSlipDeg: 15
+  nitroDriftMinKmh: 50
+  nitroDraftRefill: 0.06
+  nitroDraftRange: 12
+  nitroDraftConeDeg: 10
+  nitroOvertakeBonus: 0.1
+  nitroCleanSectorBonus: 0.15
+  nitroTorqueMul: 1.4
+  nitroSpeedCapMul: 1.12
+  nitroFov: 7
   travel: 0.15
   spring: 50000
   damper: 4000

@@ -1,0 +1,173 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1bb3371af43ae4dcdba110c46ddad844, type: 3}
+  m_Name: P930
+  m_EditorClassIdentifier: Assembly-CSharp::VehicleConfig
+  id: P930
+  displayName: Porsche 911 (930) Turbo
+  carClass: A
+  modelPrefab: {fileID: -6689036041284674117, guid: 46a44d65c81224e3480179c3e75b6bae, type: 3}
+  mass: 1300
+  centerOfMass: {x: 0, y: 0.3, z: 0.1}
+  angularDamping: 0.3
+  topSpeed: 64.5
+  rearBias: 0.7
+  reverseSpeed: 9.5
+  coastBrake: 120
+  torqueCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 1000
+      value: 300
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 3000
+      value: 390
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 5000
+      value: 445
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 6000
+      value: 470
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 8500
+      value: 473
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 9400
+      value: 430
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  torqueScale: 1
+  drivetrainEfficiency: 0.9
+  idleRpm: 1200
+  redlineRpm: 9000
+  limiterRpm: 9100
+  launchRpm: 3800
+  launchFloorSpeedKmh: 20
+  rpmSlewPerSec: 30000
+  gearRatios:
+  - 4.19
+  - 2.92
+  - 2.24
+  - 1.82
+  - 1.54
+  - 1.33
+  reverseRatio: 3
+  finalDrive: 3.45
+  autoUpRpm: 8800
+  downshiftMarginKmh: 6
+  shiftTime: 0.1
+  shiftCut: 0.2
+  minShiftInterval: 0.5
+  brakeTorque: 1300
+  frontBrakeShare: 0.6
+  abs: 1
+  absSlip: 0.35
+  absRelease: 0.35
+  handbrakeTorque: 5000
+  tcs: 1
+  tractionSlip: 0.25
+  tractionCut: 0.4
+  maxSteerLow: 30
+  maxSteerHigh: 8
+  steerHighSpeed: 50
+  steerSpeedExponent: 0.8
+  steerSpeed: 4
+  steerReturnSpeed: 6
+  stabiliser: 1
+  stabSlipDeg: 6
+  stabFullDeg: 30
+  stabSteer: 0.45
+  stabYawDamp: 0.6
+  stabMinSpeedKmh: 25
+  driftRearStiffness: 0.45
+  handbrakeDriveScale: 0.6
+  handbrakeMinSpeedKmh: 30
+  handbrakeReleaseTime: 0.35
+  handbrakeStabiliserScale: 0.5
+  antiRoll: 9000
+  downforce: 2
+  downforceFrontShare: 0.45
+  dragCdA: 1.76
+  airDensity: 1.225
+  rollingResistance: 0.015
+  aiGripG: 1.266
+  nitroStart: 0.35
+  nitroMinActivation: 0.1
+  nitroDrainPerSec: 0.25
+  nitroDriftRefill: 0.08
+  nitroDriftSlipDeg: 15
+  nitroDriftMinKmh: 50
+  nitroDraftRefill: 0.06
+  nitroDraftRange: 12
+  nitroDraftConeDeg: 10
+  nitroOvertakeBonus: 0.1
+  nitroCleanSectorBonus: 0.15
+  nitroTorqueMul: 1.4
+  nitroSpeedCapMul: 1.12
+  nitroFov: 7
+  travel: 0.15
+  spring: 50000
+  damper: 4000
+  targetPosition: 0.5
+  forceAppPointDistance: 0.15
+  wheelMass: 25
+  wheelDampingRate: 0.5
+  forwardFriction:
+    extremumSlip: 0.4
+    extremumValue: 1
+    asymptoteSlip: 0.8
+    asymptoteValue: 0.6
+    stiffness: 1.4
+  sidewaysFriction:
+    extremumSlip: 0.2
+    extremumValue: 1
+    asymptoteSlip: 0.5
+    asymptoteValue: 0.75
+    stiffness: 1.6
