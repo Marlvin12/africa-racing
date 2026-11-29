@@ -1,13 +1,15 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Drives a CarController through its external-input override.
-// Steering: pure pursuit toward a point ahead on the racing line (lookahead grows with speed).
-// Speed: the lowest curvature-limited speed over the braking horizon, discounted by distance
-// (v² = v_target² + 2·decel·d), then a simple throttle/brake controller.
-// Also: side-step around nearby cars, reverse out when stuck, teleport back when lost/flipped,
-// and the occasional small mistake. Drives while RaceManager says this racer is racing (the AI keep
-// going after the player finishes and stop at their own finish). Resets go through RaceManager.ResetRacer.
+// Drives a CarController through its external-input override (GAME_DESIGN_PLAN §3.3, TECH_PLAN §2).
+// Steering: pure pursuit toward a point ahead on the racing line, low-passed by the driver's reaction.
+// Speed: the lowest curvature-limited speed v = sqrt(μ_ai·g/κ) over the braking horizon, discounted by distance
+// (v² = v_corner² + 2·a_b·d); μ_ai = aiGripG × (0.84 + 0.16·cornering) × paceScale; a_b = lerp(6.5, 10.5, braking)
+// × brakeScale. Throttle rises at most throttleRate per second (gentle corner exits on lower difficulties).
+// Skill only: the car's torque, top speed and grip are the player's.
+// Also: avoidance, line noise, per-corner mistakes (none on lap 1 before T1), a cornering-only catch-up band,
+// recovery (reverse out, then RaceManager.ResetRacer), and a cool-down cruise after this car's finish.
+[DefaultExecutionOrder(-20)]
 [RequireComponent(typeof(CarController))]
 public class AIDriver : MonoBehaviour
 {
@@ -16,42 +18,49 @@ public class AIDriver : MonoBehaviour
     public RaceManager manager;
     [Tooltip("Preferred lateral offset from the line (m, + = right). Spreads the pack out.")]
     public float laneBias;
+    [Tooltip("Per-car pace multiplier on top of the difficulty preset (1 = preset)")]
+    public float paceTrim = 1f;
+    [Tooltip("After this car finishes it keeps rolling at this fraction of its race pace")]
+    public float cooldownPace = 0.75f;
 
     [Header("Tuning")]
     public float wheelbase = 2.46f;
     public float minLookahead = 7f, maxLookahead = 32f, lookaheadPerMps = 0.55f;
     public float horizonExtra = 25f;     // scan this far past the braking distance
     public float scanStep = 4f;
-    [Tooltip("Profile lateral g is what the driver dares; this maps it onto what this car's tyres hold. Set in Start from " +
-             "VehicleConfig.aiGripG (Verify.Skidpad): calibration = aiGripG / ReferenceProfileG")]
-    public float gripCalibration = 0.88f;
-    // B1 tuned 0.88 against a car holding ~1.2 g, i.e. the Ace's ~1.36 g maps onto the car's limit.
-    const float ReferenceProfileG = 1.2f / 0.88f;
+    [Tooltip("Steady lateral grip of this car (g), from VehicleConfig.aiGripG (Verify.Skidpad)")]
+    public float gripG = 1.266f;
 
     // ---- state (read by tests / debug) ----
     public bool Driving { get; private set; }
+    public bool CoolingDown { get; private set; }
     public float ProgressOnLine { get; private set; }
     public float TargetSpeed { get; private set; }
     public float Lateral { get; private set; }
     public int Recoveries { get; private set; }
     public int Reversals { get; private set; }
+    public int Mistakes { get; private set; }
+    public string LastMistake { get; private set; } = "";
+    public string LastRecovery { get; private set; } = "";
+    public float StuckSeconds => stuckTotal;
 
     CarController car;
     Racer racer;
-    Rigidbody rb;
     readonly List<CarController> others = new List<CarController>();
     int hint = -1;
-    float startDelay, offset, avoidOffset, stuckTimer, reverseTimer, lostTimer;
-    float mistakeTimer, mistakeSteer, mistakeSpeed = 1f;
-    float reverseSteer;
-    float stuckCountWindow; int stuckCount;
+    float startDelay, offset, avoidOffset, reverseTimer, lostTimer, flipTimer, slowTimer, stuckTotal;
+    float reverseSteer, steerOut, lastThrottle;
+    float noise, noiseTarget, noiseNextAt;
+    // mistakes
+    int nextCorner = -1, cornersSeen;
+    float mistakeUntil = -1f, mistakeSpeed = 1f, wobbleTimer, wobblePhase;
+    float lateBrakeTimer;
     System.Random rng;
 
     void Awake()
     {
         car = GetComponent<CarController>();
         racer = GetComponent<Racer>();
-        rb = GetComponent<Rigidbody>();
         rng = new System.Random(GetInstanceID());
     }
 
@@ -63,8 +72,7 @@ public class AIDriver : MonoBehaviour
             if (c != car) others.Add(c);
         car.useExternalInput = true;
         car.InputEnabled = false;
-        if (car.config && car.config.aiGripG > 0.1f) gripCalibration = car.config.aiGripG / ReferenceProfileG;
-        // Start from the grid lane we're actually in, then drift toward laneBias.
+        if (car.config && car.config.aiGripG > 0.1f) gripG = car.config.aiGripG;
         if (line && line.Count >= 3)
         {
             ProgressOnLine = line.Progress(transform.position, ref hint);
@@ -80,6 +88,7 @@ public class AIDriver : MonoBehaviour
 
     void OnDestroy()
     {
+        if (car) { car.externalThrottle = 0f; car.externalSteer = 0f; car.externalHandbrake = false; }
         if (!manager) return;
         manager.StateChanged -= OnState;
         manager.RacerFinished -= OnRacerFinished;
@@ -89,12 +98,22 @@ public class AIDriver : MonoBehaviour
 
     void OnState(RaceState s)
     {
-        bool drive = racer ? manager.IsRacing(racer) : s == RaceState.Running;
-        if (drive && !Driving) startDelay = profile.reactionTime * (0.7f + 0.6f * (float)rng.NextDouble());
+        bool racing = racer ? manager.IsRacing(racer) : s == RaceState.Running;
+        bool cool = racer && racer.Finished && cooldownPace > 0f && (s == RaceState.Running || s == RaceState.Finished);
+        bool drive = racing || cool;
+        if (drive && !Driving)
+        {
+            var ps = GameSession.Preset;
+            startDelay = cool ? 0f : Mathf.Max(0f, (profile.reactionTime + ps.reactionAdd) * profile.launchReactionScale + ((float)rng.NextDouble() - 0.5f) * 0.1f);
+        }
+        if (drive != Driving) { stuckTotal = 0f; slowTimer = 0f; }
         Driving = drive;
+        CoolingDown = cool;
         car.InputEnabled = drive;
         if (!drive) { car.externalThrottle = 0f; car.externalSteer = 0f; car.externalHandbrake = false; }
     }
+
+    float Rand() => (float)rng.NextDouble();
 
     void FixedUpdate()
     {
@@ -107,19 +126,23 @@ public class AIDriver : MonoBehaviour
 
         if (startDelay > 0f) { startDelay -= dt; car.externalThrottle = 0f; car.externalSteer = 0f; return; }
 
+        var ps = GameSession.Preset;
+        float aggression = Mathf.Clamp01(profile.aggression * ps.aggressionMul);
         float v = car.Speed;
         float speed = Mathf.Abs(v);
 
-        if (Recover(dt, speed)) return;
+        if (Recover(dt, speed)) { lastThrottle = 0f; return; }
 
         float ld = Mathf.Clamp(minLookahead + speed * lookaheadPerMps, minLookahead, maxLookahead);
+        bool offLine = Mathf.Abs(Lateral) > line.halfWidth + 2f;
+        if (offLine) ld *= 2f; // well off the road: aim further ahead and steer back gently
 
         // ---- avoidance: side-step cars ahead in our lane ----
         float followCap = float.MaxValue;
         float wantAvoid = 0f;
         Vector3 fwd = transform.forward;
         Vector3 right = transform.right;
-        float followGap = Mathf.Lerp(14f, 7f, profile.aggression);
+        float followGap = Mathf.Lerp(14f, 7f, aggression);
         foreach (var o in others)
         {
             if (!o) continue;
@@ -129,61 +152,67 @@ public class AIDriver : MonoBehaviour
             float side = Vector3.Dot(rel, right);
             if (Mathf.Abs(side) > 3.6f) continue;
             float closing = speed - o.Speed;
-            // Pass on the side with more room, biased away from the other car.
             float roomRight = line.halfWidth - 1.5f - Lateral, roomLeft = line.halfWidth - 1.5f + Lateral;
             float dir = side > 0.3f ? -1f : side < -0.3f ? 1f : (roomRight >= roomLeft ? 1f : -1f);
-            float swing = Mathf.Lerp(2.8f, 4.2f, profile.aggression) * (1f - Mathf.Clamp01((ahead - 4f) / 24f) * 0.5f);
+            float swing = Mathf.Lerp(2.8f, 4.2f, aggression) * (1f - Mathf.Clamp01((ahead - 4f) / 24f) * 0.5f);
             if (Mathf.Abs(wantAvoid) < swing) wantAvoid = dir * swing;
-            // Too close and not yet beside them: hold their speed.
             if (ahead > 0f && ahead < followGap && Mathf.Abs(side) < 2.4f && closing > 0f)
                 followCap = Mathf.Min(followCap, Mathf.Max(0f, o.Speed - 1f + (ahead - followGap * 0.5f) * 0.4f));
+            if (ahead > 4f && closing > 1.5f) lateBrakeTimer = 3f; // an overtake attempt: brake a bit later into the next corner
         }
+        lateBrakeTimer -= dt;
         float react = 1f / Mathf.Max(0.05f, profile.reactionTime);
         avoidOffset = Mathf.MoveTowards(avoidOffset, wantAvoid, 6f * Mathf.Min(react, 6f) * dt * 0.5f);
-        // Stay well inside the road; leave less room to the outside in tight corners.
+
+        // Line noise: σ = (1 − cornering) m, re-rolled every 150 m.
+        if (ProgressOnLine >= noiseNextAt || ProgressOnLine < noiseNextAt - 160f)
+        {
+            noiseNextAt = ProgressOnLine + 150f;
+            float g = (Rand() + Rand() + Rand() - 1.5f) * 2f; // ~N(0, 1)
+            noiseTarget = g * (1f - profile.cornering);
+        }
+        noise = Mathf.MoveTowards(noise, noiseTarget, 0.5f * dt);
+
         float edge = line.halfWidth - 2.5f - Mathf.Clamp01(line.CurvatureAt(ProgressOnLine + ld * 0.5f) * 25f) * 2f;
-        float targetOffset = Mathf.Clamp(laneBias + avoidOffset, -edge, edge);
+        float targetOffset = Mathf.Clamp(laneBias + avoidOffset + noise, -edge, edge);
         offset = Mathf.MoveTowards(offset, targetOffset, (Mathf.Abs(wantAvoid) > 0f ? 3f : 1f) * dt);
 
-        // ---- steering: pure pursuit ----
+        // ---- steering: pure pursuit, low-passed by reaction ----
         float aimD = ProgressOnLine + ld;
         Vector3 aim = line.PointAtDistance(aimD) + line.RightAt(aimD) * offset;
         Vector3 local = transform.InverseTransformPoint(aim);
         float alpha = Mathf.Atan2(local.x, Mathf.Max(0.5f, local.z));
         if (local.z < 0f) alpha = Mathf.Sign(local.x) * Mathf.PI * 0.5f; // target behind: full lock toward it
         float steerDeg = Mathf.Atan2(2f * wheelbase * Mathf.Sin(alpha), Mathf.Max(1f, local.magnitude)) * Mathf.Rad2Deg;
-        float maxSteer = car.MaxSteerAngle;
-        float steer = Mathf.Clamp(steerDeg / maxSteer, -1f, 1f);
+        float steer = Mathf.Clamp(steerDeg / car.MaxSteerAngle, -1f, 1f);
+        float tau = Mathf.Max(0.02f, profile.reactionTime * 0.5f);
+        steerOut += (steer - steerOut) * Mathf.Clamp01(dt / tau);
+        steer = steerOut;
+
+        // ---- mistakes: one roll per corner on entry ----
+        UpdateMistakes(ps, dt);
+        if (wobbleTimer > 0f)
+        {
+            wobbleTimer -= dt; wobblePhase += dt * 9f;
+            steer = Mathf.Clamp(steer + 0.15f * Mathf.Sin(wobblePhase), -1f, 1f);
+        }
 
         // ---- target speed: corner limits, discounted by braking distance ----
-        float latG = profile.LateralG * gripCalibration, decel = profile.PlannedDecel;
+        float mu = gripG * profile.CornerFactor * ps.paceScale * paceTrim * CatchUp(ps);
+        float decel = profile.BaseDecel * ps.brakeScale * (lateBrakeTimer > 0f ? 1f + 0.08f * aggression : 1f);
         float horizon = speed * speed / (2f * decel) + horizonExtra;
         float target = car.topSpeed;
         for (float d = 0f; d <= horizon; d += scanStep)
         {
-            float vc = line.MaxSpeedAt(ProgressOnLine + d, latG, car.topSpeed);
+            float vc = line.MaxSpeedAt(ProgressOnLine + d, mu, car.topSpeed);
             target = Mathf.Min(target, Mathf.Sqrt(vc * vc + 2f * decel * d));
         }
-        // Off the racing surface: grip is lower, so slow a bit and get back.
         float trackErr = Mathf.Abs(Lateral - offset);
         if (trackErr > line.halfWidth) target *= 0.75f;
         else if (trackErr > 3f) target *= Mathf.Lerp(1f, 0.85f, (trackErr - 3f) / 4f); // understeering: ease off
-        target = Mathf.Min(target, followCap);
-
-        // ---- mistakes: brief overshoot and a wobble ----
-        mistakeTimer -= dt;
-        if (mistakeTimer <= 0f)
-        {
-            mistakeSteer = 0f; mistakeSpeed = 1f;
-            if (rng.NextDouble() < profile.mistakeChance * dt)
-            {
-                mistakeTimer = 0.5f + (float)rng.NextDouble() * 0.7f;
-                mistakeSteer = ((float)rng.NextDouble() - 0.5f) * 0.35f;
-                mistakeSpeed = 1.06f + (float)rng.NextDouble() * 0.08f;
-            }
-        }
         target *= mistakeSpeed;
-        steer = Mathf.Clamp(steer + mistakeSteer, -1f, 1f);
+        if (CoolingDown) target *= cooldownPace;
+        target = Mathf.Min(target, followCap);
         TargetSpeed = target;
 
         // ---- throttle / brake ----
@@ -192,51 +221,118 @@ public class AIDriver : MonoBehaviour
         if (err > 0.5f) throttle = Mathf.Clamp01(0.35f + err * 0.25f);
         else if (err > -1.2f) throttle = Mathf.Clamp01(0.25f + err * 0.2f);   // hold speed
         else throttle = -Mathf.Clamp(-err * 0.22f, 0.25f, 1f);               // brake
-        // Ease off when steering hard at speed (saves the tyres for turning).
         if (throttle > 0f) throttle *= 1f - 0.4f * Mathf.Abs(steer) * car.Speed01;
+        if (throttle > 0f) throttle = Mathf.Min(throttle, Mathf.Max(0f, lastThrottle) + ps.throttleRate * dt);
+        lastThrottle = throttle;
 
         car.externalThrottle = throttle;
         car.externalSteer = steer;
         car.externalHandbrake = false;
     }
 
+    // Cornering-only band: > 6 s from the player → ± band; off on the final half lap and once anyone is done.
+    float CatchUp(DifficultyPreset ps)
+    {
+        if (!GameSession.CatchUp || !manager || !racer || racer.isPlayer || CoolingDown) return 1f;
+        var p = manager.PlayerRacer;
+        if (!p || p.Finished || manager.State != RaceState.Running) return 1f;
+        float L = line.Length;
+        if (racer.Progress > (manager.laps - 0.5f) * L) return 1f;
+        float gapS = (racer.Progress - p.Progress) / Mathf.Max(20f, Mathf.Abs(car.Speed));
+        if (gapS > 6f) return 1f - ps.catchUpBand;
+        if (gapS < -6f) return 1f + ps.catchUpBand;
+        return 1f;
+    }
+
+    void UpdateMistakes(DifficultyPreset ps, float dt)
+    {
+        var corners = line.Corners;
+        if (corners == null || corners.Length == 0) return;
+        float L = line.Length;
+        if (nextCorner < 0)
+        {
+            // First corner ahead of us.
+            nextCorner = 0;
+            float best = float.MaxValue;
+            for (int i = 0; i < corners.Length; i++)
+            {
+                float a = line.Wrap(corners[i] - ProgressOnLine);
+                if (a < best) { best = a; nextCorner = i; }
+            }
+        }
+        float ahead = line.Wrap(corners[nextCorner] - ProgressOnLine);
+        if (ahead > L - 60f) ahead -= L; // just past the apex
+        if (mistakeUntil >= 0f && ahead < -25f) { mistakeUntil = -1f; mistakeSpeed = 1f; }
+        if (ahead < 90f && ahead > -30f && mistakeUntil < 0f && !RolledThisCorner)
+        {
+            RolledThisCorner = true;
+            // No mistakes on lap 1 before T1 (the first corner we meet), nor after the finish.
+            if (cornersSeen > 0 && !CoolingDown && Rand() < profile.mistakePerCorner * ps.mistakeMul)
+            {
+                Mistakes++;
+                float r = Rand();
+                if (r < 0.5f) { mistakeSpeed = 1.10f; LastMistake = "outbrake"; }
+                else if (r < 0.8f) { mistakeSpeed = 0.85f; LastMistake = "lift"; }
+                else { wobbleTimer = 1.2f; wobblePhase = 0f; LastMistake = "wobble"; }
+                mistakeUntil = 1f;
+            }
+        }
+        if (ahead < -30f)
+        {
+            nextCorner = (nextCorner + 1) % corners.Length;
+            cornersSeen++;
+            RolledThisCorner = false;
+            mistakeUntil = -1f; mistakeSpeed = 1f;
+        }
+    }
+    bool RolledThisCorner;
+
     // Returns true while a recovery manoeuvre owns the controls.
     bool Recover(float dt, float speed)
     {
-        // Reversing out of a wall: opposite lock, back up.
         if (reverseTimer > 0f)
         {
             reverseTimer -= dt;
             car.externalThrottle = -1f;
             car.externalSteer = reverseSteer;
             car.externalHandbrake = false;
+            stuckTotal += dt;
             return true;
         }
 
-        // Lost (far off the line), flipped or fallen: put back on the line.
-        bool lost = Mathf.Abs(Lateral) > 25f || car.Flipped;
-        lostTimer = lost ? lostTimer + dt : 0f;
-        if (lostTimer > 3f || transform.position.y < -20f) { TeleportToLine(); return true; }
+        if (transform.position.y < -20f) { LastRecovery = "fell"; TeleportToLine(); return true; }
+        flipTimer = car.Flipped ? flipTimer + dt : 0f;
+        if (flipTimer > 2f) { LastRecovery = "flipped"; TeleportToLine(); return true; }
+        lostTimer = Mathf.Abs(Lateral) > 25f ? lostTimer + dt : 0f;
+        if (lostTimer > 3f) { LastRecovery = "lost"; TeleportToLine(); return true; }
 
-        // Stuck: throttle on, not moving.
-        bool pushing = car.externalThrottle > 0.3f && speed < 2f;
-        stuckTimer = pushing ? stuckTimer + dt : 0f;
-        stuckCountWindow -= dt;
-        if (stuckCountWindow <= 0f) stuckCount = 0;
-        if (stuckTimer > 2f)
+        bool backwards = Vector3.Dot(transform.forward, line.TangentAt(ProgressOnLine)) < -0.3f;
+        bool slow = speed < 3f && !CoolingDown;
+        slowTimer = slow ? slowTimer + dt : 0f;
+        // A stuck episode starts when slow or facing backwards and lasts until the car is back on the road,
+        // moving forward > 6 m/s (crawling around in the run-off still counts as stuck).
+        bool healthy = speed > 6f && !backwards && Mathf.Abs(Lateral) < line.halfWidth + 2f;
+        if (healthy) stuckTotal = 0f;
+        else if (slow || backwards || stuckTotal > 0f) stuckTotal += dt;
+        // Still stuck at 6 s: back to the last checkpoint (not in front of the player's camera unless it drags on).
+        if (stuckTotal > 6f && (CameraFar() || stuckTotal > 10f)) { LastRecovery = "stuck"; TeleportToLine(); return true; }
+        if (slowTimer > 2.5f)
         {
-            stuckTimer = 0f;
-            stuckCount++; stuckCountWindow = 12f;
-            if (stuckCount >= 3) { TeleportToLine(); stuckCount = 0; return true; }
+            slowTimer = 0f;
             // Steer opposite to where we want to go, so the nose swings toward the track.
-            float aimD = ProgressOnLine + 10f;
-            Vector3 local = transform.InverseTransformPoint(line.PointAtDistance(aimD));
+            Vector3 local = transform.InverseTransformPoint(line.PointAtDistance(ProgressOnLine + 10f));
             reverseSteer = local.x > 0f ? -1f : 1f;
-            reverseTimer = 1.1f;
+            reverseTimer = 1.2f;
             Reversals++;
             return true;
         }
         return false;
+    }
+
+    bool CameraFar()
+    {
+        var cam = Camera.main;
+        return !cam || (cam.transform.position - transform.position).sqrMagnitude > 40f * 40f;
     }
 
     public void TeleportToLine()
@@ -249,7 +345,6 @@ public class AIDriver : MonoBehaviour
             return;
         }
         float d = ProgressOnLine;
-        // Don't land on top of someone: step back until the spot is clear.
         for (int tries = 0; tries < 6; tries++)
         {
             Vector3 p = line.PointAtDistance(d);
@@ -259,16 +354,16 @@ public class AIDriver : MonoBehaviour
             if (clear) break;
             d -= 8f;
         }
-        Vector3 at = line.PointAtDistance(d) + Vector3.up * 0.6f;
-        car.Teleport(at, Quaternion.LookRotation(line.TangentAt(d)));
+        car.Teleport(line.PointAtDistance(d) + Vector3.up * 0.6f, Quaternion.LookRotation(line.TangentAt(d)));
         ResetState();
     }
 
     void ResetState()
     {
-        hint = -1;
-        lostTimer = 0f; stuckTimer = 0f; reverseTimer = 0f;
-        avoidOffset = 0f; offset = 0f;
+        hint = -1; nextCorner = -1; RolledThisCorner = false;
+        lostTimer = 0f; flipTimer = 0f; slowTimer = 0f; stuckTotal = 0f; reverseTimer = 0f;
+        avoidOffset = 0f; offset = 0f; steerOut = 0f; lastThrottle = 0f;
+        mistakeUntil = -1f; mistakeSpeed = 1f; wobbleTimer = 0f;
         Recoveries++;
     }
 }

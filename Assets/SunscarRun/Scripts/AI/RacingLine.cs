@@ -15,6 +15,8 @@ public class RacingLine : MonoBehaviour
     float[] curvature;   // 1/radius at each point (smoothed)
     public float Length { get; private set; }
     public int Count => points.Length;
+    /// <summary>Corner apexes (distance along the line), in order: curvature peaks tighter than R 150 m, ≥ 60 m apart.</summary>
+    public float[] Corners { get; private set; } = new float[0];
 
     void Awake() => Init();
     void OnValidate() { dist = null; }
@@ -51,6 +53,30 @@ public class RacingLine : MonoBehaviour
             for (int j = -2; j <= 2; j++) s += raw[(i + j + n) % n];
             curvature[i] = s / 5f;
         }
+        FindCorners();
+    }
+
+    void FindCorners()
+    {
+        int n = Count;
+        var apex = new System.Collections.Generic.List<int>();
+        for (int i = 0; i < n; i++)
+        {
+            float k = curvature[i];
+            if (k < 1f / 150f) continue;
+            bool peak = true;
+            for (int j = -10; j <= 10 && peak; j++) if (j != 0 && curvature[(i + j + n) % n] > k) peak = false;
+            if (!peak) continue;
+            if (apex.Count > 0 && dist[i] - dist[apex[apex.Count - 1]] < 60f)
+            {
+                if (k > curvature[apex[apex.Count - 1]]) apex[apex.Count - 1] = i;
+                continue;
+            }
+            apex.Add(i);
+        }
+        if (apex.Count > 1 && Length - dist[apex[apex.Count - 1]] + dist[apex[0]] < 60f) apex.RemoveAt(apex.Count - 1);
+        Corners = new float[apex.Count];
+        for (int i = 0; i < apex.Count; i++) Corners[i] = dist[apex[i]];
     }
 
     void Ensure() { if (dist == null || dist.Length != points.Length) Init(); }

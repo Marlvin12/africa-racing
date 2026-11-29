@@ -158,12 +158,12 @@ public static class BuildScene
         racingLine.halfWidth = RoadWidth / 2 + CurbWidth;
         racingLine.Init();
 
-        // ---------- the grid: 5 AI Porsches + the player in P6 (back row) ----------
-        // 2 x 3 staggered grid behind the start line; slot 0 is pole.
-        string[] driverNames = { "Tendai Moyo", "Amara Okafor", "Kofi Mensah", "Zanele Dube", "Jabari Otieno" };
-        AIDifficulty[] skill = { AIDifficulty.Pro, AIDifficulty.Ace, AIDifficulty.Rookie, AIDifficulty.Pro, AIDifficulty.Rookie };
+        // ---------- the grid: the 5-driver roster (GAME_DESIGN_PLAN §3.2) + the player ----------
+        // 2 x 3 staggered grid behind the start line; slot 0 is pole. AI order by descending cornering;
+        // the player starts in the Medium slot (P4; GameSession.For(Medium).playerGridSlot).
+        var roster = AIDriverProfile.Roster().OrderByDescending(p => p.cornering).ToArray();
         float[] bias = { -1.2f, 1.0f, -0.6f, 1.4f, 0.4f };
-        const int playerSlot = 5;
+        int playerSlot = GameSession.For(Difficulty.Medium).playerGridSlot;
         var allCars = new List<CarController>();
         var racers = new List<Racer>();
         CarController car = null;
@@ -178,16 +178,19 @@ public static class BuildScene
             if (slot == playerSlot)
             {
                 car = BuildCar(pos, fwd, true, Palette.CarPrimary, "Player Car (Porsche 992 GT3 R)");
-                var pr = car.gameObject.AddComponent<Racer>(); pr.driverName = "You"; pr.isPlayer = true;
+                var me = AIDriverProfile.PlayerBrain();
+                var pr = car.gameObject.AddComponent<Racer>(); pr.driverName = me.driverName; pr.isPlayer = true;
+                pr.number = me.number; pr.code = me.code; pr.team = me.team;
                 racers.Add(pr);
                 allCars.Add(car);
                 continue;
             }
-            var prof = AIDriverProfile.Preset(skill[ai], driverNames[ai], Palette.AiPaints[ai]);
-            var aiCar = BuildCar(pos, fwd, false, prof.paint, $"AI Car {ai + 1} ({prof.driverName}, {skill[ai]})");
+            var prof = roster[ai];
+            var aiCar = BuildCar(pos, fwd, false, prof.paint, $"AI Car #{prof.number} {prof.code} ({prof.team})");
             var drv = aiCar.gameObject.AddComponent<AIDriver>();
             drv.profile = prof; drv.line = racingLine; drv.laneBias = bias[ai];
             var ar = aiCar.gameObject.AddComponent<Racer>(); ar.driverName = prof.driverName;
+            ar.number = prof.number; ar.code = prof.code; ar.team = prof.team;
             racers.Add(ar);
             allCars.Add(aiCar);
             ai++;

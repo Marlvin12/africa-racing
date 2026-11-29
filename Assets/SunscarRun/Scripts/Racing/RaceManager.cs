@@ -50,6 +50,13 @@ public class RaceManager : MonoBehaviour
     public float StuckSeconds { get; private set; }      // how long the player car has been crawling
     public float stuckHintAfter = 2f, autoResetAfter = 6f;
     public int FinishedCount { get; private set; }
+    /// <summary>AI skill level for this race (GameSession, default Medium; the menu sets it before loading).</summary>
+    public Difficulty Difficulty { get => GameSession.Difficulty; set => GameSession.Difficulty = value; }
+    [Tooltip("After the player's finish the AI race on this long before still-running cars get a projected time (*)")]
+    public float resultsAfter = 12f;
+    public bool ResultsFinal { get; private set; }
+    public float PlayerFinishClock { get; private set; }
+    public event Action ResultsChanged;
     public IReadOnlyList<Racer> Racers => racers;
 
     // Player events (signatures kept from RaceLoop)
@@ -63,6 +70,7 @@ public class RaceManager : MonoBehaviour
     public event Action PositionsChanged;
 
     int lastTick = -1;
+    PositionTracker tracker;
 
     [Serializable] class BestTimes { public float bestLap; public float bestRace; }
     const string PrefLap = "africa_racing.bestLap", PrefRace = "africa_racing.bestRace";
@@ -85,6 +93,7 @@ public class RaceManager : MonoBehaviour
             if (r.isPlayer || (car && r.GetComponent<CarController>() == car)) PlayerRacer = r;
         }
         if (!car && PlayerRacer) car = PlayerRacer.GetComponent<CarController>();
+        tracker = FindFirstObjectByType<PositionTracker>();
         if (car) car.InputEnabled = false;
         BestLap = PlayerPrefs.GetFloat(PrefLap, 0f);
         BestRace = PlayerPrefs.GetFloat(PrefRace, 0f);
@@ -157,6 +166,7 @@ public class RaceManager : MonoBehaviour
         else if (State == RaceState.Running || State == RaceState.Finished)
         {
             Clock += Time.deltaTime;
+            if (State == RaceState.Finished && !ResultsFinal && Clock - PlayerFinishClock >= resultsAfter) ProjectResults();
             if (State == RaceState.Running)
             {
                 RaceTime = Clock;
@@ -201,13 +211,9 @@ public class RaceManager : MonoBehaviour
     void Finish(Racer r)
     {
         r.FinishPosition = ++FinishedCount;
-        if (r != PlayerRacer)
-        {
-            var c = r.GetComponent<CarController>();
-            if (c) c.InputEnabled = false;
-        }
-        RacerFinished?.Invoke(r, r.FinishPosition);
+        RacerFinished?.Invoke(r, r.FinishPosition);   // AIDriver switches to its cool-down cruise
         if (r == PlayerRacer) FinishPlayer();
+        else if (State == RaceState.Finished) ResultsChanged?.Invoke();
         NotifyPositions();
     }
 
@@ -221,9 +227,65 @@ public class RaceManager : MonoBehaviour
         NewBest = BestRace <= 0f || RaceTime < BestRace;
         if (NewBest) BestRace = RaceTime;
         SaveBest();
-        if (car) car.InputEnabled = false;
+        PlayerFinishClock = Clock;
+        // The player's car keeps rolling: the AI brain takes over (GAME_DESIGN_PLAN §4.1).
+        if (car)
+        {
+            car.InputEnabled = false;
+            if (!car.GetComponent<AIDriver>())
+            {
+                var brain = car.gameObject.AddComponent<AIDriver>();
+                brain.profile = AIDriverProfile.PlayerBrain();
+                brain.manager = this;
+            }
+        }
         foreach (var c in checkpoints) c.SetNext(false);
         Set(RaceState.Finished);
+        ResultsChanged?.Invoke();
+    }
+
+    // Cars still running resultsAfter s after the player's finish get t + remaining_m / avg_speed, shown with *.
+    void ProjectResults()
+    {
+        ResultsFinal = true;
+        float L = tracker ? tracker.Length : 0f;
+        foreach (var r in racers)
+        {
+            if (!r || r.Finished || L <= 0f) continue;
+            float avg = Mathf.Max(1f, r.Progress / Mathf.Max(1f, Clock));
+            r.ProjectedTime = Clock + Mathf.Max(0f, laps * L - r.Progress) / avg;
+        }
+        ResultsChanged?.Invoke();
+    }
+
+    public struct ResultRow
+    {
+        public Racer racer;
+        public float time;      // finish time, projected time, or 0 while unknown
+        public bool projected;
+    }
+
+    readonly List<ResultRow> results = new List<ResultRow>();
+    /// <summary>Finish order: finished cars by finish position, then projected times, then live standings.</summary>
+    public List<ResultRow> Results()
+    {
+        results.Clear();
+        foreach (var r in racers)
+        {
+            if (!r) continue;
+            if (r.Finished) results.Add(new ResultRow { racer = r, time = r.Laps.FinishTime });
+            else results.Add(new ResultRow { racer = r, time = r.ProjectedTime, projected = r.ProjectedTime > 0f });
+        }
+        results.Sort((a, b) =>
+        {
+            bool fa = a.racer.Finished, fb = b.racer.Finished;
+            if (fa && fb) return a.racer.FinishPosition.CompareTo(b.racer.FinishPosition);
+            if (fa != fb) return fa ? -1 : 1;
+            if (a.projected && b.projected) return a.time.CompareTo(b.time);
+            if (a.projected != b.projected) return a.projected ? -1 : 1;
+            return a.racer.Position.CompareTo(b.racer.Position);
+        });
+        return results;
     }
 
     internal void NotifyPositions() => PositionsChanged?.Invoke();

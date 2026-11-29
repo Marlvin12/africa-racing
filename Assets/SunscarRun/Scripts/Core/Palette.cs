@@ -31,7 +31,12 @@ public static class Palette
     public static readonly Color AiPlum       = Hex("#7A3B69"); // dusk plum
     public static readonly Color AiMalachite  = Hex("#1F7A52"); // malachite green (unused: reads as the player's teal at distance)
     public static readonly Color AiZimYellow  = Hex("#FFD200"); // = ZimYellow; replaces malachite on the grid (R1)
-    public static readonly Color[] AiPaints   = { AiTerracotta, AiIndigo, AiOchre, AiPlum, AiZimYellow };
+    // Roster liveries (GAME_DESIGN_PLAN §3.2): Tendai ZimYellow, Chipo Jacaranda, Farai Falls Blue, Kwame Kente Orange, Amara Flame Red
+    public static readonly Color Jacaranda    = Hex("#7E57C2");
+    public static readonly Color FallsBlue    = Hex("#1E6FD9");
+    public static readonly Color KenteOrange  = Hex("#E8772E");
+    public static readonly Color FlameRed     = Hex("#D43A2F");
+    public static readonly Color[] AiPaints   = { AiZimYellow, Jacaranda, FallsBlue, KenteOrange, FlameRed };
 
     // Zimbabwe flag colours (GAME_DESIGN_PLAN §6.6): RPM bar zones, call-outs, confetti
     public static readonly Color ZimGreen     = Hex("#319B42");

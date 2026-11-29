@@ -81,6 +81,93 @@ public class RaceHUD : MonoBehaviour
         panelHint  = UIKit.Label(panel.transform, "", 30, TextAlignmentOptions.Bottom, new Vector2(0, 36), Palette.Accent);
         panelHint.rectTransform.anchorMin = new Vector2(0.5f, 0); panelHint.rectTransform.anchorMax = new Vector2(0.5f, 0);
         panelHint.rectTransform.pivot = new Vector2(0.5f, 0);
+
+        BuildResults(root);
+    }
+
+    // ---- Results table (GAME_DESIGN_PLAN §4.1): POS · # · DRIVER · TEAM · TIME / GAP · BEST LAP ----
+    const int MaxRows = 6;
+    const float RowH = 58f, TableW = 1400f;
+    static readonly float[] ColX = { 28f, 120f, 220f, 640f, 1000f, 1210f };
+    GameObject resultsPanel;
+    TMP_Text resultsTitle, resultsHint;
+    readonly Image[] rowBg = new Image[MaxRows];
+    readonly CanvasGroup[] rowGroup = new CanvasGroup[MaxRows];
+    readonly TMP_Text[,] cells = new TMP_Text[MaxRows, 6];
+    readonly Image[] flChip = new Image[MaxRows];
+    float resultsShownAt = -1f;
+    /// <summary>One string per visible results row ("POS|#|DRIVER|TEAM|TIME|BEST|FL"), for tests.</summary>
+    public readonly System.Collections.Generic.List<string> ResultRowsText = new System.Collections.Generic.List<string>();
+
+    void BuildResults(Transform root)
+    {
+        float h = 190f + RowH * (MaxRows + 1) + 70f;
+        var plate = UIKit.Plate(root, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(TableW, h));
+        resultsPanel = plate.gameObject;
+        resultsTitle = UIKit.Label(plate, "", 84, TextAlignmentOptions.Top, new Vector2(0, -28), Palette.Accent, FontStyles.Bold);
+        string[] head = { "POS", "#", "DRIVER", "TEAM", "TIME / GAP", "BEST LAP" };
+        float top = -150f;
+        for (int c = 0; c < head.Length; c++)
+            UIKit.Label(plate, head[c], 26, TextAlignmentOptions.TopLeft, new Vector2(ColX[c], top), Palette.Accent, FontStyles.Bold);
+        for (int r = 0; r < MaxRows; r++)
+        {
+            var bg = UIKit.Rect(plate, "Row " + r, new Vector2(0.5f, 1f), new Vector2(0, top - 44f - r * RowH), new Vector2(TableW - 40f, RowH - 6f),
+                                Palette.WithAlpha(Palette.Shadow, r % 2 == 0 ? 0.55f : 0.3f));
+            rowBg[r] = bg;
+            rowGroup[r] = bg.gameObject.AddComponent<CanvasGroup>();
+            for (int c = 0; c < 6; c++)
+                cells[r, c] = UIKit.Label(bg.transform, "", 32, TextAlignmentOptions.MidlineLeft, new Vector2(ColX[c] - 20f, 0), Palette.CarSecondary,
+                                          c == 2 ? FontStyles.Bold : FontStyles.Normal);
+            // Fastest-lap chip next to the best lap
+            var chip = UIKit.Rect(bg.transform, "Fastest Lap", new Vector2(0f, 0.5f), new Vector2(ColX[5] + 95f, 0f), new Vector2(54f, 36f), Palette.ZimBlack);
+            UIKit.Label(chip.transform, "FL", 24, TextAlignmentOptions.Center, Vector2.zero, Palette.Accent, FontStyles.Bold);
+            flChip[r] = chip;
+        }
+        resultsHint = UIKit.Label(plate, "", 30, TextAlignmentOptions.Bottom, new Vector2(0, 28), Palette.Accent);
+        resultsPanel.SetActive(false);
+    }
+
+    void FillResults()
+    {
+        var rows = loop.Results();
+        float fastest = float.MaxValue;
+        foreach (var row in rows) if (row.racer.Laps.BestLap > 0f) fastest = Mathf.Min(fastest, row.racer.Laps.BestLap);
+        float lead = rows.Count > 0 ? rows[0].time : 0f;
+        ResultRowsText.Clear();
+        for (int i = 0; i < MaxRows; i++)
+        {
+            bool on = i < rows.Count;
+            rowBg[i].gameObject.SetActive(on);
+            if (!on) continue;
+            var row = rows[i]; var r = row.racer;
+            string time;
+            if (row.time <= 0f) time = $"lap {Mathf.Min(r.Laps.Lap, loop.laps)}/{loop.laps}";
+            else if (i == 0 || lead <= 0f) time = RaceManager.FormatTime(row.time);
+            else time = $"+{row.time - lead:0.00}";
+            if (row.projected) time += "*";
+            float best = r.Laps.BestLap;
+            bool fl = best > 0f && Mathf.Approximately(best, fastest);
+            string[] vals = { (i + 1).ToString(), r.number > 0 ? r.number.ToString() : "", r.isPlayer ? "YOU" : r.driverName, r.team, time, RaceManager.FormatTime(best) };
+            Color text = r.isPlayer ? Palette.Shadow : Palette.CarSecondary;
+            for (int c = 0; c < 6; c++) { cells[i, c].text = vals[c]; cells[i, c].color = text; cells[i, c].outlineWidth = r.isPlayer ? 0f : 0.15f; }
+            rowBg[i].color = r.isPlayer ? Palette.Accent : Palette.WithAlpha(Palette.Shadow, i % 2 == 0 ? 0.55f : 0.3f);
+            flChip[i].gameObject.SetActive(fl);
+            ResultRowsText.Add(string.Join("|", vals) + (fl ? "|FL" : ""));
+        }
+    }
+
+    void AnimateResults()
+    {
+        if (!resultsPanel || !resultsPanel.activeSelf || resultsShownAt < 0f) return;
+        float t = Time.unscaledTime - resultsShownAt;
+        for (int i = 0; i < MaxRows; i++)
+        {
+            float k = Mathf.Clamp01((t - i * 0.06f) / 0.3f);
+            float e = 1f - Mathf.Pow(1f - k, 3f); // OutCubic
+            rowGroup[i].alpha = e;
+            var rt = rowBg[i].rectTransform;
+            rt.anchoredPosition = new Vector2((1f - e) * 120f, rt.anchoredPosition.y);
+        }
     }
 
     void BuildCluster(Transform root)
@@ -155,6 +242,7 @@ public class RaceHUD : MonoBehaviour
         loop.CheckpointPassed += OnCheckpoint;
         loop.LapCompleted += OnLap;
         loop.RacerFinished += OnRacerFinished;
+        loop.ResultsChanged += OnResultsChanged;
     }
 
     void OnDisable()
@@ -165,11 +253,14 @@ public class RaceHUD : MonoBehaviour
         loop.CheckpointPassed -= OnCheckpoint;
         loop.LapCompleted -= OnLap;
         loop.RacerFinished -= OnRacerFinished;
+        loop.ResultsChanged -= OnResultsChanged;
     }
+
+    void OnResultsChanged() { if (loop.State == RaceState.Finished && !loop.Paused) ShowResults(); }
 
     void OnState(RaceState s)
     {
-        if (loop.Paused) { ShowPanel("PAUSED", "", "Esc  resume      R  restart"); return; }
+        if (loop.Paused) { resultsPanel.SetActive(false); ShowPanel("PAUSED", "", "Esc  resume      R  restart"); return; }
         switch (s)
         {
             case RaceState.Ready:
@@ -191,7 +282,7 @@ public class RaceHUD : MonoBehaviour
 
     string TrackName => loop.track ? loop.track.displayName : "Savanna Circuit";
 
-    // End panel: the player's finish position, their times and the standings (refreshed as the AI finish).
+    // End screen: the results table, refreshed as the AI finish and when still-running cars get projected times.
     void ShowResults()
     {
         string title;
@@ -201,10 +292,13 @@ public class RaceHUD : MonoBehaviour
             int p = loop.PlayerRacer ? loop.PlayerRacer.FinishPosition : 0;
             title = p == 1 ? "YOU WIN!" : loop.Result == PlayerResult.Won ? $"PODIUM  P{p}" : $"FINISHED  P{p}";
         }
-        ShowPanel(title,
-            PositionLine("Finished") + $"Race  {RaceManager.FormatTime(loop.RaceTime)}     Best lap  {RaceManager.FormatTime(loop.BestLap)}" +
-            (loop.HasPar ? $"     Par  {RaceManager.FormatTime(loop.parSeconds)}" : "") + "\n" + StandingsText(),
-            "Press  R  or  ENTER  to race again", 700f, 30f);
+        panel.SetActive(false);
+        bool first = !resultsPanel.activeSelf;
+        resultsPanel.SetActive(true);
+        if (first) resultsShownAt = Time.unscaledTime;
+        resultsTitle.text = title;
+        resultsHint.text = (loop.ResultsFinal ? "* projected finish     " : "") + "Press  R  or  ENTER  to race again";
+        FillResults();
     }
 
     readonly System.Text.StringBuilder sb = new System.Text.StringBuilder();
@@ -273,6 +367,7 @@ public class RaceHUD : MonoBehaviour
             if (pos != shownPos || count != shownCount) { shownPos = pos; shownCount = count; posText.text = $"POS {pos}/{count}"; }
         }
         UpdateCluster(Time.unscaledDeltaTime);
+        AnimateResults();
 
         bool stuck = loop.State == RaceState.Running && loop.StuckSeconds > loop.stuckHintAfter;
         int hint = stuck ? Mathf.CeilToInt(loop.autoResetAfter - loop.StuckSeconds) : int.MinValue;

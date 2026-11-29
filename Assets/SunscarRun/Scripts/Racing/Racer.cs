@@ -6,6 +6,9 @@ using UnityEngine;
 public class Racer : MonoBehaviour
 {
     public string driverName = "Driver";
+    public int number;
+    public string code = "";
+    public string team = "";
     public bool isPlayer;
 
     public CarController Car { get; private set; }
@@ -14,6 +17,7 @@ public class Racer : MonoBehaviour
     public float Progress { get; internal set; }       // metres since the start line; negative on the grid
     public int FinishPosition { get; internal set; }   // 0 until finished
     public bool Finished => Laps && Laps.Finished;
+    public float ProjectedTime { get; internal set; }   // > 0 once RaceManager projects a still-running car's finish
 
     void Awake()
     {

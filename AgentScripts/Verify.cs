@@ -412,9 +412,10 @@ public static class Verify
     // Before GO: every car's progress < 0 (grid behind the line). At 5 Hz: positions are a permutation of 1..N and
     // every car's progress never drops by more than 2 m (samples across a ResetRacer are skipped and counted).
     // End: State == Finished, the player's LapTracker.CompletedLaps == 3 and every AI completed 3 laps by checkpoints.
-    public static async Task<string> Race3Laps(float timeoutS = 260f)
+    public static async Task<string> Race3Laps(float timeoutS = 260f, float timeScale = 2f)
     {
         RequirePlay();
+        GameSession.Difficulty = Difficulty.Medium; GameSession.CatchUp = true;
         Object.FindFirstObjectByType<RaceManager>().Restart();
         await Task.Delay(300);
         await WaitGame(1.3f);
@@ -424,11 +425,13 @@ public static class Verify
         float worstGrid = racers.Max(r => r.Progress);
         bool gridNeg = racers.All(r => r.Progress < 0f);
         var auto = rm.car.gameObject.AddComponent<AIDriver>();
-        auto.profile = AIDriverProfile.Preset(AIDifficulty.Pro, "Autopilot", Color.white);
+        auto.profile = AIDriverProfile.PlayerBrain();
         auto.line = line; auto.manager = rm;
         await WaitGame(0.1f);
         rm.StartRace();
         while (rm.State == RaceState.Countdown) await Task.Delay(10);
+        Time.timeScale = timeScale;
+        float playerFinishAt = -1f, playerSpeedAfter = -1f; bool playerDrivenAfter = false;
         float t0 = Time.time, nextSample = Time.time;
         var last = racers.ToDictionary(r => r, r => r.Progress);
         var resets = racers.ToDictionary(r => r, r => r.Laps.Resets);
@@ -437,8 +440,14 @@ public static class Verify
         rm.RacerLap += OnRacerLap;
         try
         {
-            while (Time.time - t0 < timeoutS && !racers.All(r => r.Finished))
+            while (Time.time - t0 < timeoutS && (!racers.All(r => r.Finished) || playerSpeedAfter < 0f))
             {
+                if (playerFinishAt < 0f && rm.PlayerRacer.Finished) playerFinishAt = Time.time;
+                if (playerFinishAt > 0f && playerSpeedAfter < 0f && Time.time - playerFinishAt > 3f)
+                {
+                    playerSpeedAfter = rm.car.SpeedKmh;
+                    var b = rm.car.GetComponent<AIDriver>(); playerDrivenAfter = b && b.Driving && b.CoolingDown && rm.car.InputEnabled;
+                }
                 if (Time.time >= nextSample)
                 {
                     nextSample += 0.2f; samples++;
@@ -456,22 +465,147 @@ public static class Verify
                 await Task.Delay(10);
             }
         }
-        finally { rm.RacerLap -= OnRacerLap; if (auto) Object.Destroy(auto); }
+        finally { rm.RacerLap -= OnRacerLap; Time.timeScale = 1f; }
+        await WaitGame(0.3f);
+        var hud = Object.FindFirstObjectByType<RaceHUD>();
+        var tableRows = hud.ResultRowsText.ToList();
+        var fo = rm.Results().Select(x => x.racer.driverName).ToList();
+        bool tableOk = tableRows.Count == 6 && racers.All(r => r.Finished)
+                       && rm.Results().Select((x, i) => x.racer.FinishPosition == i + 1).All(b => b)
+                       && tableRows.Count(t => t.EndsWith("|FL")) >= 1 && tableRows.All(t => !t.Contains("*"));
+        if (auto) Object.Destroy(auto);
         var pl = rm.PlayerRacer;
         var rows = new List<string>();
         foreach (var r in racers.OrderBy(r => r.Position))
             rows.Add(new Json().Add("name", r.driverName).Add("pos", r.Position).Add("laps", r.Laps.CompletedLaps)
                 .Add("finish", r.Laps.FinishTime).Add("best", r.Laps.BestLap).Add("resets", r.Laps.Resets).ToString());
         bool aiLaps = racers.Where(r => !r.isPlayer).All(r => r.Laps.CompletedLaps == 3 && r.Finished);
+        int totalResets = racers.Sum(r => r.Laps.Resets);
         bool pass = gridNeg && rm.State == RaceState.Finished && pl.Laps.CompletedLaps == 3 && aiLaps && permFails == 0 && monoFails == 0
-                    && racers.Count == 6;
+                    && racers.Count == 6 && tableOk && playerSpeedAfter > 30f && playerDrivenAfter && totalResets <= 3;
         var m = new Json().Add("gridAllNegative", gridNeg).Add("gridMaxProgress", worstGrid).Add("state", rm.State.ToString())
             .Add("result", rm.Result.ToString()).Add("playerLaps", pl.Laps.CompletedLaps).Add("playerFinishPos", pl.FinishPosition)
             .Add("playerRaceTime", rm.RaceTime).Add("aiAll3Laps", aiLaps).Add("samples", samples).Add("permFails", permFails)
             .Add("monoFails", monoFails).Add("worstDropM", worstDrop).Add("monoAt", monoAt).Add("resetSkips", resetSkips)
-            .Add("lapEvents", lapEvents).Add("standingsText", Object.FindFirstObjectByType<RaceHUD>().StandingsText().Replace("\n", " | "))
+            .Add("lapEvents", lapEvents).Add("tableOk", tableOk).Add("table", string.Join(" / ", tableRows))
+            .Add("playerKmh3sAfterFinish", playerSpeedAfter).Add("playerBrainDriving", playerDrivenAfter).Add("totalResets", totalResets)
+            .Add("standingsText", Object.FindFirstObjectByType<RaceHUD>().StandingsText().Replace("\n", " | "))
             .Raw("racers", "[" + string.Join(",", rows) + "]");
         return Result("Race3Laps", pass, m);
+    }
+
+    // ---------------- T08: AI pace calibration + recovery ----------------
+    static float Median(List<float> xs) { if (xs.Count == 0) return 0f; var o = xs.OrderBy(x => x).ToList(); int n = o.Count; return n % 2 == 1 ? o[n / 2] : 0.5f * (o[n / 2 - 1] + o[n / 2]); }
+
+    public static string SetPreset(int d, float pace, float brake, float throttleRate)
+    {
+        var p = GameSession.Presets[d]; p.paceScale = pace; p.brakeScale = brake; p.throttleRate = throttleRate; GameSession.Presets[d] = p;
+        return $"{(Difficulty)d}: pace {pace} brake {brake} thr {throttleRate}";
+    }
+
+    // One race at a difficulty (0 Easy, 1 Medium, 2 Hard) with the player parked outside the barrier, catch-up off.
+    // Logs every AI lap; flying laps = laps 2..N. trims: optional per-AI paceTrim overrides (calibration sweeps).
+    public static async Task<string> AICalib(int difficulty = 1, float timeScale = 3f, string trims = "")
+    {
+        RequirePlay();
+        var diff = (Difficulty)difficulty;
+        GameSession.Difficulty = diff; GameSession.CatchUp = false;
+        Object.FindFirstObjectByType<RaceManager>().Restart();
+        await Task.Delay(300);
+        await WaitGame(1.2f);
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        var path = Object.FindFirstObjectByType<TrackPath>();
+        var ais = Object.FindObjectsByType<AIDriver>(FindObjectsSortMode.InstanceID).ToList();
+        if (!string.IsNullOrEmpty(trims))
+        {
+            var t = trims.Split(',').Select(x => float.Parse(x, CultureInfo.InvariantCulture)).ToArray();
+            for (int i = 0; i < ais.Count && i < t.Length; i++) ais[i].paceTrim = t[i];
+        }
+        float sg = path.Project(rm.car.transform.position);
+        rm.car.Teleport(path.PointAt(sg) - path.RightAt(sg) * 24f + Vector3.up * 0.6f, Quaternion.LookRotation(path.TangentAt(sg)));
+        var laps = new Dictionary<Racer, List<float>>();
+        void OnLap(Racer r, int n, float lt) { if (r.isPlayer) return; if (!laps.ContainsKey(r)) laps[r] = new List<float>(); laps[r].Add(lt); }
+        rm.RacerLap += OnLap;
+        rm.StartRace();
+        while (rm.State == RaceState.Countdown) await Task.Delay(10);
+        Time.timeScale = timeScale;
+        float t0 = Time.time;
+        var aiR = rm.Racers.Where(r => !r.isPlayer).ToList();
+        try { while (Time.time - t0 < 260f && !aiR.All(r => r.Finished)) await Task.Delay(20); }
+        finally { rm.RacerLap -= OnLap; Time.timeScale = 1f; GameSession.CatchUp = true; }
+        var flying = new List<float>(); var first = new List<float>();
+        var rows = new List<string>();
+        foreach (var r in aiR)
+        {
+            var l = laps.ContainsKey(r) ? laps[r] : new List<float>();
+            if (l.Count > 0) first.Add(l[0]);
+            flying.AddRange(l.Skip(1));
+            var d = r.GetComponent<AIDriver>();
+            rows.Add(new Json().Add("name", r.code).Add("trim", d.paceTrim).Add("laps", string.Join("/", l.Select(x => x.ToString("0.0", CultureInfo.InvariantCulture))))
+                .Add("resets", r.Laps.Resets).Add("reversals", d.Reversals).Add("mistakes", d.Mistakes).ToString());
+        }
+        float med = Median(flying), med1 = Median(first);
+        float lo = diff == Difficulty.Easy ? 46f : diff == Difficulty.Medium ? 42f : 39f;
+        float hi = diff == Difficulty.Easy ? 48f : diff == Difficulty.Medium ? 44f : 40f;
+        bool pass = aiR.All(r => r.Finished) && med >= lo - 1f && med <= hi + 1f;
+        var m = new Json().Add("difficulty", diff.ToString()).Add("medianFlyingLap", med).Add("medianLap1", med1).Add("band", $"{lo}-{hi}")
+            .Add("allFinished", aiR.All(r => r.Finished)).Add("corners", Object.FindFirstObjectByType<RacingLine>().Corners.Length)
+            .Raw("ai", "[" + string.Join(",", rows) + "]");
+        return Result("AICalib", pass, m);
+    }
+
+    // Forces both recovery paths. (1) An AI is teleported into the savanna run-off with its nose 1 m from the barrier,
+    // facing it: it must be back on the road, moving forward > 5 m/s along the track, within 8 s.
+    // (2) An AI is turned upside down: it must be reset to its last checkpoint (ResetRacer) within 4 s.
+    public static async Task<string> AIRecover()
+    {
+        RequirePlay();
+        GameSession.Difficulty = Difficulty.Medium;
+        Object.FindFirstObjectByType<RaceManager>().Restart();
+        await Task.Delay(300);
+        await WaitGame(1.2f);
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        var path = Object.FindFirstObjectByType<TrackPath>();
+        // Park the player outside the barrier so nobody queues behind a car with no driver.
+        float sg = path.Project(rm.car.transform.position);
+        rm.car.Teleport(path.PointAt(sg) - path.RightAt(sg) * 24f + Vector3.up * 0.6f, Quaternion.LookRotation(path.TangentAt(sg)));
+        rm.StartRace();
+        while (rm.State == RaceState.Countdown) await Task.Delay(10);
+        await WaitGame(4f);
+        var ais = Object.FindObjectsByType<AIDriver>(FindObjectsSortMode.InstanceID).Where(a => a.gameObject != rm.car.gameObject).ToList();
+        var lead = rm.Racers.OrderByDescending(r => r.Progress).First();
+        // (1) barrier
+        var a1 = ais.First(a => a.GetComponent<Racer>().Position == rm.Racers.Count || a == ais.Last());
+        var c1 = a1.GetComponent<CarController>(); var r1 = a1.GetComponent<Racer>();
+        int hint = -1; float sLead = path.Project(lead.transform.position, ref hint);
+        float s = sLead + 220f;
+        float lat = path.wallOffset - 2.3f - 1f;  // car half-length ≈ 2.3 m, nose 1 m from the wall
+        c1.Teleport(path.PointAt(s) + path.RightAt(s) * lat + Vector3.up * 0.6f, Quaternion.LookRotation(path.RightAt(s)));
+        int rev0 = a1.Reversals, rec0 = a1.Recoveries, res0 = r1.Laps.Resets;
+        await WaitGame(0.05f); float stuckAtStart = a1.StuckSeconds;
+        float t0 = Time.time, recoveredAt = -1f; hint = -1;
+        while (Time.time - t0 < 12f)
+        {
+            float p = path.Project(c1.transform.position, ref hint);
+            float latNow = Vector3.Dot(c1.transform.position - path.PointAt(p), path.RightAt(p));
+            if (Mathf.Abs(latNow) < path.halfWidth && c1.Speed > 5f && Vector3.Dot(c1.transform.forward, path.TangentAt(p)) > 0.7f) { recoveredAt = Time.time - t0; break; }
+            await Task.Delay(10);
+        }
+        string how = (a1.Recoveries > rec0 ? "reset:" + a1.LastRecovery : a1.Reversals > rev0 ? "reverse" : "drove");
+        bool barrierOk = recoveredAt >= 0f && recoveredAt <= 8f;
+        // (2) flipped
+        var a2 = ais.First(a => a != a1);
+        var c2 = a2.GetComponent<CarController>(); var r2 = a2.GetComponent<Racer>();
+        int rec2 = a2.Recoveries, res2 = r2.Laps.Resets;
+        c2.Teleport(c2.transform.position + Vector3.up * 1.5f, Quaternion.LookRotation(c2.transform.forward, Vector3.down));
+        float t1 = Time.time, resetAt = -1f;
+        while (Time.time - t1 < 6f) { if (r2.Laps.Resets > res2) { resetAt = Time.time - t1; break; } await Task.Delay(10); }
+        await WaitGame(1.5f);
+        bool flipOk = resetAt > 0f && resetAt <= 4f && !c2.Flipped && a2.Recoveries > rec2;
+        var m = new Json().Add("barrierDriver", r1.code).Add("barrierRecoveredS", recoveredAt).Add("barrierHow", how).Add("stuckAtStart", stuckAtStart)
+            .Add("barrierReversals", a1.Reversals - rev0).Add("barrierResets", r1.Laps.Resets - res0)
+            .Add("flipDriver", r2.code).Add("flipResetS", resetAt).Add("flipUprightAfter", !c2.Flipped).Add("flipResets", r2.Laps.Resets - res2);
+        return Result("AIRecover", barrierOk && flipOk, m);
     }
 
     // Teleports the player 15 m before gate 3 (skipping gates 1–2) and drives through it: gate 3 must not count
