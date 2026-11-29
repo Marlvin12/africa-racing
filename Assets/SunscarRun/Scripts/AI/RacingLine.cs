@@ -10,6 +10,8 @@ public class RacingLine : MonoBehaviour
     public Vector3[] points = new Vector3[0];
     [Tooltip("Half the drivable width either side of the line (road + curbs), metres")]
     public float halfWidth = 9.4f;
+    [Tooltip("Optional per-point drivable half width (variable-width tracks); empty = halfWidth everywhere")]
+    public float[] halfWidths = new float[0];
 
     float[] dist;        // cumulative distance at each point
     float[] curvature;   // 1/radius at each point (smoothed)
@@ -123,6 +125,16 @@ public class RacingLine : MonoBehaviour
     }
 
     public Vector3 RightAt(float d) => Vector3.Cross(Vector3.up, TangentAt(d)).normalized;
+
+    public float HalfWidthAt(float d)
+    {
+        if (halfWidths == null || halfWidths.Length != Count || Count < 3) return halfWidth;
+        d = Wrap(d);
+        int i = IndexAt(d), j = (i + 1) % Count;
+        float seg = (j == 0 ? Length : dist[j]) - dist[i];
+        float t = seg > 1e-4f ? (d - dist[i]) / seg : 0f;
+        return Mathf.Lerp(halfWidths[i], halfWidths[j], t);
+    }
 
     public float CurvatureAt(float d)
     {

@@ -412,7 +412,7 @@ public static class Verify
     // Before GO: every car's progress < 0 (grid behind the line). At 5 Hz: positions are a permutation of 1..N and
     // every car's progress never drops by more than 2 m (samples across a ResetRacer are skipped and counted).
     // End: State == Finished, the player's LapTracker.CompletedLaps == 3 and every AI completed 3 laps by checkpoints.
-    public static async Task<string> Race3Laps(float timeoutS = 260f, float timeScale = 2f)
+    public static async Task<string> Race3Laps(float timeoutS = 260f, float timeScale = 2f, int maxResets = 3)
     {
         RequirePlay();
         GameSession.Difficulty = Difficulty.Medium; GameSession.CatchUp = true;
@@ -436,7 +436,8 @@ public static class Verify
         var last = racers.ToDictionary(r => r, r => r.Progress);
         var resets = racers.ToDictionary(r => r, r => r.Laps.Resets);
         int samples = 0, permFails = 0, monoFails = 0, resetSkips = 0; float worstDrop = 0f; string monoAt = "";
-        int lapEvents = 0; void OnRacerLap(Racer r, int n, float t) => lapEvents++;
+        int lapEvents = 0; var aiLapTimes = new List<float>();
+        void OnRacerLap(Racer r, int n, float t) { lapEvents++; if (!r.isPlayer && n >= 2) aiLapTimes.Add(t); }
         rm.RacerLap += OnRacerLap;
         try
         {
@@ -482,13 +483,14 @@ public static class Verify
         bool aiLaps = racers.Where(r => !r.isPlayer).All(r => r.Laps.CompletedLaps == 3 && r.Finished);
         int totalResets = racers.Sum(r => r.Laps.Resets);
         bool pass = gridNeg && rm.State == RaceState.Finished && pl.Laps.CompletedLaps == 3 && aiLaps && permFails == 0 && monoFails == 0
-                    && racers.Count == 6 && tableOk && playerSpeedAfter > 30f && playerDrivenAfter && totalResets <= 3;
+                    && racers.Count == 6 && tableOk && playerSpeedAfter > 30f && playerDrivenAfter && totalResets <= maxResets;
         var m = new Json().Add("gridAllNegative", gridNeg).Add("gridMaxProgress", worstGrid).Add("state", rm.State.ToString())
             .Add("result", rm.Result.ToString()).Add("playerLaps", pl.Laps.CompletedLaps).Add("playerFinishPos", pl.FinishPosition)
             .Add("playerRaceTime", rm.RaceTime).Add("aiAll3Laps", aiLaps).Add("samples", samples).Add("permFails", permFails)
             .Add("monoFails", monoFails).Add("worstDropM", worstDrop).Add("monoAt", monoAt).Add("resetSkips", resetSkips)
             .Add("lapEvents", lapEvents).Add("tableOk", tableOk).Add("table", string.Join(" / ", tableRows))
             .Add("playerKmh3sAfterFinish", playerSpeedAfter).Add("playerBrainDriving", playerDrivenAfter).Add("totalResets", totalResets)
+            .Add("track", rm.track ? rm.track.trackId : "?").Add("aiMedianFlyingLap", Median(aiLapTimes)).Add("aiFlyingLaps", aiLapTimes.Count)
             .Add("standingsText", Object.FindFirstObjectByType<RaceHUD>().StandingsText().Replace("\n", " | "))
             .Raw("racers", "[" + string.Join(",", rows) + "]");
         return Result("Race3Laps", pass, m);
@@ -1106,5 +1108,45 @@ public static class Verify
             .Add("srpBatcher", UnityEngine.Rendering.GraphicsSettings.useScriptableRenderPipelineBatching)
             .Add("gameViewPx", $"{Screen.width}x{Screen.height}").Add("raceState", rm.State.ToString());
         return Result("PerfRace", pass, m);
+    }
+
+    // T12a: every non-trigger collider that is not track surface / wall / ground / car must sit outside the walls
+    // (distance to the centreline > TrackPath.wallOffset + 1.5 m at its closest bounds point). Edit or Play mode.
+    public static string DecorColliders()
+    {
+        var path = Object.FindFirstObjectByType<TrackPath>();
+        var line = Object.FindFirstObjectByType<RacingLine>();
+        int checkedN = 0, inside = 0; string first = "";
+        foreach (var c in Object.FindObjectsByType<Collider>(FindObjectsSortMode.None))
+        {
+            if (c.isTrigger || c.GetComponentInParent<CarController>() || c is WheelCollider) continue;
+            if (c.GetComponent<Surface>()) continue;                                    // road, curbs, run-off, verge, ground
+            var mc = c as MeshCollider; if (mc && c.name.StartsWith("Wall")) continue;  // barrier ribbons
+            if (c.name.StartsWith("Barrier")) continue;
+            checkedN++;
+            var b = c.bounds;
+            float s = path.Project(b.center);
+            Vector3 cp = path.PointAt(s); cp.y = b.center.y;
+            float lat = Vector3.Distance(b.ClosestPoint(cp), cp);
+            float lim = line && line.halfWidths != null && line.halfWidths.Length == path.Count ? line.HalfWidthAt(s) + 1.5f : path.wallOffset;
+            if (lat < lim) { inside++; if (first == "") first = $"{c.name}@{F(s)}m lat {F(lat)}"; }
+        }
+        var m = new Json().Add("checked", checkedN).Add("inside", inside).Add("first", first);
+        return Result("DecorColliders", inside == 0, m);
+    }
+
+    // T12a captures: put the player car at distance d (m past the S/F line along the TrackPath), settle, then the
+    // caller captures the Game view. Pre-race (Ready), so nothing moves.
+    public static async Task<string> PlaceAt(float d, float lateral = 0f)
+    {
+        RequirePlay();
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        var path = Object.FindFirstObjectByType<TrackPath>();
+        var cps = rm.checkpoints;
+        float s0 = path.Project(cps[0].transform.position);
+        float s = path.Wrap(s0 + d);
+        rm.car.Teleport(path.PointAt(s) + path.RightAt(s) * lateral + Vector3.up * 0.4f, Quaternion.LookRotation(path.TangentAt(s)));
+        await WaitGame(2.5f);
+        return Result("PlaceAt", true, new Json().Add("d", d).Add("x", rm.car.transform.position.x).Add("z", rm.car.transform.position.z));
     }
 }

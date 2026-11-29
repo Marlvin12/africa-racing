@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f1a6727330a704be9ba7da26d2c16afe, type: 3}
+  m_Name: Mbare
+  m_EditorClassIdentifier: Assembly-CSharp::TrackConfig
+  trackId: mbare
+  displayName: Mbare Street Circuit
+  sceneName: MbareStreet
+  laps: 3
+  gridSize: 6
+  parSeconds: 300
+  lengthMetres: 2182.1003
+  aiPace: 1

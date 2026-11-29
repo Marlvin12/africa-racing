@@ -15,4 +15,6 @@ public class TrackConfig : ScriptableObject
     [Tooltip("Time Trial target for the whole race (s). Never ends a Circuit Race.")]
     public float parSeconds = 150f;
     public float lengthMetres;
+    [Tooltip("Per-track AI pace: x the corner-speed grip the AI dares (all difficulties). Skill only, never the car.")]
+    [Range(0.5f, 2f)] public float aiPace = 1f;
 }

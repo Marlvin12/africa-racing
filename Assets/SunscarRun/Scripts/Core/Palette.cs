@@ -46,6 +46,43 @@ public static class Palette
     public static readonly Color Amber        = Hex("#F29F05"); // ABS / TCS pips
     public static readonly Color White        = Hex("#FFFFFF"); // neutral tint (sprites/materials keep their own colour)
 
+    // Mbare Street Circuit, Harare (GAME_DESIGN_PLAN §2.5): "Sun-baked low-poly Harare street race: flat-shaded
+    // chunky blocks of concrete, tin and tarp, jacaranda purple and flag colours against warm charcoal asphalt."
+    public static class Mbare
+    {
+        public static readonly Color Asphalt           = Hex("#4A4344"); // road base (warm charcoal)
+        public static readonly Color AsphaltPatch      = Hex("#6A5E58"); // repair patches, worn line
+        public static readonly Color LanePaint         = Hex("#F4EFE6"); // lines, curb white
+        public static readonly Color CurbRed           = Hex("#D43A2F"); // curb red, tyre-wall tops
+        public static readonly Color Earth             = Hex("#A8553A"); // red-earth verge and ground (Harare soil)
+        public static readonly Color EarthGreyBrown    = Hex("#8C7560"); // southern grey-brown sandy patches (TERRAIN_RESEARCH §1.1)
+        public static readonly Color Concrete          = Hex("#D8C7A8"); // jersey walls, durawalls, plinths
+        public static readonly Color PlasterOchre      = Hex("#E3B98A");
+        public static readonly Color PlasterTerracotta = Hex("#C9826B");
+        public static readonly Color PlasterMint       = Hex("#B7C4B0");
+        public static readonly Color Balcony           = Hex("#8C5A3C");
+        public static readonly Color TinRust           = Hex("#A65E3A");
+        public static readonly Color TinGalv           = Hex("#B9B2A6");
+        public static readonly Color TarpBlue          = Hex("#2E86AB");
+        public static readonly Color TarpRed           = Hex("#E94F37");
+        public static readonly Color TarpGreen         = Hex("#3BA55C");
+        public static readonly Color Jacaranda         = Hex("#8E6CC7");
+        public static readonly Color JacarandaLight    = Hex("#B497E0");
+        public static readonly Color KombiBlue         = Hex("#2B5FA8");
+        public static readonly Color Glass             = Hex("#33404D");
+        public static readonly Color Tyre              = Hex("#1F1B1C"); // tyres, power lines (warm black)
+        public static readonly Color KopjeGranite      = Hex("#8A8378"); // TERRAIN_RESEARCH §1.1 backdrop kopje
+        public static readonly Color KopjeLichen       = Hex("#B8923A");
+        public static readonly Color SunLight          = Hex("#FFC98F"); // key light
+        public static readonly Color SkyTop            = Hex("#7F9CC9"); // ambient sky
+        public static readonly Color Haze              = Hex("#E9B98C"); // fog, horizon
+        public static readonly Color Skyline           = Hex("#9C7E8E"); // distant CBD towers (violet haze)
+        public static readonly Color Smoke             = Hex("#EADFD3");
+        public static readonly Color Skin1             = Hex("#5A3825");
+        public static readonly Color Skin2             = Hex("#7B4A2E");
+        public static readonly Color Skin3             = Hex("#3E2618");
+    }
+
     public static Color Hex(string hex)
     {
         ColorUtility.TryParseHtmlString(hex, out var c);

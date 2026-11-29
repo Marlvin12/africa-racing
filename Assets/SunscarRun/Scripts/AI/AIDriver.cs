@@ -76,7 +76,7 @@ public class AIDriver : MonoBehaviour
         if (line && line.Count >= 3)
         {
             ProgressOnLine = line.Progress(transform.position, ref hint);
-            offset = Mathf.Clamp(line.LateralOffset(transform.position, ProgressOnLine), -(line.halfWidth - 2f), line.halfWidth - 2f);
+            offset = Mathf.Clamp(line.LateralOffset(transform.position, ProgressOnLine), -(line.HalfWidthAt(ProgressOnLine) - 2f), line.HalfWidthAt(ProgressOnLine) - 2f);
         }
         if (manager)
         {
@@ -134,7 +134,8 @@ public class AIDriver : MonoBehaviour
         if (Recover(dt, speed)) { lastThrottle = 0f; return; }
 
         float ld = Mathf.Clamp(minLookahead + speed * lookaheadPerMps, minLookahead, maxLookahead);
-        bool offLine = Mathf.Abs(Lateral) > line.halfWidth + 2f;
+        float hw = line.HalfWidthAt(ProgressOnLine);
+        bool offLine = Mathf.Abs(Lateral) > hw + 2f;
         if (offLine) ld *= 2f; // well off the road: aim further ahead and steer back gently
 
         // ---- avoidance: side-step cars ahead in our lane ----
@@ -152,7 +153,7 @@ public class AIDriver : MonoBehaviour
             float side = Vector3.Dot(rel, right);
             if (Mathf.Abs(side) > 3.6f) continue;
             float closing = speed - o.Speed;
-            float roomRight = line.halfWidth - 1.5f - Lateral, roomLeft = line.halfWidth - 1.5f + Lateral;
+            float roomRight = hw - 1.5f - Lateral, roomLeft = hw - 1.5f + Lateral;
             float dir = side > 0.3f ? -1f : side < -0.3f ? 1f : (roomRight >= roomLeft ? 1f : -1f);
             float swing = Mathf.Lerp(2.8f, 4.2f, aggression) * (1f - Mathf.Clamp01((ahead - 4f) / 24f) * 0.5f);
             if (Mathf.Abs(wantAvoid) < swing) wantAvoid = dir * swing;
@@ -173,7 +174,7 @@ public class AIDriver : MonoBehaviour
         }
         noise = Mathf.MoveTowards(noise, noiseTarget, 0.5f * dt);
 
-        float edge = line.halfWidth - 2.5f - Mathf.Clamp01(line.CurvatureAt(ProgressOnLine + ld * 0.5f) * 25f) * 2f;
+        float edge = line.HalfWidthAt(ProgressOnLine + ld * 0.5f) - 2.5f - Mathf.Clamp01(line.CurvatureAt(ProgressOnLine + ld * 0.5f) * 25f) * 2f;
         float targetOffset = Mathf.Clamp(laneBias + avoidOffset + noise, -edge, edge);
         offset = Mathf.MoveTowards(offset, targetOffset, (Mathf.Abs(wantAvoid) > 0f ? 3f : 1f) * dt);
 
@@ -198,7 +199,8 @@ public class AIDriver : MonoBehaviour
         }
 
         // ---- target speed: corner limits, discounted by braking distance ----
-        float mu = gripG * profile.CornerFactor * ps.paceScale * paceTrim * CatchUp(ps);
+        float trackPace = manager && manager.track ? manager.track.aiPace : 1f;
+        float mu = gripG * profile.CornerFactor * ps.paceScale * trackPace * paceTrim * CatchUp(ps);
         float decel = profile.BaseDecel * ps.brakeScale * (lateBrakeTimer > 0f ? 1f + 0.08f * aggression : 1f);
         float horizon = speed * speed / (2f * decel) + horizonExtra;
         float target = car.topSpeed;
@@ -208,7 +210,7 @@ public class AIDriver : MonoBehaviour
             target = Mathf.Min(target, Mathf.Sqrt(vc * vc + 2f * decel * d));
         }
         float trackErr = Mathf.Abs(Lateral - offset);
-        if (trackErr > line.halfWidth) target *= 0.75f;
+        if (trackErr > hw) target *= 0.75f;
         else if (trackErr > 3f) target *= Mathf.Lerp(1f, 0.85f, (trackErr - 3f) / 4f); // understeering: ease off
         target *= mistakeSpeed;
         if (CoolingDown) target *= cooldownPace;
@@ -311,7 +313,7 @@ public class AIDriver : MonoBehaviour
         slowTimer = slow ? slowTimer + dt : 0f;
         // A stuck episode starts when slow or facing backwards and lasts until the car is back on the road,
         // moving forward > 6 m/s (crawling around in the run-off still counts as stuck).
-        bool healthy = speed > 6f && !backwards && Mathf.Abs(Lateral) < line.halfWidth + 2f;
+        bool healthy = speed > 6f && !backwards && Mathf.Abs(Lateral) < line.HalfWidthAt(ProgressOnLine) + 2f;
         if (healthy) stuckTotal = 0f;
         else if (slow || backwards || stuckTotal > 0f) stuckTotal += dt;
         // Still stuck at 6 s: back to the last checkpoint (not in front of the player's camera unless it drags on).
