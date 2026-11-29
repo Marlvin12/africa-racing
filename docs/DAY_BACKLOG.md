@@ -1,0 +1,22 @@
+# Day backlog — Sunscar Run (2026-11-29, owner away 08:30 → 14:00 CST)
+
+Owner's ask: keep building autonomously until 2pm CST. Orchestrator-owned queue. Same rules as overnight:
+one Unity-driving agent at a time · builder brief = docs/TECH_PLAN.md §6.1 · reviewer brief = §6.4 ·
+every task: clean compile, 0 new console errors, Play-mode checks, commit (no push), log line in docs/OVERNIGHT_LOG.md ·
+disk gate: pause Unity work if < 2 GB free · no new downloads if < 4 GB free · stop new builders at 13:20 → final QA + summary by 14:00.
+Disk rule: NEVER delete the unverified/orphaned worktrees (owner said keep them, 08:50). if free space < 5 GB at a heartbeat, run `bash AgentScripts/disk_guardian.sh` (regenerable caches only) once the disk guardian has created it; if still < 3 GB, spawn a new disk-guardian pass before any Unity work. After D1 commits, Phase 2/3 SketchfabStaging may be deleted; after D2 commits, UIStaging may be deleted (assets live in Assets/).
+Licence rule: no ripped/game-extracted models; CC0/CC-BY only; credit everything in docs/CREDITS.md.
+
+Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
+
+- [x] D1 (c87b3d1; perf numbers invalid — measured with game app running + on battery; re-measure in R-D) — Phase 2/3 assets integration (docs/PHASE23_INTEGRATION_PLAN.md) — builder running since 08:05
+- [x] D2-prep (done 08:45; defaults for §10 recorded in UI_POLISH_PLAN §10a) — UI + UI-sound design and asset gathering (docs/UI_POLISH_PLAN.md, UIStaging/) — design agent running
+- [~] D2 — UI + sound overhaul, start to finish (title, main menu tiles, NFS-style 3D garage, quick race, loading, grid intro, countdown, HUD with circular speedo/tach + minimap + slanted banner, pause, results/podium, settings, credits) per docs/UI_POLISH_PLAN.md; owner references: ~/Desktop/garage.jpg, ~/Desktop/ui.jpg
+- [ ] D3 — World audio (RESEARCH_RACING_POLISH #1): 3D engines on nearest 3 AI cars, wind, surface rumble, crowd/ambience per track, Master/Music/SFX/Ambient sliders; real engine samples layered if D2-prep found licence-safe ones
+- [ ] R-D — Review gate (D1–D3): full regression, perf per track, screenshots, code review
+- [ ] D4 — Camera & speed feel (research #3): look-into-corner, speed-based distance/FOV, wall avoidance, high-speed shake, motion blur excluding player car
+- [ ] D5 — Time Trial ghost + 10 s rewind (research #2)
+- [ ] D6 — Controls & assists (research #4): rebindable InputActions, steering curve, rumble, Beginner/Standard/Pro assist presets, optional braking line
+- [ ] D7 — Quick wins from docs/RESEARCH_RACING_POLISH.md (pick the 5 highest-impact < 1 h items)
+- [ ] D8 — Drift scoring mode (research #5) — stretch
+- [ ] R-final (13:20–14:00) — regression on all 4 tracks, rebuild macOS app, git clean check, morning-style summary for the owner at the top of docs/OVERNIGHT_LOG.md ("Day summary")
