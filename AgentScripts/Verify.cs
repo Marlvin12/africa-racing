@@ -1149,4 +1149,35 @@ public static class Verify
         await WaitGame(2.5f);
         return Result("PlaceAt", true, new Json().Add("d", d).Add("x", rm.car.transform.position.x).Add("z", rm.car.transform.position.z));
     }
+
+    // T12b captures: race running (autopilot player, Medium), player teleported to distance d past the S/F line, driven
+    // for driveS seconds so the chase camera is at speed and behind the car; the pre-race HUD panel is hidden.
+    // Leaves the race running; caller captures, then stops Play mode.
+    public static async Task<string> RaceShot(float d, float driveS = 2.5f)
+    {
+        RequirePlay();
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        if (rm.State != RaceState.Running)
+        {
+            GameSession.Difficulty = Difficulty.Medium;
+            rm.Restart(); await Task.Delay(300); await WaitGame(1.3f);
+            rm = Object.FindFirstObjectByType<RaceManager>();
+            var auto = rm.car.gameObject.AddComponent<AIDriver>();
+            auto.profile = AIDriverProfile.PlayerBrain(); auto.line = Object.FindFirstObjectByType<RacingLine>(); auto.manager = rm;
+            await WaitGame(0.1f);
+            rm.StartRace();
+            while (rm.State == RaceState.Countdown) await Task.Delay(10);
+        }
+        var path = Object.FindFirstObjectByType<TrackPath>();
+        float s0 = path.Project(rm.checkpoints[0].transform.position);
+        float s = path.Wrap(s0 + d);
+        rm.car.Teleport(path.PointAt(s) + Vector3.up * 0.4f, Quaternion.LookRotation(path.TangentAt(s)));
+        await WaitGame(driveS);
+        int hidden = 0;
+        var hud = Object.FindFirstObjectByType<RaceHUD>();
+        var pf = typeof(RaceHUD).GetField("panel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        if (hud && pf?.GetValue(hud) is GameObject pg && pg.activeSelf) { pg.SetActive(false); hidden++; }
+        await WaitGame(0.1f);
+        return Result("RaceShot", true, new Json().Add("d", d).Add("kmh", rm.car.SpeedKmh).Add("x", rm.car.transform.position.x).Add("z", rm.car.transform.position.z).Add("panelsHidden", hidden));
+    }
 }
