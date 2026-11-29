@@ -28,7 +28,7 @@ Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
       fynbos; Savanna woodland; roadside kits: sagging power lines, distance boards, crowds at corners); remove
       leftover primitives
 - [ ] R-N2 — Review gate + re-score all tracks (target ≥ 7/10), perf check, captures
-- [ ] N5 — Polish leftovers if time: D7 confetti GC + far name-tag overlap + callout codes; D8 Drift mode (staged)
+- [ ] N5 — Polish leftovers if time: app size 1.59 GB (was 220 MB) — set texture compression/max sizes for the 2K PBR sets and HDRIs (e.g. HDRI 2K→1K cubemap, ASTC/BC7, crunch off), target < 600 MB; Mbare floating boulder (merged scatter — fix in rebuild); Cape Town MSAA spikes (consider MSAA off + SMAA Medium on Cape Town only or globally); Cloud Save test values can return via max-credits merge — reset the cloud slot via PlayerSave or change merge for credits;  D7 confetti GC + far name-tag overlap + callout codes; D8 Drift mode (staged)
 - [ ] R-N-final (by 07:30) — full regression on 4 tracks, reset local test progress, rebuild macOS app (native res),
       revert build churn, clean git, "Night 2 summary" at the top of docs/OVERNIGHT_LOG.md with before/after scores and
       captures list
