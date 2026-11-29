@@ -18,9 +18,9 @@ Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 - [x] D4 (11:20 DONE; see log) (prep done ~10:05: Staging/Feel + docs/FEEL_GHOST_PLAN.md) — Camera & speed feel (research #3): look-into-corner, speed-based distance/FOV, wall avoidance, high-speed shake, motion blur excluding player car
 - [x] D5 (11:45 DONE; see log) (prep done ~10:05: same plan; rewind = hold Backspace / pad B, 3 per race) — Time Trial ghost + 10 s rewind (research #2)
 - [x] D6 (12:04 DONE; see log) (prep done ~10:40: Staging/Controls + docs/CONTROLS_ASSISTS_PLAN.md) — Controls & assists (research #4): rebindable InputActions, steering curve, rumble, Beginner/Standard/Pro assist presets, optional braking line
-- [ ] D7 (prep done: Staging/QuickWins, docs/QUICKWINS_DRIFT_PLAN.md) — Quick wins from docs/RESEARCH_RACING_POLISH.md (pick the 5 highest-impact < 1 h items)
+- [x] D7 (12:24 PARTIAL — all 5 in; Confetti GC sub-check red, see log) (prep done: Staging/QuickWins, docs/QUICKWINS_DRIFT_PLAN.md) — Quick wins from docs/RESEARCH_RACING_POLISH.md (pick the 5 highest-impact < 1 h items)
 - [ ] D8 (prep done: Staging/Drift, same doc) — Drift scoring mode (research #5) — stretch
-- [~] D9-prep — HD visuals prep (CC0 2K PBR textures + HDRIs, docs/HD_VISUALS_PLAN.md) — running
-- [~] D10-prep — Road research + Mbare road glitch diagnosis (docs/ROADS_PLAN.md) — running
+- [x] D9-prep (done 12:2x) — HD visuals prep (CC0 2K PBR textures + HDRIs, docs/HD_VISUALS_PLAN.md) — running
+- [x] D10-prep (done 12:1x) — Road research + Mbare road glitch diagnosis (docs/ROADS_PLAN.md) — running
 - [ ] D9+D10 — HD pass + road rebuild (owner priority, runs right after D6): native-res fullscreen, MSAA, PBR road/ground/walls, reflection probes, HDRI skies, clear-coat paint; road mesh fixes (no z-fighting/folds/gaps), proper markings/curbs
 - [ ] R-final (~14:15–15:00) — regression on all 4 tracks, rebuild macOS app, git clean check, morning-style summary for the owner at the top of docs/OVERNIGHT_LOG.md ("Day summary")

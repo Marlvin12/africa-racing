@@ -304,6 +304,9 @@ public class RaceHUD : MonoBehaviour
                 foreach (var r in list)
                     if (r) minimap.AddRacer(r.transform, liveries.TryGetValue(r, out var c) ? c : PaletteUI.Text, r.isPlayer);
         }
+        // D7 quick wins: lap-toast baselines, then wrong-way, rival callouts, name tags, podium confetti
+        if (loop) { lapRecordAtStart = loop.BestLap; lapPrevBest = loop.BestLap; lapPbSeen = loop.PersonalBests; }
+        QuickWins.Attach(this, hudRoot, loop, car, tracker);
     }
 
     void OnEnable()
@@ -492,13 +495,53 @@ public class RaceHUD : MonoBehaviour
             Call(n + 1 == loop.laps ? "FINAL LAP" : "LAP " + (n + 1), "LAP TIME " + RaceManager.FormatTime(t), 1.6f, 1.35f);
             if (n + 1 == loop.laps) ShowToast("FINAL LAP", "LAST TIME AROUND", PaletteUI.Text);
         }
-        if (loop.NewBest && best) { ShowToast("NEW RECORD", RaceManager.FormatTime(t), PaletteUI.Amber); UISfx.Play(UISfx.Cue.StingRecord); }
-        else if (best) ShowToast("FASTEST LAP", RaceManager.FormatTime(t), PaletteUI.Purple);
+        _ = best;
+        LapToast(t);
     }
 
-    void ShowToast(string title, string sub, Color accent)
+    // ---- D7 lap toasts (LapToastRules): PERSONAL BEST / TIME SET in Time Trial, NEW LAP RECORD / FASTEST LAP in a race ----
+    float lapRecordAtStart, lapPrevBest, lapMyBest;
+    int lapPbSeen;
+
+    void LapToast(float t)
+    {
+        bool tt = loop.TimeTrial;
+        if (!tt && loop.mode != RaceMode.CircuitRace) return;   // other solo modes (Drift) have no lap toasts
+        float others = 0f;
+        var list = loop.Racers;
+        for (int i = 0; i < list.Count; i++)
+        {
+            var r = list[i];
+            if (!r || r == loop.PlayerRacer || r.Laps.BestLap <= 0f) continue;
+            if (others <= 0f || r.Laps.BestLap < others) others = r.Laps.BestLap;
+        }
+        var kind = LapToastRules.Pick(tt, t, lapPbSeen, loop.PersonalBests, lapPrevBest, lapRecordAtStart, lapMyBest, others, list.Count, out float delta);
+        lapPbSeen = loop.PersonalBests;
+        if (tt) lapPrevBest = loop.BestLap;
+        if (lapMyBest <= 0f || t < lapMyBest) lapMyBest = t;
+        if (kind == LapToastKind.None) return;
+        string time = RaceManager.FormatTime(t), d = LapToastRules.Delta(delta);
+        string sub = d.Length > 0 ? time + "   " + d : time;
+        switch (kind)
+        {
+            case LapToastKind.PersonalBest: ShowToast("PERSONAL BEST", sub, PaletteUI.Purple); UISfx.Play(UISfx.Cue.StingRecord); break;
+            case LapToastKind.TimeSet: ShowToast("TIME SET", sub, PaletteUI.Text); break;
+            case LapToastKind.LapRecord: ShowToast("NEW LAP RECORD", sub, PaletteUI.Amber); UISfx.Play(UISfx.Cue.StingRecord); break;
+            case LapToastKind.FastestLap: ShowToast("FASTEST LAP", sub, PaletteUI.Purple); break;
+        }
+    }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    /// <summary>Last toast shown as "TITLE|SUB" (tests).</summary>
+    public string LastToast { get; private set; } = "";
+#endif
+
+    public void ShowToast(string title, string sub, Color accent)
     {
         var t = toasts[nextToast]; nextToast = (nextToast + 1) % toasts.Length;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        LastToast = title + "|" + sub;
+#endif
         if (t) t.Show(title, sub, accent);
     }
 
