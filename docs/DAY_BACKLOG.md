@@ -22,5 +22,7 @@ Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 - [ ] D8 (prep done: Staging/Drift, same doc) — Drift scoring mode (research #5) — stretch
 - [x] D9-prep (done 12:2x) — HD visuals prep (CC0 2K PBR textures + HDRIs, docs/HD_VISUALS_PLAN.md) — running
 - [x] D10-prep (done 12:1x) — Road research + Mbare road glitch diagnosis (docs/ROADS_PLAN.md) — running
-- [ ] D9+D10 — HD pass + road rebuild (owner priority, runs right after D6): native-res fullscreen, MSAA, PBR road/ground/walls, reflection probes, HDRI skies, clear-coat paint; road mesh fixes (no z-fighting/folds/gaps), proper markings/curbs
+- [~] D9+D10 (started ~12:32) — HD pass + road rebuild (owner priority, runs right after D6): native-res fullscreen, MSAA, PBR road/ground/walls, reflection probes, HDRI skies, clear-coat paint; road mesh fixes (no z-fighting/folds/gaps), proper markings/curbs
+- [x] D11-prep — Scenery art direction (docs/SCENERY_ART_DIRECTION.md; scores Mbare 3.7, Savanna 3.0, VicFalls 3.1, CapeTown 2.9; staged SceneryV2 scatter/terrain/landmark code compiles)
+- [ ] D11 — Scenery V2 build (terrain, skylines/landmarks, haze, clustered scatter, ground transitions) — NEXT SESSION / evening unless owner extends today
 - [ ] R-final (~14:15–15:00) — regression on all 4 tracks, rebuild macOS app, git clean check, morning-style summary for the owner at the top of docs/OVERNIGHT_LOG.md ("Day summary")
