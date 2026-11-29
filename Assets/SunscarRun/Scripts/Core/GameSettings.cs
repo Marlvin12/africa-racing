@@ -10,11 +10,12 @@ public static class GameSettings
     static int Get(string k, int def) => PlayerPrefs.GetInt(P + k, def);
     static void Set(string k, int v) { PlayerPrefs.SetInt(P + k, v); PlayerPrefs.Save(); Apply(); }
 
-    /// <summary>0..10 steps.</summary>
-    public static int Music { get => Get("music", 5); set => Set("music", Mathf.Clamp(value, 0, 10)); }
-    public static int Sfx { get => Get("sfx", 8); set => Set("sfx", Mathf.Clamp(value, 0, 10)); }
-    public static int Ambient { get => Get("ambient", 4); set => Set("ambient", Mathf.Clamp(value, 0, 10)); }
-    public static int Interface { get => Get("ui", 10); set => Set("ui", Mathf.Clamp(value, 0, 10)); }
+    /// <summary>Audio sliders, 0..10 steps (10 = design level). Stored and applied by AudioSettingsStore (D3).</summary>
+    public static int Music { get => AudioSettingsStore.GetSteps(AudioChannel.Music); set => AudioSettingsStore.SetSteps(AudioChannel.Music, value); }
+    public static int Sfx { get => AudioSettingsStore.GetSteps(AudioChannel.Sfx); set => AudioSettingsStore.SetSteps(AudioChannel.Sfx, value); }
+    public static int Engine { get => AudioSettingsStore.GetSteps(AudioChannel.Engine); set => AudioSettingsStore.SetSteps(AudioChannel.Engine, value); }
+    public static int Ambient { get => AudioSettingsStore.GetSteps(AudioChannel.Ambient); set => AudioSettingsStore.SetSteps(AudioChannel.Ambient, value); }
+    public static int Interface { get => AudioSettingsStore.GetSteps(AudioChannel.Interface); set => AudioSettingsStore.SetSteps(AudioChannel.Interface, value); }
     /// <summary>Index into QualityNames (mapped onto the project's quality levels).</summary>
     public static int Quality { get => Get("quality", 2); set => Set("quality", Mathf.Clamp(value, 0, QualityNames.Length - 1)); }
     public static bool Mph { get => Get("mph", 0) == 1; set => Set("mph", value ? 1 : 0); }
@@ -29,10 +30,7 @@ public static class GameSettings
     public static void Apply()
     {
         ShakeOn = CameraShake; MphOn = Mph;
-        AudioMix.Music = Music / 10f;
-        AudioMix.Sfx = Sfx / 10f;
-        AudioMix.Ambient = Ambient / 10f * 0.875f;   // 4/10 -> 0.35, the shipped default
-        UISfx.UiVolume = Interface / 10f;
+        AudioSettingsStore.ApplyAll();
         int levels = QualitySettings.names.Length;
         if (levels > 0)
         {

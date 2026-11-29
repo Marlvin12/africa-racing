@@ -1,0 +1,110 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b7501bd5627f14df8b3a32c1678b6975, type: 3}
+  m_Name: WorldAudio
+  m_EditorClassIdentifier: Assembly-CSharp::WorldAudioConfig
+  aiVoices: 3
+  aiMinDistance: 5
+  aiMaxDistance: 120
+  aiDoppler: 0.5
+  aiEngineTrim: 0.8
+  aiPitchSpread: 0.04
+  aiHysteresis: 0.15
+  aiHysteresisMetres: 4
+  aiReassignInterval: 0.1
+  aiSwapFade: 0.08
+  windGain: 0.3
+  windBaseHz: 300
+  windHzPerMps: 15
+  windGustDepth: 0.15
+  roadTrim: 1
+  rumbleFullSpeed: 30
+  rollHzPerMps: 8
+  curbGain: 0.25
+  curbSpacing: 1
+  curbHz1: 35
+  curbHz2: 70
+  curbDecay: 0.035
+  surfaces:
+  - rumble: 0.1
+    rumbleHz: 90
+    gritPerMetre: 0
+    grit: 0
+    roll: 0.07
+    rollHz: 500
+    hiss: 0
+    bumpsPerMetre: 0
+  - rumble: 0.1
+    rumbleHz: 90
+    gritPerMetre: 0
+    grit: 0
+    roll: 0.05
+    rollHz: 450
+    hiss: 0.12
+    bumpsPerMetre: 0
+  - rumble: 0.16
+    rumbleHz: 120
+    gritPerMetre: 0
+    grit: 0
+    roll: 0.08
+    rollHz: 420
+    hiss: 0
+    bumpsPerMetre: 6.5
+  - rumble: 0.12
+    rumbleHz: 100
+    gritPerMetre: 0
+    grit: 0
+    roll: 0.07
+    rollHz: 480
+    hiss: 0
+    bumpsPerMetre: 0
+  - rumble: 0.16
+    rumbleHz: 150
+    gritPerMetre: 1.2
+    grit: 0.2
+    roll: 0.1
+    rollHz: 350
+    hiss: 0
+    bumpsPerMetre: 0
+  - rumble: 0.26
+    rumbleHz: 190
+    gritPerMetre: 3
+    grit: 0.3
+    roll: 0.12
+    rollHz: 300
+    hiss: 0
+    bumpsPerMetre: 0
+  ambienceTrim:
+  - 1
+  - 1
+  - 1
+  - 0.8
+  - 0.6
+  - 0.7
+  - 1.2
+  - 1
+  - 0.7
+  - 0.6
+  swellRadius: 40
+  swellAttack: 1.5
+  swellRelease: 2
+  finishSwellHold: 4
+  maxAutoCrowd: 5
+  autoCrowdClusterRadius: 35
+  cullMargin: 15
+  idleLayer: 0
+  idleClip: {fileID: 0}
+  idleClipResource: Audio/Garage/oga_domasx2_loop_1_0
+  idleRootHz: 60
+  idleGain: 0.35
+  idleFadeFrom: 200
+  idleFadeTo: 1300

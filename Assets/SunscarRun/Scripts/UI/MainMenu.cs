@@ -1087,11 +1087,13 @@ public class MainMenu : MonoBehaviour
         void Choice(int tab, string label, string desc, System.Func<string> value, System.Action<int> change, bool locked = false, System.Action submit = null)
             => settingRows.Add(new SRow { tab = tab, label = label, desc = desc, value = value, change = change, locked = locked, submit = submit });
 
-        Slider(0, "MASTER", "Overall volume of the game.", () => Mathf.RoundToInt(GameSession.MasterVolume * 10f), v => GameSession.MasterVolume = Mathf.Clamp(v, 0, 10) / 10f);
-        Slider(0, "MUSIC", "Menu music: a procedural mbira loop.", () => GameSettings.Music, v => GameSettings.Music = v);
-        Slider(0, "SFX", "Engines, tyres, impacts and boost.", () => GameSettings.Sfx, v => { GameSettings.Sfx = v; });
-        Slider(0, "AMBIENT", "Crowds, city and nature beds around the track.", () => GameSettings.Ambient, v => GameSettings.Ambient = v);
-        Slider(0, "INTERFACE", "Menu ticks, whooshes and stings.", () => GameSettings.Interface, v => { GameSettings.Interface = v; UISfx.Play(UISfx.Cue.Select); });
+        // AUDIO rows (UI_POLISH_PLAN §4.12 order): labels, descriptions and storage come from AudioSettingsStore (D3).
+        for (int ai = 0; ai <= (int)AudioChannel.Interface; ai++)
+        {
+            var ch = (AudioChannel)ai;
+            Slider(0, AudioSettingsStore.Label(ch), AudioSettingsStore.Description(ch), () => AudioSettingsStore.GetSteps(ch),
+                   v => { AudioSettingsStore.SetSteps(ch, v); if (ch == AudioChannel.Interface) UISfx.Play(UISfx.Cue.Confirm); });
+        }
         Choice(1, "QUALITY", "Graphics preset. Lower it if the frame rate dips.", () => "‹  " + GameSettings.QualityNames[GameSettings.Quality] + "  ›",
                d => GameSettings.Quality = Mathf.Clamp(GameSettings.Quality + d, 0, GameSettings.QualityNames.Length - 1));
         Choice(1, "FULLSCREEN", "Fullscreen or windowed (desktop builds).", () => UnityEngine.Screen.fullScreen ? "ON" : "OFF", d => UnityEngine.Screen.fullScreen = !UnityEngine.Screen.fullScreen);

@@ -7810,6 +7810,7 @@ GameObject:
   - component: {fileID: 351183803}
   - component: {fileID: 351183802}
   - component: {fileID: 351183801}
+  - component: {fileID: 351183806}
   m_Layer: 0
   m_Name: Race
   m_TagString: Untagged
@@ -7919,6 +7920,24 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &351183806
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 351183800}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5869b4d480a38481186871298efcfb7b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::WorldAudio
+  loop: {fileID: 351183804}
+  car: {fileID: 1535462406}
+  config: {fileID: 11400000, guid: 34264c4b98dbe47bea4deb84416d4904, type: 2}
+  aiEngines: 1
+  roadLayers: 1
+  ambience: 1
 --- !u!1 &359231906
 GameObject:
   m_ObjectHideFlags: 0

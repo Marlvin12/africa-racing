@@ -295,6 +295,35 @@ public static class BuildScene
     }
 
     // Volume, cameras, race manager, HUD, audio, quality: shared by every track.
+    // World audio (D3, docs/WORLD_AUDIO_PLAN.md §6): the tunables asset, created only if missing.
+    const string WorldAudioPath = "Assets/SunscarRun/ScriptableObjects/Audio/WorldAudio.asset";
+    static WorldAudioConfig EnsureWorldAudioConfig()
+    {
+        var c = AssetDatabase.LoadAssetAtPath<WorldAudioConfig>(WorldAudioPath);
+        if (c) return c;
+        if (!AssetDatabase.IsValidFolder("Assets/SunscarRun/ScriptableObjects/Audio")) AssetDatabase.CreateFolder("Assets/SunscarRun/ScriptableObjects", "Audio");
+        c = ScriptableObject.CreateInstance<WorldAudioConfig>(); AssetDatabase.CreateAsset(c, WorldAudioPath); return c;
+    }
+
+    // Adds the WorldAudio component to the four built race scenes without a full rebuild (same wiring as SetupRace).
+    public static string AddWorldAudio()
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var path in new[] { "Assets/SunscarRun/Scenes/SavannaCircuit.unity", "Assets/SunscarRun/Scenes/MbareStreet.unity",
+                                     "Assets/SunscarRun/Scenes/VictoriaFalls.unity", "Assets/SunscarRun/Scenes/CapeTown.unity" })
+        {
+            var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+            var loop = Object.FindFirstObjectByType<RaceManager>();
+            var audio = loop ? loop.GetComponent<RaceAudio>() : null;
+            if (!loop || !audio) { sb.AppendLine(path + ": no RaceManager/RaceAudio"); continue; }
+            var world = loop.GetComponent<WorldAudio>() ?? loop.gameObject.AddComponent<WorldAudio>();
+            world.loop = loop; world.car = audio.car; world.config = EnsureWorldAudioConfig();
+            EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
+            sb.AppendLine(path + ": WorldAudio on " + loop.name + ", car " + (audio.car ? audio.car.name : "null"));
+        }
+        return sb.ToString();
+    }
+
     static void SetupRace(CarController car, List<Checkpoint> cps, List<Racer> racers, List<CarController> allCars,
                           TrackPath trackPath, TrackConfig trackCfg, VolumeProfile post, float farClip)
     {
@@ -376,6 +405,7 @@ public static class BuildScene
         foreach (var c in allCars) { var drv = c.GetComponent<AIDriver>(); if (drv) drv.manager = loop; }
         var hud = raceGo.AddComponent<RaceHUD>(); hud.loop = loop; hud.car = car; hud.tracker = tracker;
         var audio = raceGo.AddComponent<RaceAudio>(); audio.loop = loop; audio.car = car;
+        var world = raceGo.AddComponent<WorldAudio>(); world.loop = loop; world.car = car; world.config = EnsureWorldAudioConfig();
         fx.car = car; fx.loop = loop;
         log.AppendLine($"par {loop.parSeconds}s for {loop.laps} laps");
 
