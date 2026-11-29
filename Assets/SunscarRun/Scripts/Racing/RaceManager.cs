@@ -97,9 +97,10 @@ public class RaceManager : MonoBehaviour
 
     void Awake()
     {
+        GameSession.ApplySettings();
         if (track) { laps = track.laps; parSeconds = track.parSeconds; }
         mode = GameSession.Mode;
-        if (mode != RaceMode.TimeTrial) return;
+        if (mode != RaceMode.TimeTrial) { if (GameSession.Laps > 0) laps = GameSession.Laps; return; }
         // Time Trial is solo: the AI cars never wake up (before their Awake; this runs at order -50).
         laps = GameSession.TimeTrialLaps > 0 ? GameSession.TimeTrialLaps : UnlimitedLaps;
         foreach (var r in racers)
@@ -124,6 +125,12 @@ public class RaceManager : MonoBehaviour
             if (r.isPlayer || (car && r.GetComponent<CarController>() == car)) PlayerRacer = r;
         }
         if (!car && PlayerRacer) car = PlayerRacer.GetComponent<CarController>();
+        if (car && GameSession.Paint.HasValue)
+        {
+            var paint = car.GetComponent<CarPaint>();
+            if (!paint) paint = car.gameObject.AddComponent<CarPaint>();
+            paint.color = GameSession.Paint.Value; paint.Apply();
+        }
         tracker = FindFirstObjectByType<PositionTracker>();
         if (car) car.InputEnabled = false;
         int n = checkpoints.Length;
@@ -169,10 +176,48 @@ public class RaceManager : MonoBehaviour
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 
+    /// <summary>Scene in Build Settings that QUIT TO MENU loads (index 0 once T11's MainMenu exists).</summary>
+    public const string MenuScene = "MainMenu";
+    public static bool MenuAvailable => SceneUtility.GetBuildIndexByScenePath(MenuScene) >= 0;
+
+    public void QuitToMenu()
+    {
+        Paused = false;
+        Time.timeScale = 1f;
+        if (MenuAvailable) SceneManager.LoadScene(MenuScene);
+    }
+
+    // ---- pause menu (GAME_DESIGN_PLAN §7.4): RESUME · RESTART · QUIT TO MENU (Time Trial adds END SESSION first) ----
+    public enum PauseItem { EndSession, Resume, Restart, QuitToMenu }
+    public PauseItem[] PauseItems => TimeTrial && State == RaceState.Running
+        ? new[] { PauseItem.EndSession, PauseItem.Resume, PauseItem.Restart, PauseItem.QuitToMenu }
+        : new[] { PauseItem.Resume, PauseItem.Restart, PauseItem.QuitToMenu };
+    public int PauseIndex { get; private set; }
+    public event Action PauseSelectionChanged;
+
+    public void PauseMove(int delta)
+    {
+        int n = PauseItems.Length;
+        PauseIndex = ((PauseIndex + delta) % n + n) % n;
+        PauseSelectionChanged?.Invoke();
+    }
+
+    public void PauseActivate(PauseItem item)
+    {
+        switch (item)
+        {
+            case PauseItem.EndSession: EndSession(); break;
+            case PauseItem.Resume: if (Paused) TogglePause(); break;
+            case PauseItem.Restart: Restart(); break;
+            case PauseItem.QuitToMenu: QuitToMenu(); break;
+        }
+    }
+
     public void TogglePause()
     {
         if (State != RaceState.Running && State != RaceState.Countdown) return;
         Paused = !Paused;
+        PauseIndex = 0;
         Time.timeScale = Paused ? 0f : 1f;
         StateChanged?.Invoke(State);
     }
@@ -187,10 +232,22 @@ public class RaceManager : MonoBehaviour
         bool pausePressed = (kb != null && kb.escapeKey.wasPressedThisFrame) || (gp != null && gp.startButton.wasPressedThisFrame && !over);
         bool resetCar = (kb != null && kb.fKey.wasPressedThisFrame) || (gp != null && gp.buttonNorth.wasPressedThisFrame);
 
+        bool quitPressed = kb != null && kb.qKey.wasPressedThisFrame && (Paused || over);
+        if (quitPressed && MenuAvailable) { QuitToMenu(); return; }
+        if (Paused && kb != null)
+        {
+            if (kb.upArrowKey.wasPressedThisFrame || kb.wKey.wasPressedThisFrame) PauseMove(-1);
+            if (kb.downArrowKey.wasPressedThisFrame || kb.sKey.wasPressedThisFrame) PauseMove(1);
+        }
+        if (Paused && gp != null)
+        {
+            if (gp.dpad.up.wasPressedThisFrame) PauseMove(-1);
+            if (gp.dpad.down.wasPressedThisFrame) PauseMove(1);
+        }
         if (State == RaceState.Ready && startPressed) StartRace();
         else if (over && (restartPressed || startPressed)) Restart();
         else if (restartPressed && Paused) Restart();
-        else if (startPressed && Paused && TimeTrial && State == RaceState.Running) EndSession();
+        else if (startPressed && Paused) { PauseActivate(PauseItems[Mathf.Clamp(PauseIndex, 0, PauseItems.Length - 1)]); return; }
         if (pausePressed) TogglePause();
         if (resetCar && State == RaceState.Running && !Paused) ResetRacer(PlayerRacer);
 

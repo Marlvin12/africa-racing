@@ -866,6 +866,114 @@ public static class BuildScene
         return prof;
     }
 
+    // ================= T11: main menu backdrop =================
+    const string MenuScenePath = "Assets/SunscarRun/Scenes/MainMenu.unity";
+
+    // MainMenu.unity: the Porsche on a turntable plinth under a warm key light, a camera that frames it to the right of the
+    // menu column, and the MainMenu component (UI is built at runtime). Puts MainMenu at build index 0.
+    public static string MainMenu()
+    {
+        BeginTrack(Gen + "/Menu");
+        var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+        // ground + plinth + turntable
+        var floorMat = Mat("MenuFloor", Palette.Mbare.Asphalt, null, Vector2.one, 0.25f);
+        var plinthMat = Mat("MenuPlinth", Palette.Mbare.Concrete, null, Vector2.one, 0.2f);
+        var ringMat = Mat("MenuRing", Palette.Accent, null, Vector2.one, 0.4f, true);
+        var backMat = Mat("MenuBackdrop", Palette.Shadow, null, Vector2.one, 0.05f);
+        GameObject Prim(PrimitiveType t, string n, Vector3 pos, Vector3 scale, Material m, Transform parent = null)
+        {
+            var go = GameObject.CreatePrimitive(t); go.name = n;
+            Object.DestroyImmediate(go.GetComponent<Collider>());
+            if (parent) go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos; go.transform.localScale = scale;
+            go.GetComponent<MeshRenderer>().sharedMaterial = m;
+            return go;
+        }
+        Prim(PrimitiveType.Plane, "Floor", Vector3.zero, new Vector3(12, 1, 12), floorMat);
+        Prim(PrimitiveType.Cylinder, "Plinth", new Vector3(0, 0.12f, 0), new Vector3(7.2f, 0.12f, 7.2f), plinthMat);
+        Prim(PrimitiveType.Cylinder, "Plinth Ring", new Vector3(0, 0.03f, 0), new Vector3(7.6f, 0.03f, 7.6f), ringMat);
+        var wall = Prim(PrimitiveType.Cube, "Backdrop Wall", new Vector3(0, 4f, 9f), new Vector3(40f, 8f, 0.5f), backMat);
+        wall.transform.rotation = Quaternion.Euler(0, -20f, 0);
+        var turntable = new GameObject("Turntable").transform;
+        turntable.position = new Vector3(0, 0.24f, 0);
+
+        // the car: visual only (no physics), oriented + scaled like BuildCar
+        var prefab = carCfg.modelPrefab ? carCfg.modelPrefab : AssetDatabase.LoadAssetAtPath<GameObject>(CarModel);
+        var carRoot = new GameObject("Menu Car (Porsche 992 GT3 R)");
+        carRoot.transform.SetParent(turntable, false);
+        var model = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+        model.transform.SetParent(carRoot.transform, false);
+        PrefabUtility.UnpackPrefabInstance(model, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+        foreach (var t in model.GetComponentsInChildren<Transform>(true)) if (t.name.StartsWith("RIM_BLUR_")) t.gameObject.SetActive(false);
+        Transform Find(string n) => model.GetComponentsInChildren<Transform>(true).First(t => t.name == n);
+        Bounds B(Transform t) { var rs = t.GetComponentsInChildren<Renderer>(false); var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds); return b; }
+        Vector3 axis = B(Find("WHEEL_LF")).center - B(Find("WHEEL_LR")).center; axis.y = 0;
+        model.transform.rotation = Quaternion.FromToRotation(axis.normalized, Vector3.forward) * model.transform.rotation;
+        var all = B(model.transform);
+        model.transform.localScale *= 4.62f / all.size.z;
+        all = B(model.transform);
+        model.transform.position += new Vector3(-all.center.x, turntable.position.y - all.min.y, -all.center.z);
+        carRoot.transform.localRotation = Quaternion.Euler(0, 35f, 0);
+        var paint = carRoot.AddComponent<CarPaint>(); paint.color = Palette.CarPrimary;
+
+        // lights: warm key, violet-ish fill from the sky ambient, a rim from behind
+        var keyGo = new GameObject("Key Light (warm)");
+        var key = keyGo.AddComponent<Light>(); key.type = LightType.Directional; key.color = Palette.Mbare.SunLight; key.intensity = 1.6f;
+        key.shadows = LightShadows.Soft; key.shadowStrength = 0.8f;
+        keyGo.transform.rotation = Quaternion.Euler(28f, -130f, 0f);
+        var rimGo = new GameObject("Rim Light");
+        var rim = rimGo.AddComponent<Light>(); rim.type = LightType.Spot; rim.color = Palette.SunLight; rim.intensity = 60f; rim.range = 25f; rim.spotAngle = 60f;
+        rimGo.transform.position = new Vector3(2f, 5f, 7f); rimGo.transform.LookAt(new Vector3(0, 0.8f, 0));
+        RenderSettings.skybox = null;
+        RenderSettings.sun = key;
+        RenderSettings.ambientMode = AmbientMode.Trilight;
+        RenderSettings.ambientSkyColor = Palette.SkyTop * 0.7f;
+        RenderSettings.ambientEquatorColor = Palette.Mountain * 0.6f;
+        RenderSettings.ambientGroundColor = Palette.Shadow;
+        RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared;
+        RenderSettings.fogColor = Palette.Shadow; RenderSettings.fogDensity = 0.02f;
+
+        // camera: the car sits right of the menu column (MainMenu slides it to centre on the title screen)
+        var camGo = new GameObject("Main Camera"); camGo.tag = "MainCamera";
+        var cam = camGo.AddComponent<Camera>();
+        cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Palette.Shadow;
+        cam.fieldOfView = 34f; cam.nearClipPlane = 0.1f; cam.farClipPlane = 200f;
+        camGo.AddComponent<AudioListener>();
+        var camData = cam.GetUniversalAdditionalCameraData();
+        camData.renderPostProcessing = true; camData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+        var look = new Vector3(0, 0.75f, 0);
+        camGo.transform.position = new Vector3(-6.2f, 2.3f, -10.4f);
+        camGo.transform.LookAt(look);
+        camGo.transform.position -= camGo.transform.right * 3.0f;   // shift so the car lands right of centre
+        var volume = new GameObject("Global Volume").AddComponent<Volume>();
+        volume.isGlobal = true; volume.sharedProfile = PostProfile();
+
+        // event system (Input System only) + menu
+        new GameObject("EventSystem", typeof(UnityEngine.EventSystems.EventSystem), typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));
+        var menuGo = new GameObject("Main Menu");
+        var menu = menuGo.AddComponent<global::MainMenu>();
+        menu.turntable = turntable; menu.carPaint = paint; menu.cameraRig = camGo.transform;
+        menu.tracks = new[] { AssetDatabase.LoadAssetAtPath<TrackConfig>(MbConfigPath), AssetDatabase.LoadAssetAtPath<TrackConfig>(TrackConfigPath) };
+
+        EditorSceneManager.SaveScene(scene, MenuScenePath);
+        EnsureBuildScenes(MenuScenePath);
+        // MainMenu first, then Savanna, then Mbare
+        var order = new[] { MenuScenePath, ScenePath, MbScenePath };
+        var list = EditorBuildSettings.scenes.Where(x => File.Exists(x.path)).OrderBy(x => { int k = System.Array.IndexOf(order, x.path); return k < 0 ? 99 : k; }).ToArray();
+        EditorBuildSettings.scenes = list;
+        AssetDatabase.SaveAssets();
+        log.AppendLine("build scenes (ordered): " + string.Join(", ", list.Select(x => x.path)));
+        log.AppendLine("saved " + MenuScenePath);
+        return log.ToString();
+    }
+
+    public static string OpenScene(string path)
+    {
+        EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+        return "opened " + path;
+    }
+
     // ================= assets =================
     static Material Mat(string name, Color color, Texture2D tex, Vector2 tiling, float smooth, bool emissive = false)
     {

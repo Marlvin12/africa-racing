@@ -38,6 +38,12 @@ public static class Palette
     public static readonly Color FlameRed     = Hex("#D43A2F");
     public static readonly Color[] AiPaints   = { AiZimYellow, Jacaranda, FallsBlue, KenteOrange, FlameRed };
 
+    // Premium garage paints (GAME_DESIGN_PLAN §7.3); the free ones reuse CarPrimary, ZimGreen, CarSecondary, Road,
+    // and Jacaranda Chrome is Mbare.JacarandaLight.
+    public static readonly Color PaintMidnight     = Hex("#253057");
+    public static readonly Color PaintZambeziMist  = Hex("#8FD3E8");
+    public static readonly Color PaintGoldCoast    = Hex("#E8A33D");
+
     // Zimbabwe flag colours (GAME_DESIGN_PLAN §6.6): RPM bar zones, call-outs, confetti
     public static readonly Color ZimGreen     = Hex("#319B42");
     public static readonly Color ZimYellow    = Hex("#FFD200");

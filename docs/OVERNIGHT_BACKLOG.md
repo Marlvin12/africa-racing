@@ -21,7 +21,7 @@ Status legend: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 - [x] T12a (see log; Mbare 2,182 m, AI median 85.0 s) — (geometry, walls, surfaces, gates, grid, lighting, TrackConfig, AI on Mbare) · Mbare Street Circuit: geometry/widths/walls/gates/grid from GAME_DESIGN_PLAN §2 (33 control points), dressing + palette from §2.5–2.8 cross-checked with TERRAIN_RESEARCH.md (moved before T10/T11: the owner asked for "close to home")
 - [x] T12b (see log; 53 merged renderers + 13 signs, keep-out PASSED, p95 4.2 ms) — Mbare dressing pass: flats, Mbare Musika market stalls, kombi rank, jacarandas, ZESA poles, durawalls, Rufaro stadium, grandstand + crowd, flags, fictional billboards, Kopje backdrop (GAME_DESIGN_PLAN §2.7–2.8 + TERRAIN_RESEARCH.md)
 - [x] T10 (see log; TT solo + sectors/medals/credits, records per track+mode+car) — Circuit Race + Time Trial modes, per-track records
-- [ ] T11 — Main menu, Quick Race select, garage-lite
+- [x] T11 (see log; MenuFlow pass) — Main menu, Quick Race select, garage-lite
 - [ ] ★T13 — Nitro
 - [ ] ★T14 — Skid marks + tyre smoke
 - [ ] ★T15 — macOS player build (only if ≥ 3 GB free)

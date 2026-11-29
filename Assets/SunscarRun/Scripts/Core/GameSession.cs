@@ -30,6 +30,22 @@ public static class GameSession
     public static int TimeTrialLaps = 0;
     /// <summary>Car id the records are keyed on (one car tonight).</summary>
     public static string CarId = "gt3r";
+    /// <summary>Circuit Race lap count; 0 = the track's default (TrackConfig.laps). The menu sets 1 / 3 / 5.</summary>
+    public static int Laps = 0;
+    /// <summary>Player body paint chosen in the garage; null keeps the scene's own (Kente Teal).</summary>
+    public static UnityEngine.Color? Paint = null;
+    /// <summary>Track id the menu last started ("savanna" / "mbare").</summary>
+    public static string TrackId = "";
+
+    public const string VolumeKey = "sunscar.volume";
+    /// <summary>Master volume 0..1 (PlayerPrefs), applied on AudioListener.volume so every source follows it.</summary>
+    public static float MasterVolume
+    {
+        get => UnityEngine.Mathf.Clamp01(UnityEngine.PlayerPrefs.GetFloat(VolumeKey, 1f));
+        set { UnityEngine.PlayerPrefs.SetFloat(VolumeKey, UnityEngine.Mathf.Clamp01(value)); UnityEngine.PlayerPrefs.Save(); ApplySettings(); }
+    }
+    public static void ApplySettings() => UnityEngine.AudioListener.volume = MasterVolume;
+
     /// <summary>Cornering catch-up band on/off (calibration runs turn it off).</summary>
     public static bool CatchUp = true;
 

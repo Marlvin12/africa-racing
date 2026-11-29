@@ -89,7 +89,49 @@ public class RaceHUD : MonoBehaviour
         panelHint.rectTransform.anchorMin = new Vector2(0.5f, 0); panelHint.rectTransform.anchorMax = new Vector2(0.5f, 0);
         panelHint.rectTransform.pivot = new Vector2(0.5f, 0);
 
+        // Pause items (GAME_DESIGN_PLAN §7.4), selected = Accent fill + Shadow text
+        for (int i = 0; i < pauseRows.Length; i++)
+        {
+            pauseRows[i] = UIKit.Rect(panel.transform, "Pause Item " + i, new Vector2(0.5f, 1f), new Vector2(0, -150 - i * 68), new Vector2(520, 58), Palette.WithAlpha(Palette.Shadow, 0.6f));
+            pauseLabels[i] = UIKit.Label(pauseRows[i].transform, "", 36, TextAlignmentOptions.Center, Vector2.zero, Palette.CarSecondary, FontStyles.Bold);
+            pauseRows[i].gameObject.SetActive(false);
+        }
+
         BuildResults(root);
+    }
+
+    readonly Image[] pauseRows = new Image[4];
+    readonly TMP_Text[] pauseLabels = new TMP_Text[4];
+    /// <summary>The pause menu as shown ("RESUME|*RESTART|QUIT TO MENU", * = selected), empty when hidden.</summary>
+    public string PauseMenuText { get; private set; } = "";
+
+    static string PauseLabel(RaceManager.PauseItem p) => p switch
+    {
+        RaceManager.PauseItem.EndSession => "END SESSION",
+        RaceManager.PauseItem.Resume => "RESUME",
+        RaceManager.PauseItem.Restart => "RESTART",
+        _ => "QUIT TO MENU",
+    };
+
+    void RefreshPause()
+    {
+        bool on = loop && loop.Paused;
+        var items = on ? loop.PauseItems : new RaceManager.PauseItem[0];
+        var parts = new System.Collections.Generic.List<string>();
+        for (int i = 0; i < pauseRows.Length; i++)
+        {
+            bool vis = i < items.Length && (items[i] != RaceManager.PauseItem.QuitToMenu || RaceManager.MenuAvailable);
+            pauseRows[i].gameObject.SetActive(vis);
+            if (!vis) continue;
+            bool sel = i == loop.PauseIndex;
+            pauseLabels[i].text = PauseLabel(items[i]);
+            pauseLabels[i].color = sel ? Palette.Shadow : Palette.WithAlpha(Palette.CarSecondary, 0.8f);
+            pauseLabels[i].outlineWidth = sel ? 0f : 0.15f;
+            pauseRows[i].color = sel ? Palette.Accent : Palette.WithAlpha(Palette.Shadow, 0.6f);
+            pauseRows[i].rectTransform.localScale = Vector3.one * (sel ? 1.06f : 1f);
+            parts.Add((sel ? "*" : "") + pauseLabels[i].text);
+        }
+        PauseMenuText = string.Join("|", parts);
     }
 
     // ---- Results table (GAME_DESIGN_PLAN §4.1): POS · # · DRIVER · TEAM · TIME / GAP · BEST LAP ----
@@ -267,6 +309,7 @@ public class RaceHUD : MonoBehaviour
         loop.RacerFinished += OnRacerFinished;
         loop.ResultsChanged += OnResultsChanged;
         loop.SplitPassed += OnSplit;
+        loop.PauseSelectionChanged += OnPauseSelection;
     }
 
     void OnDisable()
@@ -279,6 +322,7 @@ public class RaceHUD : MonoBehaviour
         loop.RacerFinished -= OnRacerFinished;
         loop.ResultsChanged -= OnResultsChanged;
         loop.SplitPassed -= OnSplit;
+        loop.PauseSelectionChanged -= OnPauseSelection;
     }
 
     void OnSplit(int sector, float t, float delta, int kind)
@@ -288,6 +332,8 @@ public class RaceHUD : MonoBehaviour
         splitTimer = 2.5f;
     }
 
+    void OnPauseSelection() => RefreshPause();
+
     void OnResultsChanged() { if (loop.State == RaceState.Finished && !loop.Paused) ShowResults(); }
 
     void OnState(RaceState s)
@@ -295,7 +341,8 @@ public class RaceHUD : MonoBehaviour
         if (loop.Paused)
         {
             resultsPanel.SetActive(false);
-            ShowPanel("PAUSED", "", loop.TimeTrial ? "Esc  resume     ENTER  end session     R  restart" : "Esc  resume      R  restart");
+            ShowPanel("PAUSED", "", "↑/↓  choose     ENTER  select     Esc  resume", 300f + loop.PauseItems.Length * 68f);
+            RefreshPause();
             return;
         }
         switch (s)
@@ -309,7 +356,7 @@ public class RaceHUD : MonoBehaviour
                 break;
             case RaceState.Countdown:
             case RaceState.Running:
-                panel.SetActive(false);
+                panel.SetActive(false); PauseMenuText = "";
                 break;
             case RaceState.Finished:
                 ShowResults();
@@ -345,7 +392,7 @@ public class RaceHUD : MonoBehaviour
         FillResults();
         bool anyProjected = false;
         foreach (var row in loop.Results()) anyProjected |= row.projected;
-        resultsHint.text = (anyProjected ? "* projected finish     " : "") + "Press  R  or  ENTER  to race again";
+        resultsHint.text = (anyProjected ? "* projected finish     " : "") + "Press  R  or  ENTER  to race again" + (RaceManager.MenuAvailable ? "     Q  main menu" : "");
     }
 
     readonly System.Text.StringBuilder sb = new System.Text.StringBuilder();
@@ -386,6 +433,7 @@ public class RaceHUD : MonoBehaviour
     void ShowPanel(string title, string body, string hint, float height = 460f, float bodySize = 34f)
     {
         panel.SetActive(true);
+        if (!loop.Paused) { foreach (var r in pauseRows) if (r) r.gameObject.SetActive(false); PauseMenuText = ""; }
         ((RectTransform)panel.transform).sizeDelta = new Vector2(900, height);
         panelBody.fontSize = bodySize;
         panelTitle.text = title; panelBody.text = body; panelHint.text = hint;

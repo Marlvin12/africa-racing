@@ -1342,4 +1342,132 @@ public static class Verify
             .Add("lap1Times", string.Join(" ", racers.Select(r => $"{r.code}:{r.Laps.LastLapTime:F1}")));
         return Result("PillarSoak", pass, m);
     }
+
+    // ---------------- T11: main menu ----------------
+    static async Task<MainMenu> LoadMenu()
+    {
+        if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != "MainMenu")
+        {
+            UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
+            await Task.Delay(300);
+        }
+        await WaitReal(0.6f);
+        return Object.FindFirstObjectByType<MainMenu>();
+    }
+
+    static async Task WaitReal(float seconds) { float end = Time.realtimeSinceStartup + seconds; while (Time.realtimeSinceStartup < end) await Task.Delay(5); }
+
+    static async Task<bool> WaitScene(string name, float timeoutS = 6f)
+    {
+        float end = Time.realtimeSinceStartup + timeoutS;
+        while (Time.realtimeSinceStartup < end)
+        {
+            if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == name && Object.FindFirstObjectByType<RaceManager>() != null || 
+                (name == "MainMenu" && UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == name)) { await WaitReal(0.8f); return true; }
+            await Task.Delay(10);
+        }
+        return false;
+    }
+
+    /// Menu flow: keyboard path through the public selection API (Update maps arrows/WASD/Enter/Esc onto exactly these
+    /// calls): Title →Enter→ Main →↓↓ GARAGE →Enter→ Garage →→ paint 1 →Enter (owned, applied) →Esc→ Main; then
+    /// StartQuickRace("mbare", CircuitRace, gt3r, Medium, 3) → MbareStreet, 6 racers, 3 laps, player paint = swatch 1;
+    /// Esc pause → QUIT TO MENU (selection API) → MainMenu; StartQuickRace("savanna", TimeTrial) → 1 racer; Q quit → menu.
+    public static async Task<string> MenuFlow()
+    {
+        RequirePlay();
+        var menu = await LoadMenu();
+        var m = new Json();
+        if (!menu) return Result("MenuFlow", false, m, "no MainMenu");
+        var es = UnityEngine.EventSystems.EventSystem.current;
+        string module = es && es.currentInputModule ? es.currentInputModule.GetType().Name : (es ? es.GetComponent<UnityEngine.EventSystems.BaseInputModule>()?.GetType().Name ?? "none" : "none");
+        bool hasStandalone = Object.FindFirstObjectByType<UnityEngine.EventSystems.StandaloneInputModule>() != null;
+        string s0 = menu.Current.ToString();
+        menu.Submit(); await WaitReal(0.45f);
+        string s1 = menu.Current.ToString();
+        menu.Navigate(1, 0); menu.Navigate(1, 0);
+        int selGarage = menu.Selection;
+        menu.Submit(); await WaitReal(0.45f);
+        string s2 = menu.Current.ToString();
+        menu.Navigate(0, 1);
+        int cursor = menu.PaintCursor;
+        Color preview = menu.CarColor;
+        menu.Submit();
+        int worn = menu.PaintIndex;
+        Color chosen = MainMenu.Swatches[worn].color;
+        menu.Back(); await WaitReal(0.45f);
+        string s3 = menu.Current.ToString(); int sel3 = menu.Selection;
+        bool navOk = s0 == "Title" && s1 == "Main" && selGarage == 2 && s2 == "Garage" && cursor == 1 && worn == 1 && s3 == "Main" && sel3 == 2
+                     && preview == MainMenu.Swatches[1].color;
+
+        MainMenu.StartQuickRace("mbare", RaceMode.CircuitRace, "gt3r", Difficulty.Medium, 3);
+        bool loadedMbare = await WaitScene("MbareStreet");
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        string sceneA = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+        int racersA = rm ? rm.Racers.Count : 0, lapsA = rm ? rm.laps : 0;
+        var cp = rm && rm.car ? rm.car.GetComponent<CarPaint>() : null;
+        bool paintOk = cp && cp.color == chosen;
+        // the renderer really carries it
+        bool mpbOk = false;
+        if (cp)
+        {
+            var mpb = new MaterialPropertyBlock();
+            foreach (var r in cp.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.sharedMaterials;
+                for (int i = 0; i < mats.Length && !mpbOk; i++)
+                    if (mats[i] && mats[i].name.Contains("Carpaint")) { r.GetPropertyBlock(mpb, i); mpbOk = mpb.GetColor("_BaseColor") == chosen; }
+                if (mpbOk) break;
+            }
+        }
+        // pause → QUIT TO MENU through the pause selection
+        rm.StartRace(); await WaitReal(0.3f);
+        rm.TogglePause(); await NextFrame();
+        var hud = Object.FindFirstObjectByType<RaceHUD>();
+        string pauseMenu = hud ? hud.PauseMenuText : "";
+        rm.PauseMove(1); rm.PauseMove(1);
+        var item = rm.PauseItems[rm.PauseIndex];
+        string pauseMenu2 = hud ? hud.PauseMenuText : "";
+        rm.PauseActivate(item);
+        bool backA = await WaitScene("MainMenu");
+        await WaitReal(0.4f);
+        menu = Object.FindFirstObjectByType<MainMenu>();
+        bool scaleOk = Time.timeScale == 1f;
+
+        MainMenu.StartQuickRace("savanna", RaceMode.TimeTrial, "gt3r", Difficulty.Medium, 3);
+        bool loadedSav = await WaitScene("SavannaCircuit");
+        rm = Object.FindFirstObjectByType<RaceManager>();
+        string sceneB = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+        int racersB = rm ? rm.Racers.Count : 0;
+        bool ttB = rm && rm.TimeTrial;
+        rm.QuitToMenu();
+        bool backB = await WaitScene("MainMenu");
+        bool menuRemembers = false;
+        menu = Object.FindFirstObjectByType<MainMenu>();
+        if (menu) menuRemembers = menu.TrackIndex == 1 && menu.Mode == RaceMode.TimeTrial && menu.PaintIndex == 1;
+
+        bool pass = navOk && loadedMbare && sceneA == "MbareStreet" && racersA == 6 && lapsA == 3 && paintOk && mpbOk
+                    && item == RaceManager.PauseItem.QuitToMenu && backA && scaleOk && loadedSav && racersB == 1 && ttB && backB
+                    && module == "InputSystemUIInputModule" && !hasStandalone && menuRemembers;
+        m.Add("module", module).Add("standalone", hasStandalone).Add("nav", $"{s0}>{s1}>sel{selGarage}>{s2}>cursor{cursor}>worn{worn}>{s3}/sel{sel3}").Add("navOk", navOk)
+         .Add("sceneA", sceneA).Add("racersA", racersA).Add("lapsA", lapsA).Add("paintOk", paintOk).Add("mpbOk", mpbOk)
+         .Add("pauseMenu", pauseMenu).Add("pauseMenuAfterMove", pauseMenu2).Add("pauseItem", item.ToString()).Add("backToMenuA", backA)
+         .Add("sceneB", sceneB).Add("racersB", racersB).Add("timeTrialB", ttB).Add("backToMenuB", backB).Add("menuRemembers", menuRemembers);
+        // leave the session as a direct track play would see it
+        GameSession.Mode = RaceMode.CircuitRace; GameSession.Laps = 0; GameSession.Paint = null; GameSession.Difficulty = Difficulty.Medium;
+        // and the menu as a fresh player finds it (Mbare, Circuit Race, Kente Teal)
+        PlayerPrefs.SetInt("sunscar.menu.track", 0); PlayerPrefs.SetInt("sunscar.menu.mode", 0); PlayerPrefs.SetString("sunscar.paint", "kente_teal"); PlayerPrefs.Save();
+        return Result("MenuFlow", pass, m);
+    }
+
+    /// Shows a menu screen for a capture (0 Title, 1 Main, 2 QuickRace, 3 Garage, 4 Settings); garage cursor on paint i.
+    public static async Task<string> MenuShow(int screen, int paintCursor = -1)
+    {
+        RequirePlay();
+        var menu = await LoadMenu();
+        menu.ShowScreen((MainMenu.Screen)screen);
+        if (paintCursor >= 0) { menu.Navigate(0, 0); for (int i = menu.PaintCursor; i != paintCursor; i = menu.PaintCursor) menu.Navigate(0, 1); }
+        await WaitReal(0.7f);
+        return Result("MenuShow", true, new Json().Add("screen", menu.Current.ToString()).Add("selection", menu.Selection));
+    }
 }
