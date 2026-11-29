@@ -13,7 +13,7 @@ captures at 1920×1080 for every visual change and the builder must LOOK at them
 
 Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 
-- [~] N1 (started early ~12:50, no Unity) — Asset fetch for scenery gaps (doc's asset-gap list: woodland tree, termite mound, grass clump, cliffs,
+- [x] N1 (done 13:1x: 13 models, 47.8 MB, CC-BY; swaps + grass fix in SCENERY_ART_DIRECTION.md) — Asset fetch for scenery gaps (doc's asset-gap list: woodland tree, termite mound, grass clump, cliffs,
       Table Mountain, water tower, minaret, laundry line, billboard, power pylon, warthog; ~60–90 MB) — download +
       inspect + prep (no Unity), verify licences on the model pages, credits
 - [ ] N2 — Terrain + haze + ground transitions on all 4 tracks (SceneryV2 terrain generator: flat at track, dip behind

@@ -626,3 +626,83 @@ Total new download, if every model is taken: about 60–90 MB raw. All are small
 - **Stylized kits:** `stylized_env/*` (ArtStation covers, all rights reserved; for looking only).
 
 **Research notes.** Pinterest needs a login, so I went to the sources behind the pins: Steam store screenshots, ArtStation, 80.lv, GDC and Wikimedia Commons. FH5, Art of Rally and Horizon Chase have not published per-location palette breakdowns, so the technique comes from 80.lv breakdowns, the HZD and Far Cry 5 procedural talks, and a rally level-design article. I found no stylized concept art of Victoria Falls or Cape Town, so photo references stand in for it. A Harare resident and a Cape Town resident should review the blockouts before release (TERRAIN_RESEARCH §4).
+
+---
+
+## N1 asset prep results
+
+Done 2026-11-29 by the N1 agent with no Unity. Each model page was checked through `GET /v3/models/{uid}`: downloadable, licence, author, and the name, description and tags searched for rip signs. 13 models were downloaded, 47.8 MB raw. Disk was 16.6 GB free before the fetch.
+
+- **Raw files:** `SketchfabStaging/scenery_v2/*.glb`.
+- **Game-ready copies:** `SketchfabStaging/scenery_v2/prepped/*.glb` (all animation-free).
+- **Credits:** `SketchfabStaging/scenery_v2/CREDITS.txt` (title, author, profile, licence, URL and the changes made).
+- **Reports:** inspection JSON in `_inspect/` (raw) and `_inspect_prepped/`, renders in `_renders/` (`prepped_*.png` are front, side and top views).
+- **Scripts:** `AgentScripts/Staging/SceneryV2/assets/`:
+  - `fetch_meta.py` checks licences and rip signs.
+  - `search.py` searches Sketchfab.
+  - `download_n1.py` downloads, with a 6 GB disk floor and a 150 MB cap.
+  - `prep_n1.py` makes the prepped copies. It reuses the Phase23 helpers and adds crop-radius, target-tris decimation, alpha mode, texture dilation and texture strip.
+  - `dump_images.py` writes out the embedded images.
+
+All files are licensed **CC Attribution**. None has animations or skins. "u" means glb units. The builder's `SceneryAssets.Spec` fit base-centres the model and scales it, so the **Fit** column gives the `fit`/`target` to use.
+
+| Key (prepped file) | Source (author, uid) | Raw size (u) / units | Tris raw → prepped | Fit | Placement / builder notes |
+|---|---|---|---|---|---|
+| `tree_acacia_lowpoly` | Acacia Trees FREE Low Poly (LadyLionStudios, `51ec4d98…`) | 3 trees, each ~22 u wide × 23 u tall, ground at y = 3.18 | 14.6k → 12.9k (~4.3k per tree) | `Height` 8–12 | **Woodland tree #1.** Keep one tree per Spec: A = `Object_8`,`Object_10`,`Object_9` (z ≈ −24); B = `Object_6`,`Object_4`,`Object_5` (z ≈ 0); C = `Object_14`,`Object_12`,`Object_13` (z ≈ +27). Leaves are already `MASK`, tinted olive at 55 % and edge-padded. The backdrop sphere, ground planes and a 65 u boulder were dropped. Vary scale 0.7–1.3 and yaw. `trunkRadius` ≈ 0.25 m |
+| `tree_acacia_african` | Free Acacia African (horatimer, `8ecbf19f…`) | 4 trees in a row along z, ~0.6 u tall (cm-ish) | 33.9k → 8.9k (~2.2k per tree) | `Height` 6–10 | **Woodland tree #2, the low and dense understorey.** Trees sit at z ≈ +80/0/−100/−165 (bark nodes `mossybark02*`, leaves `*branch*`). Two are leafy and two are bare (good for the dry season). The leaves were `BLEND` and are now `MASK` 0.4, tinted olive at 50 %. The bark was decimated by vertex clustering and looks coarse up close, so keep it more than 15 m from the road |
+| `rock_termite_mound` | Low Res Termite Mound (rawnsley, `66baff57…`, photogrammetry) | 1.43 × 1.88 × 1.41 u after the crop / cm | 98.4k → 1.6k | `Height` 1.5–3 | A spire mound. Cropped to r = 0.7 u around the summit; the 10 m ground disc was removed. Sink 0.1 m, because the scan base is ragged. No collider is needed (verge only). Tint toward laterite `#A0522D` per track if it reads too pale |
+| `veg_grass_clump` / `_green` | Stylized Hand-Painted 3D Grass Clump (Manalishi, `c4dc827b…`) | 0.26 × 0.32 × 0.33 m | 756 (over the 300 budget) | `Height` 0.4–0.9 | Modelled blades with **no alpha**, so it cannot render black. Straw tint (`veg_grass_clump`) and olive tint (`_green`). Pivot is ~0.1 m off-centre in x; the fit re-centres it. Over budget: use `staticBatch = false` + instancing and `cull` 0.04, or keep it within 30 m of the road and use the fixed cards (below) further out |
+| `rock_cliff_lowpoly` | Cliff \| Low-Poly \| Game-ready (keam.wf, `918dc8e1…`) | 33.3 × 14.6 × 16.3 m | 17.5k → 5.4k | `Length` 20–60 | Grey rock with moss on top: the VicFalls gorge walls (moss reads as spray-fed growth). For basalt, paint channel `Scene_-_Root` toward `#3E3A36`. The face is the long x side. Base y = −6.1, so sink 1–2 m |
+| `rock_desert_cliff6` | Desert Cliff 6 (WireframeArt, `ed2e9c7e…`) | 30 × 18.5 × 29.5 m (×0.01) | 13.9k → 5.1k | `Length` 20–60 | A red layered sandstone butte with a sand apron. Use it for Savanna kopje backs and the dry gorge rim, and tint it greyer for Chapman's (granite + sandstone). Only the 13k "High" LOD ships in the glb, so it was decimated here |
+| `landmark_table_mountain` | Table Mountain (re-lar, `e7f34647…`) | 7050 × 2693 × 7159 u, horizontal ≈ 1 u = 1 m, **vertical exaggerated ×2.5** | 21k → 4.9k | **Non-uniform**: `(f, 0.40 f, f)` gives true height. The doc's 720 m backdrop is `(f, 0.27, f)` | **North (the city face) = −Z**, so face −Z toward the track. The flat table runs x ≈ −370 … +2690 u, z ≈ −2570 … −430 (north half). The scale bar, north arrow and caption mesh (`Object_6`) were dropped. **The satellite texture was removed** (third-party imagery, licence unclear), so the material is flat `#7D7B70`; give it a slope/height rock shader or the HD rock set. ⚠ The tile is a block with vertical skirt walls: the north edge stands up to 1500 u (median 790), so sink it ≥ 0.3 × height into haze or hide it behind a procedural foreground ridge or the city. The grid is ~140 m, so there are no cliff bands; it is good as a silhouette, and the procedural profile in §3.4 is still the fallback for the front face |
+| `landmark_water_tower` | Water Tower (ahmagh2e, `4e98f8c8…`) | 0.98 × 3.0 × 1.14 u (×0.01) | 7.5k | `Height` 15–25 | US-style wooden tank on a lattice with a ladder. The "tower-defense" tag is the author's category, not a rip. The tank and legs share one atlas, so paint it galvanised or rust via the material colour if needed. The ladder is on one side; the facing does not matter at a distance. One per track as a landmark |
+| `landmark_minaret_small` | Minaret (fr0m_1ns1d3, `bde6dcab…`) | 4.1 × 18.7 × 4.7 m (×0.01) | 1.4k | `Height` 15–20 | Maghreb-style slender hexagonal tower with a lantern. Distant Bo-Kaap silhouette only. Paint white with a green cap to suggest Cape mosques, and keep it out of crash zones (TERRAIN_RESEARCH §3.8). Base y = 0.51 u, which the fit handles. Needs a local review, as noted in §7 |
+| `prop_clothesline` | Laundry Clothesline (ngdkh, `6f13cc3c…`) | ~20 × 5.5 × 16.5 u after the rack drop | 8.7k → 2.5k | `Length` 4–8 | Mbare and flats laundry. The main line with garments is node `*mat 4*` (decimated to 1.4k); `*mat 1*`, `*mat 2*` and `*mat 3*` are short extra lines, so keep `~mat 4` for the cheapest single line. The pole rack (4.6k) was dropped. Hang it between flats or poles; it has no sway (the procedural catenary in §7 is still preferred for motion) |
+| `road_billboard_pack` | Low-poly Billboard Pack (staticcc, `f5da73b8…`) | 3 boards along x, 12.7 × 6.9 × 8.9 m (×0.01) | 1.9k | `Height` 6–7 per board | ⚠ The source posters were **real brands** (Pepsi, BMW, a car-dealer ad). The prepped copy replaces them with **blank** off-white panels. Each poster is its own 4-tri quad: `Object_2`/`lambert2SG`, `Object_3`/`lambert3SG`, `Object_4`/`lambert4SG`, ~3.6 × 3.3 m (square, not 6 × 3). Assign fictional Sunscar ad textures to those materials. The frame atlas is `Object_5`. Keep one board per Spec by keeping its poster quad plus the frame, and check which frame part each poster sits on |
+| `road_power_pylon` | High Voltage Transmission Line Tower (tileable) (mednios, `cbeec33d…`) | tower 4.8 × 11.0 m + wires to z = −43.8 m | 2.8k | `Scale` 2.0 (22 m tower) | Lattice tower plus a sagging 3-wire span in one mesh, **tileable**: towers are 43.8 × f apart along −Z. The bounds include the wire span, so after the base-centre fit the tower sits +21.9 × f from the placed position along +Z: offset placement by that amount. Tinted galvanised grey (was navy). Replaces the miniature-railway "power lines" model in §7 (skipped below) |
+| `animal_boar` | Boar (polynudj, `fdd9a3b9…`) | 1.59 × 2.71 × 4.66 m | 4.0k | `Length` 1.4 | **Warthog stand-in** (no CC-BY warthog animal exists on Sketchfab). It has tusks and a mane. Tinted grey-brown `#6B6058`. Front = **+Z** (snout at z = 4.1). Static pose, no rig. Use it at 20 m or more on the VicFalls verge in groups of 2–4 (sow plus piglets at 0.6×). Up close it reads as a European boar, not a warthog |
+
+**Skipped or replaced (§7 candidates):**
+- **"Warthog – Standard edition" (joshuawatt811, `e2d23c84…`).** It is the **Halo** vehicle (fan art: tags halo, 4x4, futuristic), not the animal, and it is third-party game IP. Every other "warthog" hit is also Halo or the A-10 plane. Replaced by `animal_boar`.
+- **"Boar" (anru97580, `30e7851e…`).** Its description says "this model from Wild Zoo Animals Hunting City", a game rip.
+- **"Wild Boar – Male" (Dakta.Grower.Nzl, `12f70803…`).** It has 73 animations and no description, so its origin is doubtful.
+- **"Crash Bandicoot – Wild Boar" and "Turok: Evolution – Wild Boar".** Game rips.
+- **"Laundry Day" (jimbogies, `4992d6b6…`).** It is an indoor **coin-operated laundromat** scene, not a washing line. Replaced by `prop_clothesline`.
+- **"Railway_ Power_lines" (tennyson069, `ab1be435…`).** A model-railway **catenary mast** with no texture, not a pylon. Replaced by `road_power_pylon`.
+- **"Minaret V2" (1shxxn, `900f9acf…`).** An Andalusian stone fortress tower at 19.6k tris, too heavy and not Cape-like. Replaced by `landmark_minaret_small` (1.4k).
+- **"Rock and Grass Pack" (NiloJoe, `810950dc…`).** Not in the N1 list, and it is AI-generated (Nilo AI). Not downloaded.
+- **Baboon, protea and the other §7 "procedural" rows.** Not fetched, as planned.
+
+**Black grass (Phase 2 `veg_dry_grass` and `veg_grass_pack`): diagnosis and fix.** Diagnosed from the glb data and the glTFast 6.21 material code; **not verified in Unity**.
+
+1. **`veg_dry_grass` (Pixel-bit).** The material is `alphaMode: BLEND`, so glTFast makes it transparent: ZWrite off, the DepthOnly pass disabled and no shadows. Its texture is 88 % alpha 0, and the RGB under those texels is black (mean RGB 6,5,3). Bilinear filtering and the mip chain mix that black into the thin blades, and overlapping blended cards stack it up. The result is near-black clumps at distance, plus sorting errors.
+2. **`veg_grass_pack` (juhyt80).** This one is already `MASK` (cutoff 0.45, double-sided). Its RGB under alpha is grey, but the **albedo itself is very dark**: sRGB about (64, 47, 22), which is roughly 0.05 linear. With back-lit card faces it reads as black. The alpha also thins in the mips at cutoff 0.45, so the blades break up at distance.
+
+**Fix, preferred: swap the files.** Use the fixed copies, which need no code change. glTFast then builds a cut-out material (`_AlphaClip = 1`, `_ALPHATEST_ON`, render queue AlphaTest 2450):
+- `SketchfabStaging/scenery_v2/prepped/veg_dry_grass_fixed.glb`: `MASK` with `alphaCutoff` 0.35, RGB padded into the transparent texels.
+- `SketchfabStaging/scenery_v2/prepped/veg_grass_pack_fixed.glb`: `MASK` with `alphaCutoff` 0.3, RGB padded, albedo lifted ×2.2.
+
+Copy them over `Assets/SunscarRun/Art/Environment/Grass/veg_dry_grass.glb` and `veg_grass_pack.glb`, keeping the file names so the `.meta` GUIDs stay valid, then reimport. The node and material names are unchanged, so the existing `keep = T(g + "-material")` Specs still work.
+
+**Fix in code instead.** If the builder keeps the old files, apply this to every material of those renderers before `Combine`:
+
+```csharp
+static void CutoutFoliage(Material m, float cutoff)   // glTFast glTF-pbrMetallicRoughness graph (URP)
+{
+    m.SetFloat("_Surface", 0f); m.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
+    m.SetOverrideTag("RenderType", "TransparentCutout");
+    m.SetFloat("_SrcBlend", 1f); m.SetFloat("_DstBlend", 0f); m.SetFloat("_ZWrite", 1f);
+    m.SetFloat("_AlphaClip", 1f); m.EnableKeyword("_ALPHATEST_ON");
+    m.SetFloat("alphaCutoff", cutoff);                 // glTFast property name (URP Lit uses _Cutoff)
+    m.SetShaderPassEnabled("DepthOnly", true); m.SetShaderPassEnabled("ShadowCaster", true);
+    m.renderQueue = 2450;                              // AlphaTest
+    m.SetFloat("_Cull", 0f);                           // double-sided cards
+}
+```
+
+Use cutoff 0.35 for dry grass and 0.3 for the grass pack. `veg_grass_pack` also needs a brighter base colour: the glTF factor is capped at 1 in the file, but Unity accepts a `baseColorFactor` above 1, so set it to about (2.2, 2.2, 2.2, 1), or use the fixed glb. The black texels under alpha cannot be fixed in code, so the file swap is the better fix for dry grass. Also set `shadows = false` (already done) and keep `cull` 0.04.
+
+**Verify in Unity (owner of the Editor).** Import the prepped glbs and check, in a capture at 10, 30 and 60 m, that:
+- the leaves and grass show no black cards or fringes;
+- the acacia leaves clip correctly (`MASK`);
+- the Table Mountain skirt is hidden.

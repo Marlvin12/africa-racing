@@ -116,3 +116,5 @@ Owner's ask: plan the game from docs/GDD_SunscarRun.md with agents, then build a
 - 12:27 — Heartbeat: D9+D10 (roads + HD) running; scenery art-direction research agent running (no Unity; owner rates scenery 3/10). Disk 17Gi free.
 - 12:39 — D11-prep DONE: SCENERY_ART_DIRECTION.md (scores 2.9–3.7/10; top-10 changes; asset gaps ~60–90 MB), 28-image moodboard (ArtRefs/, gitignored, internal only), SceneryV2 code staged.
 - 12:57 — Owner: run Scenery V2 overnight after the final build. docs/NIGHT2_BACKLOG.md written; night heartbeats 15:17→07:47. N1 asset fetch started early (no Unity).
+- 12:57 — Heartbeat: D9+D10 (roads + HD) running; N1 asset fetch running (no Unity). Disk 17Gi free.
+- 13:10 — N1 DONE: 13 CC-BY models (47.8 MB) prepped; swaps (boar for warthog, clothesline, pylon, small minaret), real ads blanked, Table Mountain satellite tex removed; black-grass fix staged.

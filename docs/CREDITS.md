@@ -136,3 +136,23 @@ Orchestrator decision 2026-11-29: cars that look ripped from commercial games ar
 | Asset | Title | Author | Licence | Notes |
 |---|---|---|---|---|
 | Assets/Models/Porsche992GT3R | Porsche 992 GT3 R | MattDoesBlender | **CC BY-NC-SA 4.0** (non-commercial) | Previous player car; profile `gt3r992` in AgentScripts/BuildScene.cs. Not commercial-safe. |
+
+## HD pass textures and skies (D9, CC0)
+
+All **CC0 1.0** (public domain) from [Poly Haven](https://polyhaven.com/license); credit is optional, listed as a courtesy. Imported by `HDVisuals.ImportAll` (in `AgentScripts/BuildScene.cs`) into `Assets/SunscarRun/Art/Textures/<set>/` (2K colour + normal, packed mask and detail maps) and `Assets/SunscarRun/Art/Textures/HDRI/`. Source files and URLs: `HDStaging/MANIFEST.json` (gitignored).
+
+| Use | Asset | Authors |
+|---|---|---|
+| asphalt_track (Savanna, Victoria Falls, Cape Town road) | [Asphalt Track](https://polyhaven.com/a/asphalt_track) | Dimitrios Savva |
+| asphalt_street_worn (Mbare road, run-offs) | [Asphalt 04](https://polyhaven.com/a/asphalt_04) | Sergej Majboroda, Jenelle van Heerden |
+| laterite_red (Mbare verge and ground) | [Red Laterite Soil Stones](https://polyhaven.com/a/red_laterite_soil_stones) | Amal Kumar |
+| grass_dry (savanna, fynbos, VF ground) | [Withered Grass](https://polyhaven.com/a/withered_grass) | Charlotte Baglioni |
+| concrete_precast (walls, quay) | [Precast Concrete Wall](https://polyhaven.com/a/precast_concrete_wall) | Dimitrios Savva |
+| kerb_painted_concrete (kerbs) | [Painted Concrete 02](https://polyhaven.com/a/painted_concrete_02) | Rob Tuytel |
+| corrugated_iron (Mbare tin roofs) | [Corrugated Iron 02](https://polyhaven.com/a/corrugated_iron_02) | Sergej Majboroda, Jenelle van Heerden |
+| plaster_stucco (Mbare plaster) | [White Stucco](https://polyhaven.com/a/white_stucco) | Amal Kumar |
+| sand_coastal (VF Kalahari-sand verge) | [Sand 03](https://polyhaven.com/a/sand_03) | Charlotte Baglioni |
+| basalt_dark_rock (Batoka gorge) | [Dark Rock](https://polyhaven.com/a/dark_rock) | Amal Kumar |
+| HDRI Mbare + Savanna | [Kloofendal 38d Partly Cloudy](https://polyhaven.com/a/kloofendal_38d_partly_cloudy) | Greg Zaal |
+| HDRI Victoria Falls | [Kloofendal 28d Misty](https://polyhaven.com/a/kloofendal_28d_misty) | Jenelle van Heerden, Greg Zaal |
+| HDRI Cape Town | [Simon's Town Road](https://polyhaven.com/a/simons_town_road) | Greg Zaal |
