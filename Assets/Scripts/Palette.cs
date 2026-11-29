@@ -24,6 +24,14 @@ public static class Palette
     public static readonly Color SunLight     = Hex("#FFE2B8"); // key light tint
     public static readonly Color Rival        = Hex("#C8553D"); // second car (multiplayer)
 
+    // AI rival liveries (same sun-baked family; none gray)
+    public static readonly Color AiTerracotta = Hex("#C8553D"); // = Rival
+    public static readonly Color AiIndigo     = Hex("#33507A"); // indigo-dyed adire cloth
+    public static readonly Color AiOchre      = Hex("#E08E2B"); // ochre clay
+    public static readonly Color AiPlum       = Hex("#7A3B69"); // dusk plum
+    public static readonly Color AiMalachite  = Hex("#1F7A52"); // malachite green
+    public static readonly Color[] AiPaints   = { AiTerracotta, AiIndigo, AiOchre, AiPlum, AiMalachite };
+
     public static Color Hex(string hex)
     {
         ColorUtility.TryParseHtmlString(hex, out var c);

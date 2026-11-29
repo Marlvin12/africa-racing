@@ -35,7 +35,7 @@ public static class BuildScene
     public static string All()
     {
         log.Clear();
-        barrierPm = null;
+        barrierPm = null; carBodyPm = null;
         Directory.CreateDirectory(Gen);
         Directory.CreateDirectory(Gen + "/Materials");
         Directory.CreateDirectory(Gen + "/Meshes");
@@ -141,9 +141,43 @@ public static class BuildScene
             m.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
         }
 
-        // ---------- the Porsche ----------
-        int startIdx = center.Count - 6; // ~12 m behind the line
-        var car = BuildCar(center[startIdx], tangents[startIdx]);
+        // ---------- racing line ----------
+        var lineGo = new GameObject("Racing Line");
+        var racingLine = lineGo.AddComponent<RacingLine>();
+        racingLine.points = center.ToArray();
+        racingLine.halfWidth = RoadWidth / 2 + CurbWidth;
+        racingLine.Init();
+
+        // ---------- the grid: 5 AI Porsches + the player in P6 (back row) ----------
+        // 2 x 3 staggered grid behind the start line; slot 0 is pole.
+        string[] driverNames = { "Tendai Moyo", "Amara Okafor", "Kofi Mensah", "Zanele Dube", "Jabari Otieno" };
+        AIDifficulty[] skill = { AIDifficulty.Pro, AIDifficulty.Ace, AIDifficulty.Rookie, AIDifficulty.Pro, AIDifficulty.Rookie };
+        float[] bias = { -1.2f, 1.0f, -0.6f, 1.4f, 0.4f };
+        const int playerSlot = 5;
+        var allCars = new List<CarController>();
+        CarController car = null;
+        int ai = 0;
+        for (int slot = 0; slot < 6; slot++)
+        {
+            int row = slot / 2, col = slot % 2;
+            float back = 10f + row * 10f + col * 5f;
+            float d = racingLine.Length - back;
+            Vector3 fwd = racingLine.TangentAt(d);
+            Vector3 pos = racingLine.PointAtDistance(d) + racingLine.RightAt(d) * (col == 0 ? -3.5f : 3.5f);
+            if (slot == playerSlot)
+            {
+                car = BuildCar(pos, fwd, true, null, "Player Car (Porsche 992 GT3 R)");
+                allCars.Add(car);
+                continue;
+            }
+            var prof = AIDriverProfile.Preset(skill[ai], driverNames[ai], Palette.AiPaints[ai]);
+            var aiCar = BuildCar(pos, fwd, false, prof.paint, $"AI Car {ai + 1} ({prof.driverName}, {skill[ai]})");
+            var drv = aiCar.gameObject.AddComponent<AIDriver>();
+            drv.profile = prof; drv.line = racingLine; drv.laneBias = bias[ai];
+            allCars.Add(aiCar);
+            ai++;
+        }
+        log.AppendLine($"grid: {ai} AI + player in P{playerSlot + 1}");
 
         // ---------- lighting, sky, post ----------
         Lighting();
@@ -189,7 +223,10 @@ public static class BuildScene
         loop.checkpoints = cps.ToArray();
         loop.laps = 3;
         loop.parSeconds = Mathf.Ceil(length * loop.laps / 24f / 5f) * 5f; // ~24 m/s average + margin
-        var hud = raceGo.AddComponent<RaceHUD>(); hud.loop = loop; hud.car = car;
+        var tracker = raceGo.AddComponent<PositionTracker>();
+        tracker.line = racingLine; tracker.loop = loop; tracker.player = car; tracker.cars = allCars;
+        foreach (var c in allCars) { var drv = c.GetComponent<AIDriver>(); if (drv) drv.loop = loop; }
+        var hud = raceGo.AddComponent<RaceHUD>(); hud.loop = loop; hud.car = car; hud.tracker = tracker;
         var audio = raceGo.AddComponent<RaceAudio>(); audio.loop = loop; audio.car = car;
         fx.car = car; fx.loop = loop;
         log.AppendLine($"par {loop.parSeconds}s for {loop.laps} laps");
@@ -408,12 +445,25 @@ public static class BuildScene
     }
 
     // ================= car =================
-    static CarController BuildCar(Vector3 pos, Vector3 fwd)
+    static PhysicsMaterial carBodyPm;
+    static PhysicsMaterial CarBodyPhysics()
+    {
+        if (carBodyPm) return carBodyPm;
+        AssetDatabase.DeleteAsset(Gen + "/CarBody.physicMaterial");
+        carBodyPm = new PhysicsMaterial("CarBody") { dynamicFriction = 0.2f, staticFriction = 0.2f, bounciness = 0.1f, frictionCombine = PhysicsMaterialCombine.Minimum };
+        AssetDatabase.CreateAsset(carBodyPm, Gen + "/CarBody.physicMaterial");
+        return carBodyPm;
+    }
+
+    // isPlayer: the player's car (camera, audio and HUD hook onto it elsewhere).
+    // paint: body colour for the "Carpaint" material slots (null keeps the model's own).
+    static CarController BuildCar(Vector3 pos, Vector3 fwd, bool isPlayer, Color? paint, string name)
     {
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(CarModel);
         if (!prefab) throw new System.Exception("Car model not imported: " + CarModel);
 
-        var root = new GameObject("Player Car (Porsche 992 GT3 R)");
+        var root = new GameObject(name);
+
         var body = new GameObject("Body").transform;
         body.SetParent(root.transform, false);
         var model = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
@@ -444,7 +494,7 @@ public static class BuildScene
         // Centre on the root, bottom at y = 0
         model.transform.position += new Vector3(-all.center.x, -all.min.y, -all.center.z);
         all = B(model.transform);
-        log.AppendLine($"car bounds {all.size.x:F2} x {all.size.y:F2} x {all.size.z:F2} m (scale {scale:F4})");
+        if (isPlayer) log.AppendLine($"car bounds {all.size.x:F2} x {all.size.y:F2} x {all.size.z:F2} m (scale {scale:F4})");
 
         // Wheel pivots at each hub
         string[] ids = { "LF", "RF", "LR", "RR" };
@@ -471,10 +521,7 @@ public static class BuildScene
         float clearance = radius * 0.9f;
         col.center = new Vector3(0, (clearance + all.max.y) / 2f, 0);
         col.size = new Vector3(all.size.x * 0.95f, all.max.y - clearance, all.size.z * 0.97f);
-        var pm = new PhysicsMaterial("CarBody") { dynamicFriction = 0.2f, staticFriction = 0.2f, bounciness = 0.1f, frictionCombine = PhysicsMaterialCombine.Minimum };
-        AssetDatabase.DeleteAsset(Gen + "/CarBody.physicMaterial");
-        AssetDatabase.CreateAsset(pm, Gen + "/CarBody.physicMaterial");
-        col.sharedMaterial = pm;
+        col.sharedMaterial = CarBodyPhysics();
 
         var car = root.AddComponent<CarController>();
         car.wheelRadius = radius;
@@ -509,7 +556,7 @@ public static class BuildScene
         }
         car.wheels = wcs;
         car.centerOfMass = new Vector3(0f, 0.3f, 0.1f);
-        log.AppendLine($"wheel radius {radius:F2} m, rest drop {restDrop:F3} m, WheelColliders placed");
+        if (isPlayer) log.AppendLine($"wheel radius {radius:F2} m, rest drop {restDrop:F3} m, WheelColliders placed");
 
         // Dust from the rear
         var dustGo = new GameObject("Dust");
@@ -530,6 +577,8 @@ public static class BuildScene
         var sol = ps.sizeOverLifetime; sol.enabled = true; sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0, 0.6f, 1, 1.6f));
         ps.GetComponent<ParticleSystemRenderer>().sharedMaterial = DustMaterial();
         car.dust = ps;
+
+        if (paint.HasValue) root.AddComponent<CarPaint>().color = paint.Value;
 
         root.transform.SetPositionAndRotation(pos + Vector3.up * 0.1f, Quaternion.LookRotation(fwd));
         return car;

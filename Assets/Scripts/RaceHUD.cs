@@ -7,8 +7,9 @@ public class RaceHUD : MonoBehaviour
 {
     public RaceLoop loop;
     public CarController car;
+    public PositionTracker tracker;
 
-    TMP_Text lapText, timeText, parText, speedText, bestText, bigText, subText, hintText;
+    TMP_Text posText, lapText, timeText, parText, speedText, bestText, bigText, subText, hintText;
     GameObject panel;
     TMP_Text panelTitle, panelBody, panelHint;
     float bigTimer, bigPunch;
@@ -29,6 +30,14 @@ public class RaceHUD : MonoBehaviour
         var tl = Plate(root, new Vector2(0, 1), new Vector2(40, -40), new Vector2(360, 130));
         lapText  = Label(tl, "LAP 1/3", 54, TextAlignmentOptions.TopLeft, new Vector2(24, -12), Palette.CarSecondary, FontStyles.Bold);
         bestText = Label(tl, "BEST LAP --:--.--", 26, TextAlignmentOptions.TopLeft, new Vector2(24, -80), Palette.Accent);
+
+        // Next to it: race position
+        if (tracker)
+        {
+            var tp = Plate(root, new Vector2(0, 1), new Vector2(420, -40), new Vector2(240, 130));
+            posText = Label(tp, "POS -/-", 54, TextAlignmentOptions.TopLeft, new Vector2(24, -12), Palette.CarSecondary, FontStyles.Bold);
+            Label(tp, "POSITION", 26, TextAlignmentOptions.TopLeft, new Vector2(24, -80), Palette.Accent);
+        }
 
         // Top-center: clock + par
         var tc = Plate(root, new Vector2(0.5f, 1), new Vector2(0, -40), new Vector2(440, 130));
@@ -91,16 +100,19 @@ public class RaceHUD : MonoBehaviour
                 break;
             case RaceState.Won:
                 ShowPanel(loop.NewBest ? "NEW RECORD!" : "FINISHED!",
-                    $"Race  {RaceLoop.FormatTime(loop.RaceTime)}\nBest race  {RaceLoop.FormatTime(loop.BestRace)}     Best lap  {RaceLoop.FormatTime(loop.BestLap)}",
+                    PositionLine("Finished") + $"Race  {RaceLoop.FormatTime(loop.RaceTime)}\nBest race  {RaceLoop.FormatTime(loop.BestRace)}     Best lap  {RaceLoop.FormatTime(loop.BestLap)}",
                     "Press  R  or  ENTER  to race again");
                 break;
             case RaceState.Lost:
                 ShowPanel("OUT OF TIME",
-                    $"Reached lap {loop.Lap} of {loop.laps}\nBest lap  {RaceLoop.FormatTime(loop.BestLap)}",
+                    PositionLine("Position") + $"Reached lap {loop.Lap} of {loop.laps}\nBest lap  {RaceLoop.FormatTime(loop.BestLap)}",
                     "Press  R  or  ENTER  to try again");
                 break;
         }
     }
+
+    string PositionLine(string verb) =>
+        tracker && tracker.CarCount > 1 ? $"{verb}  P{tracker.PlayerPosition} of {tracker.CarCount}\n" : "";
 
     void OnTick(int t) => Call(t == 0 ? "GO!" : t.ToString(), "", 0.9f);
     void OnCheckpoint(int i) => Call("", $"CHECKPOINT  {i}/{loop.checkpoints.Length - 1}", 0.9f);
@@ -130,6 +142,7 @@ public class RaceHUD : MonoBehaviour
         parText.color = left < 15f && loop.State == RaceState.Running
             ? Color.Lerp(Palette.Accent, Palette.Road, Mathf.PingPong(Time.time * 3f, 1f)) : Palette.Accent;
         bestText.text = $"BEST LAP {RaceLoop.FormatTime(loop.BestLap)}";
+        if (posText) posText.text = $"POS {tracker.PlayerPosition}/{tracker.CarCount}";
         if (car) speedText.text = Mathf.RoundToInt(car.SpeedKmh).ToString();
 
         bool stuck = loop.State == RaceState.Running && loop.StuckSeconds > loop.stuckHintAfter;
