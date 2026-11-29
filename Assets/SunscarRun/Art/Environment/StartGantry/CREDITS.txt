@@ -1,0 +1,4 @@
+race_starting_line.glb: "Starting Line" by Yanez-Designs (https://sketchfab.com/Yanez-Designs) — CC Attribution — https://sketchfab.com/3d-models/starting-line-ecb35b3e5b424f9dbf54174e6c5907de
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): race_starting_line: advertising panels replaced with plain colour.  race_stadium_light: ground plane removed, lamps decimated.
+

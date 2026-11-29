@@ -1,0 +1,4 @@
+building_mediterranean_kit.glb: "Modular modernist mediterranean buildings kit" by ChristosRami.studio (https://sketchfab.com/ChristosRami.studio) — CC Attribution — https://sketchfab.com/3d-models/modular-modernist-mediterranean-buildings-kit-77d55a1a3d144af2975b22b4b439d854
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): building_mediterranean_kit: facade textures cleaned to primer (Bo-Kaap pastel repaint).  building_european_pack: textures
+

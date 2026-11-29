@@ -1,0 +1,4 @@
+car_honda_civic_ek9.glb: "Honda Civic Type R (EK9) - Low Poly & Stylized" by marksform (https://sketchfab.com/marksform) — CC Attribution — https://sketchfab.com/3d-models/honda-civic-type-r-ek9-low-poly-stylized-599b4155e11d41ee9ea9d8306b4b5cff
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): blurred, baked emissive removed (WRX body set opaque).  car_honda_civic_ek9: tyre lettering and shields blurred.
+

@@ -1,0 +1,8 @@
+building_double_brick_block.glb: "Double Brick Apartment Block" by novusod (https://sketchfab.com/novusod) — CC Attribution — https://sketchfab.com/3d-models/double-brick-apartment-block-1c5ff0638a9a4c63bccce4510b76c66e
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): building_double_brick_block, building_jade_block: cut down to 3 storeys (roof lowered), facade texture cleaned to primer.
+
+building_jade_block.glb: "Jade Appartment Block" by novusod (https://sketchfab.com/novusod) — CC Attribution — https://sketchfab.com/3d-models/jade-appartment-block-4fcd254849a749c5b4e71b9f95dff22f
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): building_double_brick_block, building_jade_block: cut down to 3 storeys (roof lowered), facade texture cleaned to primer.
+

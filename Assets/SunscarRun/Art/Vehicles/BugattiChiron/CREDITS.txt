@@ -1,0 +1,4 @@
+car_bugatti_chiron.glb: "Free Bugatti Chiron" by ALIEEEN (https://sketchfab.com/ALIEEEN) — CC Attribution — https://sketchfab.com/3d-models/free-bugatti-chiron-374890e62c5a44e9a739ca638b6e0a18
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): car_bugatti_chiron: logo mesh removed, badge/rim-cap textures blurred.  car_toyota_gr_yaris, car_subaru_wrx_sti: lettering
+

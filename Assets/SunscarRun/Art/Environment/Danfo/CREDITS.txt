@@ -1,0 +1,8 @@
+kombi_danfo_bus.glb: "Lagos Danfo Bus" by arcoma330 (https://sketchfab.com/arcoma330) — CC Attribution — https://sketchfab.com/3d-models/lagos-danfo-bus-41b71827dcc94339b627fb79d9a7adb7
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): kombi_danfo_bus (+_lod1): texture cleaned to a paintable primer (rust/grime removed); LOD1 decimated.
+
+kombi_danfo_bus_lod1.glb: "Lagos Danfo Bus" by arcoma330 (https://sketchfab.com/arcoma330) — CC Attribution — https://sketchfab.com/3d-models/lagos-danfo-bus-41b71827dcc94339b627fb79d9a7adb7
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): kombi_danfo_bus (+_lod1): texture cleaned to a paintable primer (rust/grime removed); LOD1 decimated.
+

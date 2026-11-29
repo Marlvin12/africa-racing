@@ -1,0 +1,4 @@
+traffic_lct3000_truck.glb: "LCT 3000 '95 - Low poly model" by DanielZhabotinsky (https://sketchfab.com/DanielZhabotinsky) — CC Attribution — https://sketchfab.com/3d-models/lct-3000-95-low-poly-model-663a0953c038434a918cb85725c88ffa
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): traffic_lct3000_truck: badge mesh removed.  traffic_honda_cb750 (+_lod1): brand badges/poster blurred; LOD1 decimated.
+

@@ -1,0 +1,4 @@
+building_urban_city_pack.glb: "Free Low Poly Simple Urban City 3D Asset Pack" by moldydoldy (https://sketchfab.com/moldydoldy) — CC Attribution — https://sketchfab.com/3d-models/free-low-poly-simple-urban-city-3d-asset-pack-310c806355814c3794f5e3022b38db85
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): building_urban_city_pack: towers only.  building_casual_village: ground disc removed.
+

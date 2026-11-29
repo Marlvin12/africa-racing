@@ -1,0 +1,4 @@
+building_troyes_market_hall.glb: "Troyes Market Hall [France]" by Lost_Gecko (https://sketchfab.com/Lost_Gecko) — CC Attribution — https://sketchfab.com/3d-models/troyes-market-hall-france-704dee7fa5e54cbc88de174ea1272b60
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): building_troyes_market_hall: material converted to metallic-roughness.
+

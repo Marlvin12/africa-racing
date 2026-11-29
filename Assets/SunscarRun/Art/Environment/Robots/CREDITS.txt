@@ -1,0 +1,8 @@
+road_traffic_lights.glb: "Traffic Lights [Street Assets Vol. 02]" by whisper.alt (https://sketchfab.com/whisper.alt) — CC Attribution — https://sketchfab.com/3d-models/traffic-lights-street-assets-vol-02-ab3efdd259a54d4aba5f878eacbe3f20
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29.
+
+road_traffic_sign.glb: "Road Traffic Sign" by jacky15621419 (https://sketchfab.com/jacky15621419) — CC Attribution — https://sketchfab.com/3d-models/road-traffic-sign-13eeb2da01c046a1a0fc8ce8a7e262ab
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): road_traffic_sign: road slab removed.  road_utility_pole: guy wires removed.
+

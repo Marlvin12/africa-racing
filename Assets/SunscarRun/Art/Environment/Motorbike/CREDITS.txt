@@ -1,0 +1,8 @@
+traffic_honda_cb750.glb: "Honda CB 750 F Super Sport 1970💛" by Alex.Ka. (https://sketchfab.com/Alex.Ka.) — CC Attribution — https://sketchfab.com/3d-models/honda-cb-750-f-super-sport-1970-f121301624174b179ca4d50158797b03
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): traffic_lct3000_truck: badge mesh removed.  traffic_honda_cb750 (+_lod1): brand badges/poster blurred; LOD1 decimated.
+
+traffic_honda_cb750_lod1.glb: "Honda CB 750 F Super Sport 1970💛" by Alex.Ka. (https://sketchfab.com/Alex.Ka.) — CC Attribution — https://sketchfab.com/3d-models/honda-cb-750-f-super-sport-1970-f121301624174b179ca4d50158797b03
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): traffic_lct3000_truck: badge mesh removed.  traffic_honda_cb750 (+_lod1): brand badges/poster blurred; LOD1 decimated.
+

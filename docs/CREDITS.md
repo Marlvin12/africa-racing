@@ -36,6 +36,79 @@ Modified copies: jacaranda = static copy + LOD1 + purple crown (prep_jacaranda.p
 | prop_fruit_market_stall | fruit market stall | [Isa_van_den_Bosch](https://sketchfab.com/Isa_van_den_Bosch) | CC BY 4.0 | https://sketchfab.com/3d-models/fruit-market-stall-2ec1f5d7b3c840b3a9d010bd24e482d8 |
 | prop_market_props | Market Props | [shonesplash3](https://sketchfab.com/shonesplash3) | CC BY 4.0 | https://sketchfab.com/3d-models/market-props-224de833ac6441f095d04df0074c1135 |
 
+
+## In the game (Phase 2/3 cars — garage roster, same physics as every car)
+
+| Asset | Title | Author | Licence | Source | Used as |
+|---|---|---|---|---|---|
+| car_bugatti_chiron | Free Bugatti Chiron | [ALIEEEN](https://sketchfab.com/ALIEEEN) | CC BY 4.0 | https://sketchfab.com/3d-models/free-bugatti-chiron-374890e62c5a44e9a739ca638b6e0a18 | Garage car (Art/Vehicles/BugattiChiron); modified: logo mesh removed, badge/rim-cap textures blurred |
+| car_honda_civic_ek9 | Honda Civic Type R (EK9) - Low Poly & Stylized | [marksform](https://sketchfab.com/marksform) | CC BY 4.0 | https://sketchfab.com/3d-models/honda-civic-type-r-ek9-low-poly-stylized-599b4155e11d41ee9ea9d8306b4b5cff | Garage car (Art/Vehicles/HondaCivicEK9); modified: tyre lettering and shields blurred |
+
+## In the game (Phase 2/3 scenery, Assets/SunscarRun/Art/Environment/*, CREDITS.txt per folder)
+
+Modified copies (AgentScripts/Staging/Phase23/prep_phase23.py, see SketchfabStaging/phase{2,3}/CREDITS.txt "Changes"): flats cut to 3 storeys + primer facades; city pack towers only; gas station forecourt only with logo/sign meshes removed and sign textures blurred; motorbike badges/poster blurred; lorry badge removed; bus destination text blurred; start-line ad panels replaced with plain colour; urban fence graffiti cleaned; chain-link barbed wire/signs removed; utility-pole guy wires removed; stadium light decimated; Bo-Kaap kit facades cleaned to primer and repainted; yacht ensign replaced with a plain pennant; Rusty Kiosk cleaned to primer and repainted; animal attack/death clips removed. Recoloured in Unity with Palette colours.
+
+| Asset | Title | Author | Licence | Source |
+|---|---|---|---|---|
+| traffic_town_bus | Generic Town Bus | [own.guest](https://sketchfab.com/own.guest) | CC BY 4.0 | https://sketchfab.com/3d-models/generic-town-bus-14fe03d792914d51b6c6250b393c44fd |
+| traffic_hilux | Toyota Hilux Low Poly | [sebodeweb](https://sketchfab.com/sebodeweb) | CC BY 4.0 | https://sketchfab.com/3d-models/toyota-hilux-low-poly-87dc5e8d45724fe6b4b68b1f432976fc |
+| traffic_lct3000_truck | LCT 3000 '95 - Low poly model | [DanielZhabotinsky](https://sketchfab.com/DanielZhabotinsky) | CC BY 4.0 | https://sketchfab.com/3d-models/lct-3000-95-low-poly-model-663a0953c038434a918cb85725c88ffa |
+| traffic_honda_cb750 | Honda CB 750 F Super Sport 1970💛 | [Alex.Ka.](https://sketchfab.com/Alex.Ka.) | CC BY 4.0 | https://sketchfab.com/3d-models/honda-cb-750-f-super-sport-1970-f121301624174b179ca4d50158797b03 |
+| prop_wheelbarrow | Wheelbarrow_13_MB | [ahmagh2e](https://sketchfab.com/ahmagh2e) | CC BY 4.0 | https://sketchfab.com/3d-models/wheelbarrow-13-mb-4bc60cee597d4330998d411d71ac58e3 |
+| prop_vendor_cart | STREET FOOD VENDORS CART | [ajith009](https://sketchfab.com/ajith009) | CC BY 4.0 | https://sketchfab.com/3d-models/street-food-vendors-cart-d835c7a31e504efc8877d03278ed42a7 |
+| prop_fruit_boxes | Low-Poly Fruit Box Assets | [Bowen154](https://sketchfab.com/Bowen154) | CC BY 4.0 | https://sketchfab.com/3d-models/low-poly-fruit-box-assets-9c66e47273b14057a1c6a646336cffda |
+| prop_loose_tires | Low-Poly Tires | [commonspence](https://sketchfab.com/commonspence) | CC BY 4.0 | https://sketchfab.com/3d-models/low-poly-tires-ee5c23e22d754841ab101fa3f6f55a9e |
+| building_double_brick_block | Double Brick Apartment Block | [novusod](https://sketchfab.com/novusod) | CC BY 4.0 | https://sketchfab.com/3d-models/double-brick-apartment-block-1c5ff0638a9a4c63bccce4510b76c66e |
+| building_jade_block | Jade Appartment Block | [novusod](https://sketchfab.com/novusod) | CC BY 4.0 | https://sketchfab.com/3d-models/jade-appartment-block-4fcd254849a749c5b4e71b9f95dff22f |
+| building_urban_city_pack | Free Low Poly Simple Urban City 3D Asset Pack | [moldydoldy](https://sketchfab.com/moldydoldy) | CC BY 4.0 | https://sketchfab.com/3d-models/free-low-poly-simple-urban-city-3d-asset-pack-310c806355814c3794f5e3022b38db85 |
+| building_gas_station | Gas station | [Elbolilloduro](https://sketchfab.com/Elbolilloduro) | CC BY 4.0 | https://sketchfab.com/3d-models/gas-station-eeb913b90b4344ddbd7852f82a7ef160 |
+| building_troyes_market_hall | Troyes Market Hall [France] | [Lost_Gecko](https://sketchfab.com/Lost_Gecko) | CC BY 4.0 | https://sketchfab.com/3d-models/troyes-market-hall-france-704dee7fa5e54cbc88de174ea1272b60 |
+| road_concrete_barrier | Lowpoly Concrete Barrier | [l0wpoly](https://sketchfab.com/l0wpoly) | CC BY 4.0 | https://sketchfab.com/3d-models/lowpoly-concrete-barrier-e0fb4ba5ee434433bbdb4a16aaa2f8fb |
+| race_tire_stack | Racetrack tire stack standard (v2) | [mira9](https://sketchfab.com/mira9) | CC BY 4.0 | https://sketchfab.com/3d-models/racetrack-tire-stack-standard-v2-65cc7bcf581646a3bc42cf31d0580bcb |
+| prop_chainlink_fence | Chain link fence pack (low poly game ready) | [TampaJoey](https://sketchfab.com/TampaJoey) | CC BY 4.0 | https://sketchfab.com/3d-models/chain-link-fence-pack-low-poly-game-ready-777e50cd6e5d4db99d70bf7b20370f7a |
+| prop_urban_fence | Modular Urban Fence Pack (w/ graffiti textures) | [TampaJoey](https://sketchfab.com/TampaJoey) | CC BY 4.0 | https://sketchfab.com/3d-models/modular-urban-fence-pack-w-graffiti-textures-1cf3690327bd449881ba6857d8fe7caf |
+| road_traffic_lights | Traffic Lights [Street Assets Vol. 02] | [whisper.alt](https://sketchfab.com/whisper.alt) | CC BY 4.0 | https://sketchfab.com/3d-models/traffic-lights-street-assets-vol-02-ab3efdd259a54d4aba5f878eacbe3f20 |
+| road_traffic_sign | Road Traffic Sign | [jacky15621419](https://sketchfab.com/jacky15621419) | CC BY 4.0 | https://sketchfab.com/3d-models/road-traffic-sign-13eeb2da01c046a1a0fc8ce8a7e262ab |
+| road_utility_pole | Rooftop Utility Pole | [TomasKiniulis](https://sketchfab.com/TomasKiniulis) | CC BY 4.0 | https://sketchfab.com/3d-models/rooftop-utility-pole-9ed483258b8b45a898783270a6544286 |
+| race_starting_line | Starting Line | [Yanez-Designs](https://sketchfab.com/Yanez-Designs) | CC BY 4.0 | https://sketchfab.com/3d-models/starting-line-ecb35b3e5b424f9dbf54174e6c5907de |
+| race_stadium_seats | Stadium Seats_13_MB | [ahmagh2e](https://sketchfab.com/ahmagh2e) | CC BY 4.0 | https://sketchfab.com/3d-models/stadium-seats-13-mb-aa6b8b710ed348a8990e2cf876024d15 |
+| race_stadium_light | Stadium Light | [thundermind](https://sketchfab.com/thundermind) | CC BY 4.0 | https://sketchfab.com/3d-models/stadium-light-425625d154084a29a194dd2b0bb52fd5 |
+| veg_bush_pack | Bush models pack (gameready, LODs) | [lolipop_1707](https://sketchfab.com/lolipop_1707) | CC BY 4.0 | https://sketchfab.com/3d-models/bush-models-pack-gameready-lods-f2d9ffd3e6a94cf0b9464ccd66a4c2f8 |
+| rock_lowpoly_rocks | Lowpoly Rocks - Free Download | [norgeotloic](https://sketchfab.com/norgeotloic) | CC BY 4.0 | https://sketchfab.com/3d-models/lowpoly-rocks-free-download-c5da5675001f4bec9ecfbc8343453417 |
+| rock_stylized_rocks | Free Pack - Rocks Stylized | [polyone](https://sketchfab.com/polyone) | CC BY 4.0 | https://sketchfab.com/3d-models/free-pack-rocks-stylized-7c60b4d1b8ab4187965f30c5e0212fc0 |
+| people_lowpoly_people2 | WIP - Lowpoly People - 2 | [norgeotloic](https://sketchfab.com/norgeotloic) | CC BY 4.0 | https://sketchfab.com/3d-models/wip-lowpoly-people-2-4cf6f452719c4363bab5faddbc221391 |
+| people_construction_workers | Low-Poly Construction workers (animated) | [jungle_jim](https://sketchfab.com/jungle_jim) | CC BY 4.0 | https://sketchfab.com/3d-models/low-poly-construction-workers-animated-7b62e6e1b58c476f8b421dd007a4ff90 |
+| tree_baobab_a | Realistic HD African continental baobab (1/20) | [PlantCatalog](https://sketchfab.com/PlantCatalog) | CC BY 4.0 | https://sketchfab.com/3d-models/realistic-hd-african-continental-baobab-120-d42e970e89ce43f9b06cfef4d466eb7f |
+| tree_baobab_b | Realistic HD African continental baobab (11/20) | [PlantCatalog](https://sketchfab.com/PlantCatalog) | CC BY 4.0 | https://sketchfab.com/3d-models/realistic-hd-african-continental-baobab-1120-3a5e785df05e4b4f88954887e62b6bd2 |
+| tree_candelabra | Realistic HD Candelabra tree (1/40) | [PlantCatalog](https://sketchfab.com/PlantCatalog) | CC BY 4.0 | https://sketchfab.com/3d-models/realistic-hd-candelabra-tree-140-0ecb4a905ebb438fa989edae8de9c5dc |
+| tree_coconut_palm | Coconut Palm | [evolveduk](https://sketchfab.com/evolveduk) | CC BY 4.0 | https://sketchfab.com/3d-models/coconut-palm-26e787f2ff2e4c0fb004c3b0210805a3 |
+| tree_date_palm | Realistic HD Date palm (17/78) | [PlantCatalog](https://sketchfab.com/PlantCatalog) | CC BY 4.0 | https://sketchfab.com/3d-models/realistic-hd-date-palm-1778-9a6e53a3c4a94c3c8144492709fca607 |
+| tree_umbrella_pine | Umbrella Pine | [rhcreations](https://sketchfab.com/rhcreations) | CC BY 4.0 | https://sketchfab.com/3d-models/umbrella-pine-0de584cdb07a408c8e411d892cb2c9a7 |
+| building_mediterranean_kit | Modular modernist mediterranean buildings kit | [ChristosRami.studio](https://sketchfab.com/ChristosRami.studio) | CC BY 4.0 | https://sketchfab.com/3d-models/modular-modernist-mediterranean-buildings-kit-77d55a1a3d144af2975b22b4b439d854 |
+| boat_frickies_yacht | Frickie's yacht | [dannzjs](https://sketchfab.com/dannzjs) | CC BY 4.0 | https://sketchfab.com/3d-models/frickies-yacht-1afd320662384bc0910f1778e9cb5eae |
+| building_rusty_kiosk | Rusty Kiosk 01 | [randombug](https://sketchfab.com/randombug) | CC BY 4.0 | https://sketchfab.com/3d-models/rusty-kiosk-01-882bfc1b677f48eb82d6dc9f7516c299 |
+| animal_elephant | African Bush Elephant | [planeta-elefante](https://sketchfab.com/planeta-elefante) | CC BY 4.0 | https://sketchfab.com/3d-models/african-bush-elephant-a0f877427dcf492a8dc7bcac4751f0a8 |
+| animal_zebra | Zebra | [planeta-elefante](https://sketchfab.com/planeta-elefante) | CC BY 4.0 | https://sketchfab.com/3d-models/zebra-98011fb6420246b0b2ddf56170316871 |
+| animal_lion | Lion | [planeta-elefante](https://sketchfab.com/planeta-elefante) | CC BY 4.0 | https://sketchfab.com/3d-models/lion-e5adb6265b944c5990031a9aa93ee316 |
+
+Imported but not placed yet (kept on disk, credited because they ship in the project): kombi_danfo_bus — "Lagos Danfo Bus" by arcoma330 (https://sketchfab.com/3d-models/lagos-danfo-bus-41b71827dcc94339b627fb79d9a7adb7); road_concrete_barrier_scan — "concrete road barrier photoscanned" by widthRider (https://sketchfab.com/3d-models/concrete-road-barrier-photoscanned-a09622c043724a1b92e7920b22edb6bf); race_tire_stack_old — "Old, dirty, stacked tires, PBR textures [free]" by ZiemniaQ (https://sketchfab.com/3d-models/old-dirty-stacked-tires-pbr-textures-free-f9d64bd1fdde49fe8571f83f59114663); road_barricade_set — "Barricade Set (low poly, game ready)" by TampaJoey (https://sketchfab.com/3d-models/barricade-set-low-poly-game-ready-209e7dc032de483cae12eb5c3e7f1bcf); veg_dry_grass — "Dry grass" by Pixel-bit (https://sketchfab.com/3d-models/dry-grass-d1484537470441b999d37077aeb9b47a); veg_grass_pack — "Grass Pack LP" by juhyt80 (https://sketchfab.com/3d-models/grass-pack-lp-3352f9d646ec4f25b8aeb28e4232814a); rock_cliff — "Rockcliff" by bumstrum (https://sketchfab.com/3d-models/rockcliff-3e3b2d1cfda0493da4e1ec150f046c41); building_european_pack — "European Buildings Asset Pack 1" by EddyNL (https://sketchfab.com/3d-models/european-buildings-asset-pack-1-b35bb99dac624919b40fb3fdf59b438a); animal_hippo — "Hippopotamus" by planeta-elefante (https://sketchfab.com/3d-models/hippopotamus-c5c2aefc123241dfa5a77f8a3a345796). The danfo is not placed because its glb imports with a null material (renders pink); the grass packs render black (alpha) and were swapped for small bushes.
+
+
+## Excluded assets (not integrated)
+
+Orchestrator decision 2026-11-29: cars that look ripped from commercial games are not integrated, even though Sketchfab labels them CC BY. They stay only in SketchfabStaging/ (not in Assets/, not in any scene or build).
+
+| Asset | Title | Author | Why excluded |
+|---|---|---|---|
+| car_ferrari_488_gt3 | 2018 Ferrari 488 GT3 | [ddiaz-design](https://sketchfab.com/ddiaz-design) | Real Racing 3 node naming (`LOD_A_*_mm_*`, `*_MODEL_R3.fbx`): game extraction |
+| car_mitsubishi_evo6 | Mitsubishi Lancer Evolution 6  | www.vecarz.com | [heynic](https://sketchfab.com/heynic) | Real Racing 3 node naming (same RR3 structure as the Ferrari): game extraction |
+| car_toyota_gr_yaris | 2020 Toyota GR Yaris | [supercarmodels](https://sketchfab.com/supercarmodels) | flagged ⚠rip in ASSET_LIST (game-extracted model) |
+| car_subaru_wrx_sti | 1999 Subaru Impreza WRX STi Ver.VI Custom | [supercarmodels](https://sketchfab.com/supercarmodels) | flagged ⚠rip in ASSET_LIST (game-extracted model) |
+| car_porsche_cayman | Porsche Cayman 987 (Baron) | [Car2022](https://sketchfab.com/Car2022) | flagged ⚠rip in ASSET_LIST (Need for Speed extraction) |
+| people_african_makehuman | African Makehuman Character with PBR Textures | [gluttonia](https://sketchfab.com/gluttonia) | unrigged MakeHuman T-pose character: unusable without a rig (not a licence issue) |
+| building_casual_village | Casual Village Buildings Pack | [Kelni](https://sketchfab.com/Kelni) | medieval-stylised; optional distant filler only, not needed |
+| traffic_civil_service_pack | Generic civil service vehicles pack | [comrade1280](https://sketchfab.com/comrade1280) | optional Cape Town traffic; not needed this pass (no licence issue) |
+
 ## Kept as an alternative (not used by default)
 
 | Asset | Title | Author | Licence | Notes |

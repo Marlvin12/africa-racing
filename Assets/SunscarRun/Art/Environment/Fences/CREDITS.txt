@@ -1,0 +1,8 @@
+prop_chainlink_fence.glb: "Chain link fence pack (low poly game ready)" by TampaJoey (https://sketchfab.com/TampaJoey) — CC Attribution — https://sketchfab.com/3d-models/chain-link-fence-pack-low-poly-game-ready-777e50cd6e5d4db99d70bf7b20370f7a
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): prop_chainlink_fence: barbed-wire and warning-sign pieces removed.  prop_urban_fence: demo row removed, graffiti cleaned.
+
+prop_urban_fence.glb: "Modular Urban Fence Pack (w/ graffiti textures)" by TampaJoey (https://sketchfab.com/TampaJoey) — CC Attribution — https://sketchfab.com/3d-models/modular-urban-fence-pack-w-graffiti-textures-1cf3690327bd449881ba6857d8fe7caf
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): prop_chainlink_fence: barbed-wire and warning-sign pieces removed.  prop_urban_fence: demo row removed, graffiti cleaned.
+

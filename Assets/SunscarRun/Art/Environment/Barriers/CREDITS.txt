@@ -1,0 +1,8 @@
+road_concrete_barrier.glb: "Lowpoly Concrete Barrier" by l0wpoly (https://sketchfab.com/l0wpoly) — CC Attribution — https://sketchfab.com/3d-models/lowpoly-concrete-barrier-e0fb4ba5ee434433bbdb4a16aaa2f8fb
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29.
+
+road_concrete_barrier_scan.glb: "concrete road barrier photoscanned" by widthRider (https://sketchfab.com/widthRider) — CC Attribution — https://sketchfab.com/3d-models/concrete-road-barrier-photoscanned-a09622c043724a1b92e7920b22edb6bf
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29.
+

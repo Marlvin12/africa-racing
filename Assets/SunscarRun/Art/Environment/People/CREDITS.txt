@@ -1,0 +1,8 @@
+people_lowpoly_people2.glb: "WIP - Lowpoly People - 2" by norgeotloic (https://sketchfab.com/norgeotloic) — CC Attribution — https://sketchfab.com/3d-models/wip-lowpoly-people-2-4cf6f452719c4363bab5faddbc221391
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): people_lowpoly_people2: untextured duplicate rows removed.
+
+people_construction_workers.glb: "Low-Poly Construction workers (animated)" by jungle_jim (https://sketchfab.com/jungle_jim) — CC Attribution — https://sketchfab.com/3d-models/low-poly-construction-workers-animated-7b62e6e1b58c476f8b421dd007a4ff90
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29.
+

@@ -1477,8 +1477,36 @@ public static class Verify
         string trackD = rm && rm.track ? rm.track.trackId : "?";
         if (rm) rm.QuitToMenu();
         bool backD = await WaitScene("MainMenu");
+        // Phase 3 roster: GARAGE → CAR row → cycle to the Bugatti Chiron → the race spawns that model on the same VehicleConfig
+        menu = Object.FindFirstObjectByType<MainMenu>();
+        string newCar = "", activeSkin = ""; bool carOk = false, sameCfg = false; float carR = 0f; int selCar = -1;
+        if (menu)
+        {
+            menu.ShowScreen(MainMenu.Screen.Garage); await WaitReal(0.45f);
+            menu.Navigate(1, 0);   // PAINT → CAR
+            selCar = menu.Selection;
+            for (int k = 0; k < 10 && menu.SelectedCar != "chiron"; k++) menu.Navigate(0, 1);
+            newCar = menu.SelectedCar;
+            menu.Back(); await WaitReal(0.45f);
+            MainMenu.StartQuickRace("savanna", RaceMode.CircuitRace, menu.SelectedCar, Difficulty.Medium, 1);
+            if (await WaitScene("SavannaCircuit"))
+            {
+                rm = Object.FindFirstObjectByType<RaceManager>();
+                var sk = rm && rm.car ? rm.car.GetComponent<CarSkins>() : null;
+                activeSkin = sk ? sk.Active : "none";
+                carR = rm && rm.car ? rm.car.wheels[0].radius : 0f;
+                sameCfg = rm && rm.car && rm.car.config && rm.car.config.id == "GT3R";
+                var skin = sk ? sk.skins.FirstOrDefault(s => s.id == "chiron") : null;
+                carOk = selCar == 1 && newCar == "chiron" && activeSkin == "chiron" && skin != null && skin.model && skin.model.activeInHierarchy
+                        && skin.pivots.All(p => p && p.gameObject.activeInHierarchy) && Mathf.Abs(carR - 0.369f) < 0.02f;
+                if (rm) rm.QuitToMenu();
+                await WaitScene("MainMenu");
+            }
+            menu = Object.FindFirstObjectByType<MainMenu>();
+            if (menu) menu.SelectCar(0);   // back to the default car (saved in PlayerPrefs)
+        }
 
-        bool pass = navOk && loadedMbare && sceneA == "MbareStreet" && racersA == 6 && lapsA == 3 && paintOk && mpbOk
+        bool pass = carOk && sameCfg && navOk && loadedMbare && sceneA == "MbareStreet" && racersA == 6 && lapsA == 3 && paintOk && mpbOk
                     && item == RaceManager.PauseItem.QuitToMenu && backA && scaleOk && loadedSav && racersB == 1 && ttB && backB
                     && module == "InputSystemUIInputModule" && !hasStandalone && menuRemembers && loadedVf && racersC == 6 && trackC == "vicfalls" && backC
                     && loadedCt && racersD == 6 && trackD == "capetown" && backD;
@@ -1487,7 +1515,8 @@ public static class Verify
          .Add("pauseMenu", pauseMenu).Add("pauseMenuAfterMove", pauseMenu2).Add("pauseItem", item.ToString()).Add("backToMenuA", backA)
          .Add("sceneB", sceneB).Add("racersB", racersB).Add("timeTrialB", ttB).Add("backToMenuB", backB).Add("menuRemembers", menuRemembers)
          .Add("loadedVicFalls", loadedVf).Add("racersC", racersC).Add("trackC", trackC).Add("backToMenuC", backC)
-         .Add("loadedCapeTown", loadedCt).Add("racersD", racersD).Add("trackD", trackD).Add("backToMenuD", backD);
+         .Add("loadedCapeTown", loadedCt).Add("racersD", racersD).Add("trackD", trackD).Add("backToMenuD", backD)
+         .Add("garageCarRow", selCar).Add("garageCar", newCar).Add("raceSkin", activeSkin).Add("raceWheelR", carR).Add("sameConfig", sameCfg).Add("carOk", carOk);
         // leave the session as a direct track play would see it
         GameSession.Mode = RaceMode.CircuitRace; GameSession.Laps = 0; GameSession.Paint = null; GameSession.Difficulty = Difficulty.Medium;
         // and the menu as a fresh player finds it (Mbare, Circuit Race, Kente Teal)

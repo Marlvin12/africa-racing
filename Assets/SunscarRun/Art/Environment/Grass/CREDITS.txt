@@ -1,0 +1,8 @@
+veg_dry_grass.glb: "Dry grass" by Pixel-bit (https://sketchfab.com/Pixel-bit) — CC Attribution — https://sketchfab.com/3d-models/dry-grass-d1484537470441b999d37077aeb9b47a
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29.
+
+veg_grass_pack.glb: "Grass Pack LP" by juhyt80 (https://sketchfab.com/juhyt80) — CC Attribution — https://sketchfab.com/3d-models/grass-pack-lp-3352f9d646ec4f25b8aeb28e4232814a
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29.
+

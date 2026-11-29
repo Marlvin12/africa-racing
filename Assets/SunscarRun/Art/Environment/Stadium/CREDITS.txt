@@ -1,0 +1,12 @@
+race_stadium_seats.glb: "Stadium Seats_13_MB" by ahmagh2e (https://sketchfab.com/ahmagh2e) — CC Attribution — https://sketchfab.com/3d-models/stadium-seats-13-mb-aa6b8b710ed348a8990e2cf876024d15
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): race_stadium_seats_lod1: decimated.  veg_bush_pack: LOD1/LOD2/billboards, ground and scale figure removed.
+
+race_stadium_seats_lod1.glb: "Stadium Seats_13_MB" by ahmagh2e (https://sketchfab.com/ahmagh2e) — CC Attribution — https://sketchfab.com/3d-models/stadium-seats-13-mb-aa6b8b710ed348a8990e2cf876024d15
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): race_stadium_seats_lod1: decimated.  veg_bush_pack: LOD1/LOD2/billboards, ground and scale figure removed.
+
+race_stadium_light.glb: "Stadium Light" by thundermind (https://sketchfab.com/thundermind) — CC Attribution — https://sketchfab.com/3d-models/stadium-light-425625d154084a29a194dd2b0bb52fd5
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): race_starting_line: advertising panels replaced with plain colour.  race_stadium_light: ground plane removed, lamps decimated.
+

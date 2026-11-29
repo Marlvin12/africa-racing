@@ -1,3 +1,11 @@
 "Market Props" by shonesplash3 (https://sketchfab.com/shonesplash3) — CC Attribution — https://sketchfab.com/3d-models/market-props-224de833ac6441f095d04df0074c1135
 License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
 Downloaded from Sketchfab 2026-11-29. Unmodified (stalls extracted at build time).
+prop_fruit_boxes.glb: "Low-Poly Fruit Box Assets" by Bowen154 (https://sketchfab.com/Bowen154) — CC Attribution — https://sketchfab.com/3d-models/low-poly-fruit-box-assets-9c66e47273b14057a1c6a646336cffda
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29.
+
+prop_vendor_cart.glb: "STREET FOOD VENDORS CART" by ajith009 (https://sketchfab.com/ajith009) — CC Attribution — https://sketchfab.com/3d-models/street-food-vendors-cart-d835c7a31e504efc8877d03278ed42a7
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29.
+

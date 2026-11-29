@@ -1,0 +1,8 @@
+building_european_pack.glb: "European Buildings Asset Pack 1" by EddyNL (https://sketchfab.com/EddyNL) — CC Attribution — https://sketchfab.com/3d-models/european-buildings-asset-pack-1-b35bb99dac624919b40fb3fdf59b438a
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): building_mediterranean_kit: facade textures cleaned to primer (Bo-Kaap pastel repaint).  building_european_pack: textures
+
+boat_frickies_yacht.glb: "Frickie's yacht" by dannzjs (https://sketchfab.com/dannzjs) — CC Attribution — https://sketchfab.com/3d-models/frickies-yacht-1afd320662384bc0910f1778e9cb5eae
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): downscaled to 512.  boat_frickies_yacht: ensign replaced with a plain pennant.
+

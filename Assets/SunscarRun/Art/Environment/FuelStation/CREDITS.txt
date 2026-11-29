@@ -1,0 +1,4 @@
+building_gas_station.glb: "Gas station" by Elbolilloduro (https://sketchfab.com/Elbolilloduro) — CC Attribution — https://sketchfab.com/3d-models/gas-station-eeb913b90b4344ddbd7852f82a7ef160
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): building_gas_station: forecourt only; logo/sign meshes removed, sign textures blurred.
+

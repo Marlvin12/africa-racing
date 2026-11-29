@@ -1,0 +1,12 @@
+race_tire_stack.glb: "Racetrack tire stack standard (v2)" by mira9 (https://sketchfab.com/mira9) — CC Attribution — https://sketchfab.com/3d-models/racetrack-tire-stack-standard-v2-65cc7bcf581646a3bc42cf31d0580bcb
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29.
+
+race_tire_stack_old.glb: "Old, dirty, stacked tires, PBR textures [free]" by ZiemniaQ (https://sketchfab.com/ZiemniaQ) — CC Attribution — https://sketchfab.com/3d-models/old-dirty-stacked-tires-pbr-textures-free-f9d64bd1fdde49fe8571f83f59114663
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29.
+
+prop_loose_tires.glb: "Low-Poly Tires" by commonspence (https://sketchfab.com/commonspence) — CC Attribution — https://sketchfab.com/3d-models/low-poly-tires-ee5c23e22d754841ab101fa3f6f55a9e
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29.
+

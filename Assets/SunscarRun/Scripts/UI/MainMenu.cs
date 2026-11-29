@@ -19,6 +19,10 @@ public class MainMenu : MonoBehaviour
     [Header("Scene refs (BuildScene.MainMenu)")]
     public Transform turntable;
     public CarPaint carPaint;
+    [Tooltip("Garage roster (BuildScene): one turntable model per car id, same order as carIds / carNames / carPaints")]
+    public GameObject[] carModels;
+    public CarPaint[] carPaints;
+    public string[] carIds, carNames;
     public Transform cameraRig;
     public TrackConfig[] tracks;
 
@@ -30,7 +34,7 @@ public class MainMenu : MonoBehaviour
 
     // ---- choices (remembered in PlayerPrefs) ----
     const string KTrack = "sunscar.menu.track", KMode = "sunscar.menu.mode", KDiff = "sunscar.menu.difficulty",
-                 KLaps = "sunscar.menu.laps", KPaint = "sunscar.paint";
+                 KLaps = "sunscar.menu.laps", KPaint = "sunscar.paint", KCar = "sunscar.car";
     public static readonly int[] LapChoices = { 1, 3, 5 };
     public int TrackIndex { get; private set; }
     public RaceMode Mode { get; private set; } = RaceMode.CircuitRace;
@@ -38,6 +42,10 @@ public class MainMenu : MonoBehaviour
     public int LapIndex { get; private set; } = 1;
     /// <summary>Paint the car wears (owned); the garage cursor may preview a locked one.</summary>
     public int PaintIndex { get; private set; }
+    public int CarIndex { get; private set; }
+    /// <summary>The garage car (roster id) the next race uses; "gt3r" when the scene has no roster.</summary>
+    public string SelectedCar => carIds != null && carIds.Length > 0 ? carIds[Mathf.Clamp(CarIndex, 0, carIds.Length - 1)] : RaceRecords.DefaultCar;
+    public string SelectedCarName => carNames != null && carNames.Length > CarIndex ? carNames[CarIndex] : "Porsche 911 GT3 R";
     public int PaintCursor { get; private set; }
 
     // ---- garage paints (GAME_DESIGN_PLAN §7.3): 4 free + 4 premium bought with credits ----
@@ -87,8 +95,12 @@ public class MainMenu : MonoBehaviour
         "Nissan Skyline R34 GT-R — Lexyc16 — sketchfab.com/3d-models/nissan-skyline-r34-gt-r-ff8fb2251dfa4bb9979e7022c5a6666c\n" +
         "BMW E36 M3 — TinoD2 — sketchfab.com/3d-models/bmw-e36-m3-762b90efd3dc413cb61c3e3c8097b8ac\n" +
         "Koenigsegg One:1 — OneSteven — sketchfab.com/3d-models/koenigsegg-one1-b4e5a4c5fa5d4d45acd6715d3325254f\n" +
+        "Free Bugatti Chiron — ALIEEEN — sketchfab.com/3d-models/374890e62c5a44e9a739ca638b6e0a18 (modified: badges blurred)\n" +
+        "Honda Civic Type R EK9 (stylized) — marksform — sketchfab.com/3d-models/599b4155e11d41ee9ea9d8306b4b5cff (modified: lettering blurred)\n" +
         "Scenery: JACARANDA_TREE — RokoSama · Acacia tree — evolveduk · Low Poly 2013 Toyota HiAce — Alvin.Woodly · Generic passenger car pack — comrade1280 · Modular Slums — alexferrart3D (repainted)\n" +
         "Simple 90's Kiosk — Vagabondare (repainted) · Low Detail Animated Crowd — shahriyarshahrabi · Ps2 style Senegalese Casamance male and female — humansoftheworld · fruit market stall — Isa_van_den_Bosch · Market Props — shonesplash3\n" +
+        "Phase 2/3 scenery (CC BY 4.0, some modified): arcoma330 · own.guest · sebodeweb · DanielZhabotinsky · Alex.Ka. · ahmagh2e · ajith009 · Bowen154 · commonspence · novusod · moldydoldy · Elbolilloduro · Lost_Gecko · l0wpoly\n" +
+        "mira9 · TampaJoey · whisper.alt · jacky15621419 · TomasKiniulis · Yanez-Designs · thundermind · lolipop_1707 · Pixel-bit · juhyt80 · norgeotloic · polyone · jungle_jim · PlantCatalog · evolveduk · rhcreations · bumstrum · ChristosRami.studio · EddyNL · dannzjs · randombug · planeta-elefante (titles: docs/CREDITS.md)\n" +
         "Brand names and liveries belong to their owners; prototype use only.";
     // Quick Race
     readonly Image[] trackCards = new Image[TrackInfos.Length];
@@ -98,7 +110,7 @@ public class MainMenu : MonoBehaviour
     // Garage
     readonly Image[] swatchRing = new Image[8], swatchDot = new Image[8];
     readonly TMP_Text[] swatchPrice = new TMP_Text[8];
-    TMP_Text paintName, paintStatus;
+    TMP_Text paintName, paintStatus, carTitle, carRow;
     float shakeT;
     // Settings
     TMP_Text volValue, camValue;
@@ -113,7 +125,7 @@ public class MainMenu : MonoBehaviour
         Screen.Title => 1,
         Screen.Main => MainItems.Length,
         Screen.QuickRace => 5,       // TRACK, MODE, DIFFICULTY, LAPS, START
-        Screen.Garage => 2,          // PAINT, BACK
+        Screen.Garage => 3,          // PAINT, CAR, BACK
         Screen.Settings => 3,        // VOLUME, CAMERA, BACK
         _ => 1,
     };
@@ -132,6 +144,9 @@ public class MainMenu : MonoBehaviour
         for (int i = 0; i < Swatches.Length; i++) if (Swatches[i].id == pid && Owned(i)) PaintIndex = i;
         PaintCursor = PaintIndex;
         GameSession.Paint = Swatches[PaintIndex].color;
+        CarIndex = carIds != null ? Mathf.Max(0, System.Array.IndexOf(carIds, PlayerPrefs.GetString(KCar, RaceRecords.DefaultCar))) : 0;
+        ShowCar(CarIndex);
+        GameSession.CarId = SelectedCar;
         if (cameraRig) { camMenuPos = cameraRig.position; camTitlePos = camMenuPos + cameraRig.right * 2.2f + cameraRig.up * 1.6f; }
         EnsureEventSystem();
         Build();
@@ -205,11 +220,11 @@ public class MainMenu : MonoBehaviour
                 }
                 break;
             case Screen.QuickRace:
-                if (Selection == 4 || Selection == 0) StartQuickRace(TrackInfos[TrackIndex].id, Mode, RaceRecords.DefaultCar, Diff, LapChoices[LapIndex]);
+                if (Selection == 4 || Selection == 0) StartQuickRace(TrackInfos[TrackIndex].id, Mode, SelectedCar, Diff, LapChoices[LapIndex]);
                 else Change(1);
                 break;
             case Screen.Garage:
-                if (Selection == 0) SelectPaint(PaintCursor); else Back();
+                if (Selection == 0) SelectPaint(PaintCursor); else if (Selection == 1) SelectCar(CarIndex + 1); else Back();
                 break;
             case Screen.Settings:
                 if (Selection == 2) Back(); else Change(1);
@@ -369,6 +384,7 @@ public class MainMenu : MonoBehaviour
                 break;
             case Screen.Garage:
                 if (Selection == 0) { PaintCursor = (PaintCursor + dx + Swatches.Length) % Swatches.Length; ApplyPaint(PaintCursor); }
+                else if (Selection == 1) SelectCar(CarIndex + dx);
                 break;
             case Screen.Settings:
                 if (Selection == 0) GameSession.MasterVolume = Mathf.Round((GameSession.MasterVolume + dx * 0.1f) * 10f) / 10f;
@@ -379,6 +395,26 @@ public class MainMenu : MonoBehaviour
                 }
                 break;
         }
+    }
+
+    /// <summary>Garage: show and choose roster car i (wraps). Every car has the same physics; the choice is saved.</summary>
+    public void SelectCar(int i)
+    {
+        int n = carIds != null ? carIds.Length : 0;
+        if (n == 0) return;
+        CarIndex = ((i % n) + n) % n;
+        PlayerPrefs.SetString(KCar, carIds[CarIndex]); PlayerPrefs.Save();
+        GameSession.CarId = carIds[CarIndex];
+        ShowCar(CarIndex);
+        ApplyPaint(Current == Screen.Garage ? PaintCursor : PaintIndex);
+        Refresh();
+    }
+
+    void ShowCar(int i)
+    {
+        if (carModels == null || carModels.Length == 0) return;
+        for (int k = 0; k < carModels.Length; k++) if (carModels[k]) carModels[k].SetActive(k == i);
+        if (carPaints != null && i < carPaints.Length && carPaints[i]) carPaint = carPaints[i];
     }
 
     void ApplyPaint(int i)
@@ -435,7 +471,7 @@ public class MainMenu : MonoBehaviour
         var gar = Group("Garage");
         Header(gar, "GARAGE");
         var gp = UIKit.Rect(gar, "Garage Plate", new Vector2(0f, 0.5f), new Vector2(120, -10), new Vector2(760, 640), Palette.WithAlpha(Palette.Shadow, 0.85f));
-        UIKit.Label(gp.transform, "PORSCHE 911 GT3 R", 44, TextAlignmentOptions.TopLeft, new Vector2(32, -28), Palette.CarSecondary, FontStyles.Bold);
+        carTitle = UIKit.Label(gp.transform, SelectedCarName.ToUpperInvariant(), 44, TextAlignmentOptions.TopLeft, new Vector2(32, -28), Palette.CarSecondary, FontStyles.Bold);
         string[] stat = { "POWER", "WEIGHT", "TOP SPEED", "GRIP" };
         string[] val = { "565 hp", "1,300 kg", "232 km/h", "85" };
         float[] frac = { 0.8f, 0.6f, 0.75f, 0.85f };
@@ -461,7 +497,8 @@ public class MainMenu : MonoBehaviour
         }
         paintName = UIKit.Label(gp.transform, "", 30, TextAlignmentOptions.TopLeft, new Vector2(32, -572), Palette.CarSecondary, FontStyles.Bold);
         paintStatus = UIKit.Label(gp.transform, "", 24, TextAlignmentOptions.TopRight, new Vector2(-32, -576), Palette.Accent, FontStyles.Bold);
-        Item(gar, "BACK", 1, new Vector2(120, -400), new Vector2(300, 64), 36);
+        carRow = Item(gar, "CAR", 1, new Vector2(120, -400), new Vector2(760, 64), 32);
+        Item(gar, "BACK", 2, new Vector2(900, -400), new Vector2(260, 64), 36);   // beside the CAR row (the bottom-left corner stays free)
 
         // Settings
         var set = Group("Settings");
@@ -590,7 +627,7 @@ public class MainMenu : MonoBehaviour
                 foreach (var tc in tracks) if (tc && tc.trackId == info.id && tc.lengthMetres > 0) km = $"{tc.lengthMetres / 1000f:0.00} km";
             string facts = string.Join(" · ", new[] { info.place, km, info.corners, info.character }.Where(s => s != ""));
             trackTexts[i].text = $"{info.name}\n<size=22>{facts}</size>";
-            var rec = RaceRecords.Get(info.id, modeId, RaceRecords.DefaultCar);
+            var rec = RaceRecords.Get(info.id, modeId, SelectedCar);
             string medal = Mode == RaceMode.TimeTrial && rec.medal > 0 ? $"  ·  {RaceRecords.MedalName(rec.medal)}" : "";
             trackRecords[i].text = rec.bestLap > 0 ? (medal != "" ? "RECORD " : "LAP RECORD ") + $"{RaceManager.FormatTime(rec.bestLap)}{medal}" : "NO RECORD YET";
             bool chosen = i == TrackIndex, sel = chosen && Selection == 0;
@@ -631,6 +668,8 @@ public class MainMenu : MonoBehaviour
             swatchPrice[i].color = owned ? Palette.WithAlpha(Palette.CarSecondary, 0.7f) : Palette.Accent;
             swatchDot[i].color = owned ? Swatches[i].color : Palette.WithAlpha(Swatches[i].color, 0.45f);
         }
+        if (carTitle) carTitle.text = SelectedCarName.ToUpperInvariant();
+        if (carRow) carRow.text = carIds != null && carIds.Length > 1 ? $"CAR   ‹  {SelectedCarName}  ›   {CarIndex + 1}/{carIds.Length}" : "CAR";
         var s = Swatches[PaintCursor];
         paintName.text = s.name;
         if (Owned(PaintCursor)) paintStatus.text = PaintCursor == PaintIndex ? "ON THE CAR" : "ENTER  APPLY";

@@ -1,0 +1,4 @@
+road_utility_pole.glb: "Rooftop Utility Pole" by TomasKiniulis (https://sketchfab.com/TomasKiniulis) — CC Attribution — https://sketchfab.com/3d-models/rooftop-utility-pole-9ed483258b8b45a898783270a6544286
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): road_traffic_sign: road slab removed.  road_utility_pole: guy wires removed.
+

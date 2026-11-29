@@ -54,7 +54,8 @@ public static class BuildScene
     static void BeginTrack(string folder)
     {
         log.Clear(); liteLogged = false;
-        SceneryAssets.ResetCache();
+        SceneryAssets.ResetCache(); instParts.Clear();
+        Phase23Assets.RegisterCars(Cars);
         barrierPm = null; carBodyPm = null; dustMat = null;
         gen = folder;
         carCfg = EnsureVehicleConfig();
@@ -159,6 +160,62 @@ public static class BuildScene
             if (i % 2 == 0) AcaciaAny(p, rng, matBark, matLeaf, scenery, MinDist(p, center) - keepOut); else Kopje(p, rng, matRock, scenery);
         }
         log.AppendLine($"scenery: {acaciaModels} Sketchfab acacias (primitive LOD1), {trees} scatter trees, {rocks} kopjes");
+        // ---------- Phase 3 (docs/PHASE23_INTEGRATION_PLAN.md §4): baobabs, candelabra on the kopjes, boulder kopjes, bushes, wildlife ----------
+        {
+            var r3 = new System.Random(1980);   // own stream: the Phase-1 placements above keep their positions
+            float R(float a, float b2) => a + (float)r3.NextDouble() * (b2 - a);
+            int nBao = 0, nCan = 0, nBou = 0, nBush = 0, nAni = 0;
+            var p3 = new GameObject("Phase3 Scenery").transform; p3.SetParent(scenery);
+            for (int t = 0; t < 400 && nBao < 8 && UseModel("baobab"); t++)
+            {
+                var p = new Vector3(R(-450, 450), 0, R(-450, 450)); float d = MinDist(p, center);
+                if (d < keepOut + 34f || d > 150f) continue;
+                if (SceneryAssets.Place(nBao % 3 == 2 ? "baobab_small" : "baobab", p, R(0, 360), R(0.9f, 1.1f), p3)) nBao++;
+            }
+            // kopjes: boulder models over the primitive spheres (the sphere colliders stay, renderers off) + candelabra trees
+            var kops = scenery.GetComponentsInChildren<Transform>().Where(t => t.name == "Kopje").ToList();
+            string[] bk = { "boulder_03", "boulder_04", "boulder_05", "boulder_09" };
+            foreach (var kop in kops)
+            {
+                if (!UseModel("boulder_04")) break;
+                foreach (Transform sph in kop)
+                {
+                    var mr = sph.GetComponent<MeshRenderer>(); if (!mr) continue;
+                    string key = bk[nBou % 4];
+                    var go = SceneryAssets.Place(key, sph.position - Vector3.up * sph.localScale.y * 0.4f, R(0, 360), 1f, p3);
+                    if (!go) continue;
+                    var bb = go.GetComponentsInChildren<Renderer>().Select(x => x.bounds).Aggregate((a, c) => { a.Encapsulate(c); return a; });
+                    go.transform.localScale = Vector3.one * (Mathf.Max(sph.localScale.x, sph.localScale.z) / Mathf.Max(0.3f, Mathf.Max(bb.size.x, bb.size.z)));
+                    mr.enabled = false; nBou++;
+                }
+                if (nCan < 10 && UseModel("candelabra") && MinDist(kop.position, center) > keepOut + 6f)
+                    if (SceneryAssets.Place("candelabra", kop.position + new Vector3(R(-5, 5), 0, R(3, 6)), R(0, 360), R(0.8f, 1.15f), p3)) nCan++;
+            }
+            string[] bushes = { "bush_big_1", "bush_big_2", "bush_medium_1", "bush_medium_3", "bush_small_2", "bush_small_4", "bush_big_4", "bush_medium_5" };
+            for (int t = 0; t < 1500 && nBush < 150 && UseModel("bush_big_1"); t++)
+            {
+                int i = r3.Next(center.Count); int side = r3.NextDouble() < 0.5 ? -1 : 1;
+                Vector3 right = Vector3.Cross(Vector3.up, tangents[i]).normalized;
+                var p = center[i] + right * side * (keepOut + R(1f, 34f));
+                if (MinDist(p, center) < keepOut) continue;
+                if (SceneryAssets.Place(bushes[nBush % bushes.Length], p, R(0, 360), R(0.8f, 1.3f), p3)) nBush++;
+            }
+            // distant wildlife (Legacy idle clips): zebra herd + elephants on the far plain, two lions under an acacia
+            void Herd(string key, int count, float dMin, float dMax, float spread)
+            {
+                if (!UseModel(key)) return;
+                for (int t = 0; t < 300; t++)
+                {
+                    var c = new Vector3(R(-480, 480), 0, R(-480, 480)); float d = MinDist(c, center);
+                    if (d < dMin || d > dMax) continue;
+                    for (int k = 0; k < count; k++)
+                        if (SceneryAssets.Place(key, c + new Vector3(R(-spread, spread), 0, R(-spread, spread)), R(0, 360), R(0.92f, 1.08f), p3)) nAni++;
+                    return;
+                }
+            }
+            Herd("zebra", 8, 120f, 400f, 14f); Herd("elephant", 3, 160f, 400f, 18f); Herd("lion", 2, 120f, 300f, 4f);
+            log.AppendLine($"phase 3: {nBao} baobabs, {nCan} candelabra, {nBou} boulder models over {kops.Count} kopjes, {nBush} bushes, {nAni} animals");
+        }
         // Distant ranges in the haze
         for (int i = 0; i < 26; i++)
         {
@@ -682,6 +739,7 @@ public static class BuildScene
         public string[] paintSlots;      // CarPaint material fragments; null = keep the model's livery
         public float length;             // real length (m) the model is scaled to
         public float importYaw;          // forward-axis fix (deg about Y) applied before detection; front must end up +Z
+        public bool noToeFix;            // low-poly / round tyres: skip the steered-wheel axle search (it hits the ±30° limit)
         public string credit;            // title — author (CC BY 4.0)
     }
 
@@ -851,6 +909,7 @@ public static class BuildScene
                 if (var < bestVar) { bestVar = (float)var; best = a; }
             }
             // d(a) = (cos a, 0, sin a) is the axle; rotating the geometry by +a about Y maps it back onto X
+            if (p.noToeFix) best = 0f;
             var fix = Mathf.Abs(best) >= 3f ? Quaternion.Euler(0f, best, 0f) : Quaternion.identity;
             toLocal[k] = Matrix4x4.Rotate(fix) * pivot.worldToLocalMatrix;
             rep.Append($"{ids[k]} r={rig.radii[k]:F3}{(Mathf.Abs(best) >= 3f ? $" toe-fix {best:F1}°" : "")}; ");
@@ -1046,9 +1105,38 @@ public static class BuildScene
         if (isPlayer) impact.impulse = root.AddComponent<CinemachineImpulseSource>();
 
         if (paint.HasValue && prof.paintSlots != null) { var cp = root.AddComponent<CarPaint>(); cp.slots = prof.paintSlots; cp.color = paint.Value; cp.solid = isPlayer; }
+        if (isPlayer) AddPlayerSkins(root, body, rig, model, col, restDrop, prof);
 
         root.transform.SetPositionAndRotation(pos + Vector3.up * 0.1f, Quaternion.LookRotation(fwd));
         return car;
+    }
+
+    // Garage roster (Phase23Assets.GarageRoster): every other roster car is built as an inactive visual on the player car
+    // (full model, like the player's own), with its hubs/radii/body box; CarSkins picks GameSession.CarId's at Awake.
+    // Same VehicleConfig for all (fairness). The car-root must still be at the origin (BuildVisual works in world space).
+    static string CarKey(CarModelProfile p) { foreach (var kv in Cars) if (kv.Value == p) return kv.Key; return p.id.ToLowerInvariant(); }
+    static void AddPlayerSkins(GameObject root, Transform body, CarRig rig, GameObject model, BoxCollider col, float restDrop, CarModelProfile prof)
+    {
+        var skins = new List<CarSkins.Skin> { new CarSkins.Skin { id = CarKey(prof), model = model, pivots = (Transform[])rig.pivots.Clone(),
+            hubs = (Vector3[])rig.hubs.Clone(), radii = (float[])rig.radii.Clone(), paintSlots = prof.paintSlots, boxCenter = col.center, boxSize = col.size } };
+        var rep = new StringBuilder();
+        foreach (var id in Phase23Assets.GarageRoster)
+        {
+            if (!Cars.TryGetValue(id, out var p) || p == prof || !AssetDatabase.LoadAssetAtPath<GameObject>(p.glb)) continue;
+            var pp = new CarModelProfile { id = p.id + "_P", display = p.display, glb = p.glb, configPath = p.configPath, wheels = p.wheels, hide = p.hide,
+                aiHide = p.aiHide, paintSlots = p.paintSlots, length = p.length, importYaw = p.importYaw, noToeFix = p.noToeFix, credit = p.credit };
+            var r2 = BuildVisual(pp, root.transform, body, true);
+            var m2 = body.GetChild(body.childCount - 1).gameObject;
+            m2.name = "Skin " + id;
+            float rad = r2.radii.Average(), clearance = rad * 0.9f;
+            skins.Add(new CarSkins.Skin { id = id, model = m2, pivots = r2.pivots, hubs = r2.hubs, radii = r2.radii, paintSlots = p.paintSlots,
+                boxCenter = new Vector3(0, (clearance + r2.all.max.y) / 2f, 0), boxSize = new Vector3(r2.all.size.x * 0.95f, r2.all.max.y - clearance, r2.all.size.z * 0.97f) });
+            foreach (var pv in r2.pivots) { pv.name += " (" + id + ")"; pv.gameObject.SetActive(false); }
+            m2.SetActive(false);
+            rep.Append($"{id} r {rad:F3}; ");
+        }
+        var cs = root.AddComponent<CarSkins>(); cs.skins = skins.ToArray(); cs.restDrop = restDrop;
+        log.AppendLine($"player garage skins: {skins.Count} ({rep})");
     }
 
     // Interior / cockpit nodes (by node or material name prefix, case-insensitive) are never seen on AI cars.
@@ -1227,13 +1315,24 @@ public static class BuildScene
         // the car: visual only (no physics), oriented + scaled like BuildCar
         // Built at the origin (BuildVisual works in world space), then parented onto the turntable top.
         EnsureCarConfig(PlayerCar);
-        var carRoot = new GameObject($"Menu Car ({PlayerCar.display})");
-        var carBody = new GameObject("Body").transform; carBody.SetParent(carRoot.transform, false);
-        BuildVisual(PlayerCar, carRoot.transform, carBody, true);
-        carRoot.transform.SetParent(turntable, false);
-        carRoot.transform.localPosition = Vector3.zero;
-        carRoot.transform.localRotation = Quaternion.Euler(0, 35f, 0);
-        var paint = carRoot.AddComponent<CarPaint>(); paint.slots = PlayerCar.paintSlots; paint.color = Palette.CarPrimary; paint.solid = true;
+        var menuCars = new List<GameObject>(); var menuPaints = new List<CarPaint>(); var menuIds = new List<string>(); var menuNames = new List<string>();
+        CarPaint paint = null;
+        foreach (var id in Phase23Assets.GarageRoster)
+        {
+            if (!Cars.TryGetValue(id, out var mp) || !AssetDatabase.LoadAssetAtPath<GameObject>(mp.glb)) continue;
+            var mpp = mp == PlayerCar ? mp : new CarModelProfile { id = mp.id + "_M", display = mp.display, glb = mp.glb, configPath = mp.configPath, wheels = mp.wheels,
+                hide = mp.hide, aiHide = mp.aiHide, paintSlots = mp.paintSlots, length = mp.length, importYaw = mp.importYaw, noToeFix = mp.noToeFix, credit = mp.credit };
+            var carRoot = new GameObject($"Menu Car ({mp.display})");
+            var carBody = new GameObject("Body").transform; carBody.SetParent(carRoot.transform, false);
+            BuildVisual(mpp, carRoot.transform, carBody, true);
+            carRoot.transform.SetParent(turntable, false);
+            carRoot.transform.localPosition = Vector3.zero;
+            carRoot.transform.localRotation = Quaternion.Euler(0, 35f, 0);
+            var cp = carRoot.AddComponent<CarPaint>(); cp.slots = mp.paintSlots ?? new string[0]; cp.color = Palette.CarPrimary; cp.solid = true;
+            if (mp == PlayerCar) paint = cp; else carRoot.SetActive(false);
+            menuCars.Add(carRoot); menuPaints.Add(cp); menuIds.Add(id); menuNames.Add(mp.display);
+        }
+        log.AppendLine("garage roster: " + string.Join(", ", menuIds));
 
         // lights: warm key, violet-ish fill from the sky ambient, a rim from behind
         var keyGo = new GameObject("Key Light (warm)");
@@ -1272,6 +1371,7 @@ public static class BuildScene
         var menuGo = new GameObject("Main Menu");
         var menu = menuGo.AddComponent<global::MainMenu>();
         menu.turntable = turntable; menu.carPaint = paint; menu.cameraRig = camGo.transform;
+        menu.carModels = menuCars.ToArray(); menu.carPaints = menuPaints.ToArray(); menu.carIds = menuIds.ToArray(); menu.carNames = menuNames.ToArray();
         menu.tracks = new[] { AssetDatabase.LoadAssetAtPath<TrackConfig>(MbConfigPath), AssetDatabase.LoadAssetAtPath<TrackConfig>(TrackConfigPath), AssetDatabase.LoadAssetAtPath<TrackConfig>(VfConfigPath), AssetDatabase.LoadAssetAtPath<TrackConfig>(CtConfigPath) };
 
         EditorSceneManager.SaveScene(scene, MenuScenePath);
@@ -1694,6 +1794,9 @@ public static class BuildScene
                 Material m = type == MbWall.Jersey ? matJersey : type == MbWall.Striped ? matStripe : type == MbWall.Durawall ? matDura : matTyre;
                 float vt = type == MbWall.Jersey ? 8f : type == MbWall.Striped ? 8f : type == MbWall.Durawall ? 1.55f : 0.6f;
                 var w = WallV($"Wall {(side < 0 ? "L" : "R")}{wi} {type}", center, tangents, run.start, run.count, i => side * (WallFace(i, side) + th / 2f), h, th, vt, m, trackRoot);
+                // Phase 2: jersey / tyre / durawall models are the visual (MbDress); the ribbon keeps only its collider
+                if ((type == MbWall.Jersey && UseModel("jersey")) || (type == MbWall.Tyre && UseModel("tyre_stack")) || (type == MbWall.Durawall && UseModel("durawall_panelstyle_a")))
+                    w.GetComponent<MeshRenderer>().enabled = false;
                 wallStats[type] = (wallStats.TryGetValue(type, out var acc) ? acc : 0f) + run.count * 2f;
                 wi++;
             }
@@ -1787,8 +1890,21 @@ public static class BuildScene
             Box("Gantry Post L", gantry, g0 - r * pl + Vector3.up * 4.25f, rot, new Vector3(0.8f, 8.5f, 0.8f), matGantry);
             Box("Gantry Post R", gantry, g0 + r * pr + Vector3.up * 4.25f, rot, new Vector3(0.8f, 8.5f, 0.8f), matGantry);
             Box("Gantry Beam", gantry, g0 + r * (pr - pl) / 2f + Vector3.up * 8.2f, rot, new Vector3(pl + pr + 0.8f, 0.9f, 0.9f), matGantry);
+            float podY = 7.3f; Vector3 podBack = tangents[0] * 0.3f;
+            if (UseModel("start_gantry"))
+            {
+                float span = pl + pr + 2f;
+                var gm = SceneryAssets.Place("start_gantry", g0 + r * (pr - pl) / 2f, rot.eulerAngles.y, span / 20f, gantry);
+                if (gm)
+                {
+                    foreach (var nm in new[] { "Gantry Post L", "Gantry Post R", "Gantry Beam" }) { var t = gantry.Find(nm); if (t) Object.DestroyImmediate(t.gameObject); }
+                    var gb = gm.GetComponentsInChildren<Renderer>().Select(x => x.bounds).Aggregate((a, c) => { a.Encapsulate(c); return a; });
+                    podY = gb.max.y * 0.70f; podBack = tangents[0] * (gb.extents.z + 0.3f);   // between the low banner beam and the truss
+                    log.AppendLine($"start gantry model: span {span:F1} m, height {gb.size.y:F1} m, light pods at {podY:F1} m");
+                }
+            }
             for (int k = 0; k < 5; k++)
-                Box($"Start Light {k + 1}", gantry, g0 + r * ((k - 2) * 1.3f) + Vector3.up * 7.3f - tangents[0] * 0.3f, rot, new Vector3(0.8f, 0.8f, 0.5f), matPod, false);
+                Box($"Start Light {k + 1}", gantry, g0 + r * ((k - 2) * 1.3f) + Vector3.up * podY - podBack, rot, new Vector3(0.8f, 0.8f, 0.5f), matPod, false);
         }
 
         // ---------- track path + racing line (variable half width) ----------
@@ -1857,7 +1973,9 @@ public static class BuildScene
                 bool tall = k % 4 == 1 || k == 13;
                 float h = tall ? 70f + (float)rng.NextDouble() * 55f : 22f + (float)rng.NextDouble() * 32f;
                 float w = 16f + (float)rng.NextDouble() * 22f, dd = 14f + (float)rng.NextDouble() * 18f;
-                Box("CBD Tower", back, new Vector3(x, h / 2f, z), Quaternion.Euler(0, (float)rng.NextDouble() * 20f - 10f, 0), new Vector3(w, h, dd), tall ? matSky : matSky2, false);
+                float yawT = (float)rng.NextDouble() * 20f - 10f;
+                GameObject tw = UseModel("cbd_tower_1") ? SceneryAssets.Place("cbd_tower_" + (1 + k % 9), new Vector3(x, 0, z), yawT + (k * 67) % 360, 0.8f + (k * 37 % 41) / 100f, back) : null;
+                if (!tw) Box("CBD Tower", back, new Vector3(x, h / 2f, z), Quaternion.Euler(0, yawT, 0), new Vector3(w, h, dd), tall ? matSky : matSky2, false);
                 towers++;
             }
             // Harare Kopje: a low granite hill with balancing boulders, off to the north-west
@@ -1926,6 +2044,60 @@ public static class BuildScene
     {
         if (!mbCur.parts.TryGetValue(m, out var l)) mbCur.parts[m] = l = new List<CombineInstance>();
         l.Add(new CombineInstance { mesh = mesh, transform = mbM * Matrix4x4.TRS(pos, rot ?? Quaternion.identity, scale) });
+    }
+
+    // ---- Phase 2/3: model copies merged into the current MbGroup (one renderer per group, not one per copy) ----
+    static readonly Dictionary<string, (Mesh[] subs, Material[] mats, Bounds b)> instParts = new Dictionary<string, (Mesh[] subs, Material[] mats, Bounds b)>();
+    static bool InstParts(string key, Color[] paints, out Mesh[] subs, out Material[] mats, out Bounds b)
+    {
+        string ck = key + (paints == null ? "" : string.Join(",", paints.Select(c => ColorUtility.ToHtmlStringRGB(c))));
+        if (instParts.TryGetValue(ck, out var e)) { subs = e.subs; mats = e.mats; b = e.b; return true; }
+        subs = null; mats = null; b = default;
+        if (!UseModel(key)) return false;
+        var go = SceneryAssets.Place(key, Vector3.zero, 0f, 1f, null, paints);
+        if (!go) return false;
+        var lod0 = go.transform.Find("LOD0");
+        var mf = lod0 ? lod0.GetComponent<MeshFilter>() : null;
+        if (!mf || !mf.sharedMesh) { Object.DestroyImmediate(go); return false; }
+        var src = mf.sharedMesh; mats = lod0.GetComponent<MeshRenderer>().sharedMaterials; b = src.bounds;
+        var v = src.vertices; var nr = src.normals; var tg = src.tangents; var uv = src.uv;
+        subs = new Mesh[src.subMeshCount];
+        for (int s = 0; s < src.subMeshCount; s++)
+        {
+            var tri = src.GetTriangles(s); var map = new Dictionary<int, int>(); var idx = new int[tri.Length];
+            var vv = new List<Vector3>(); var nn = new List<Vector3>(); var tt = new List<Vector4>(); var uu = new List<Vector2>();
+            for (int i = 0; i < tri.Length; i++)
+            {
+                if (!map.TryGetValue(tri[i], out int k))
+                {
+                    k = vv.Count; map[tri[i]] = k; vv.Add(v[tri[i]]);
+                    if (nr.Length == v.Length) nn.Add(nr[tri[i]]);
+                    if (tg.Length == v.Length) tt.Add(tg[tri[i]]);
+                    if (uv.Length == v.Length) uu.Add(uv[tri[i]]);
+                }
+                idx[i] = k;
+            }
+            var m = new Mesh { name = key + "_sub" + s, indexFormat = vv.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+            m.SetVertices(vv); if (nn.Count == vv.Count) m.SetNormals(nn); if (tt.Count == vv.Count) m.SetTangents(tt); if (uu.Count == vv.Count) m.SetUVs(0, uu);
+            m.SetTriangles(idx, 0); m.RecalculateBounds();
+            subs[s] = m;
+        }
+        Object.DestroyImmediate(go);
+        instParts[ck] = (subs, mats, b);
+        return true;
+    }
+
+    // One copy of `key` at world matrix m into the current MbGroup. False when the model is not imported.
+    static bool PI(string key, Matrix4x4 m, Color[] paints = null)
+    {
+        if (!InstParts(key, paints, out var subs, out var mats, out _)) return false;
+        for (int s = 0; s < subs.Length; s++)
+        {
+            var mat = mats[Mathf.Min(s, mats.Length - 1)];
+            if (!mbCur.parts.TryGetValue(mat, out var l)) mbCur.parts[mat] = l = new List<CombineInstance>();
+            l.Add(new CombineInstance { mesh = subs[s], transform = m });
+        }
+        return true;
     }
 
     static Mesh MbLowCyl(int sides, bool cone)
@@ -2142,6 +2314,7 @@ public static class BuildScene
         }
         void Kombi(bool luggage)
         {
+            // (danfo not used: its glb imports with a null material = pink; the HiAce kombi stays the rank minibus)
             if (UseModel("kombi") && M("kombi", Vector3.zero, 0f, 1f, new[] { Livery() }) != null) { KombiRack(luggage, -0.35f); return; }
             KombiPrim(luggage);
         }
@@ -2186,6 +2359,15 @@ public static class BuildScene
         }
         void Flats(Material plaster, bool balconiesOnPlusZ)   // 3 storeys (TERRAIN_RESEARCH: Matapi = 3-storey blocks), 36 × 13, road face = -z
         {
+            if (UseModel("flats_brick") && UseModel("flats_jade"))
+            {
+                int pi0 = plaster == mOchre ? 0 : plaster == mTerra ? 1 : 2;
+                string[] fk = { "flats_brick", "flats_jade", "flats_brick" };
+                float[] fx = { -12.8f, 0f, 12.8f };
+                for (int q = 0; q < 3; q++)
+                    M(fk[q], new Vector3(fx[q], 0, fk[q] == "flats_jade" ? 1.7f : 0f), 180f, 1f, new[] { wallCols[(pi0 + q) % 3] });
+                return;
+            }
             float H = 10.2f, W = 36f, D = 13f;
             P(plaster, mbCube, new Vector3(0, H / 2f, 0), new Vector3(W, H, D));
             P(plaster, mbCube, new Vector3(W / 2f + 2f, (H + 2.4f) / 2f, 0), new Vector3(4f, H + 2.4f, 5f));   // stair tower
@@ -2333,12 +2515,21 @@ public static class BuildScene
         {
             var tops = new List<(Vector3 p, Quaternion r)>();
             int k = 0;
+            bool zesaModel = InstParts("zesa_pole", null, out _, out _, out var zb);
+            float armX = zesaModel ? zb.extents.x * 0.92f : 0.75f, wireY = zesaModel ? zb.max.y * 0.93f : 8.9f;
             for (float s = a; s <= b; s += step, k++)
             {
                 var pos = Spot(s, side, extra, out var face);
                 if (Clear(pos) < 1.7f) continue;
                 MbBegin(sector, "ZESA Poles");
                 mbM = Matrix4x4.TRS(pos, face, Vector3.one);
+                if (zesaModel && M("zesa_pole", Vector3.zero, 90f) != null)   // crossarms across the road line; wires hook onto the arm tips
+                {
+                    if (k % 4 == 3) { P(mGalv, mbCyl, new Vector3(0.38f, 7.0f, 0), new Vector3(0.7f, 1.1f, 0.7f)); MbCount(sector, "transformers"); }
+                    mbM = Matrix4x4.identity;
+                    tops.Add((pos, face)); MbCount(sector, "ZESA poles (model)");
+                    continue;
+                }
                 P(mBark, mbCyl, new Vector3(0, 4.5f, 0), new Vector3(0.3f, 9f, 0.3f));
                 P(mBark, mbCube, new Vector3(0, 8.6f, 0), new Vector3(1.8f, 0.14f, 0.14f));
                 foreach (float x in new[] { -0.75f, 0f, 0.75f }) P(mWhite, mbCyl, new Vector3(x, 8.78f, 0), new Vector3(0.09f, 0.22f, 0.09f));
@@ -2348,9 +2539,10 @@ public static class BuildScene
             }
             MbBegin(sector, "ZESA Lines", false, exempt: true);
             for (int j = 0; j + 1 < tops.Count; j++)
-                foreach (float x in new[] { -0.75f, 0f, 0.75f })
+                foreach (float x in zesaModel ? new[] { -armX, -armX * 0.45f, armX * 0.45f, armX } : new[] { -0.75f, 0f, 0.75f })
                 {
-                    Vector3 p0 = tops[j].p + tops[j].r * new Vector3(x, 8.9f, 0), p1 = tops[j + 1].p + tops[j + 1].r * new Vector3(x, 8.9f, 0);
+                    Vector3 o = zesaModel ? new Vector3(0, wireY, x) : new Vector3(x, 8.9f, 0);
+                    Vector3 p0 = tops[j].p + tops[j].r * o, p1 = tops[j + 1].p + tops[j + 1].r * o;
                     if ((p1 - p0).magnitude > step * 2.2f) continue;
                     Vector3 prev = p0;
                     for (int q = 1; q < 8; q++)
@@ -2366,6 +2558,7 @@ public static class BuildScene
         // Tyre-wall visuals: stacks of 3 tyres on the wall line (the ribbon keeps the collider), tops alternate white/red.
         void TyreStacks(string sector, float a, float b, int side)
         {
+            if (UseModel("tyre_stack")) return;   // Phase 2: tyre_stack models on every tyre-wall run (wall pass below)
             MbBegin(sector, "Tyre Stacks", false, exempt: true);
             int k = 0;
             for (float s = a; s < b; s += 0.9f, k++)
@@ -2421,7 +2614,12 @@ public static class BuildScene
                     for (int t = 0; t < 3; t++) P(concrete, mbCube, new Vector3(0, 0.5f + t * 0.5f, 2.5f - t * 2.6f), new Vector3(90f, 1f + t * 1f, 2.6f));
                     for (int x = -45; x <= 45; x += 10) P(mBlack, mbCube, new Vector3(x, 3.6f, -4f), new Vector3(0.2f, 7.2f, 0.2f));
                     P(mGalv, mbCube, new Vector3(0, 7.3f, -0.5f), new Vector3(92f, 0.12f, 9.5f), Quaternion.Euler(-6f, 0, 0));
+                    if (UseModel("stadium_seats"))
+                        for (int t = 0; t < 3; t++) for (int q = 0; q < 6; q++) M("stadium_seats", new Vector3(-33.5f + q * 13.4f, 1f + t, 2.5f - t * 2.6f));
                 });
+                if (UseModel("floodlight"))
+                    foreach (float fxo in new[] { -50f, 50f })
+                    { var fl = SceneryAssets.Place("floodlight", pos + back * 10f + face * new Vector3(fxo, 0, 0), face.eulerAngles.y, 1f, models); if (fl) { modelCount++; ModelCheck(fl, 4.5f); MbCount(S, "floodlights (model)"); } }
                 for (int t = 0; t < 3; t++)
                     for (int bk = 0; bk < 2; bk++)
                     {
@@ -2478,10 +2676,19 @@ public static class BuildScene
                     P(concrete, mbCube, p, new Vector3(2f * r * Mathf.Tan(7.5f * Mathf.Deg2Rad) + 0.3f, h, 5f), rot);
                 }
             }
+            if (UseModel("stadium_seats"))
+                for (int k = 0; k < 24; k++)
+                {
+                    var p = bowl + Quaternion.Euler(0, k * 15f, 0) * new Vector3(0, 9.5f, 60f);
+                    if (Clear(p) < 10f) continue;
+                    var sg = SceneryAssets.Place("stadium_seats", p, k * 15f + 180f, 1f, models);
+                    if (sg) { modelCount++; MbCount(S, "stadium seat modules (model)"); }
+                }
             for (int k = 0; k < 4; k++)
             {
                 var rot = Quaternion.Euler(0, 45f + k * 90f, 0);
                 var p = bowl + rot * new Vector3(0, 0, 72f);
+                if (UseModel("floodlight")) { var fl = SceneryAssets.Place("floodlight", p, 45f + k * 90f + 180f, 1f, models); if (fl) { modelCount++; ModelCheck(fl, 4.5f); continue; } }
                 P(mGalv, mbCube, p + Vector3.up * 15f, new Vector3(0.8f, 30f, 0.8f), rot);
                 P(lamp, mbCube, p + Vector3.up * 30f, new Vector3(5f, 2.4f, 0.6f), rot);
             }
@@ -2499,6 +2706,13 @@ public static class BuildScene
                 }
             Place(S, "Market Hall", "market hall", new Vector3(40f, 0, 300f), Quaternion.Euler(0, 20, 0), 60f, 30f, () =>
             {
+                if (UseModel("market_hall_musika") && M("market_hall_musika", Vector3.zero) != null)
+                {
+                    M("lorry", new Vector3(20f, 0, 2f), 0f, 1f);                                       // loading bay beside the hall
+                    for (int q = 0; q < 8; q++) M("fruit_boxes", new Vector3(-13.5f, 0, -9f + q * 2.6f), 90f);
+                    for (int q = 0; q < 4; q++) M("worker_walk", new Vector3(16.5f + (q % 2) * 1.5f, 0, -5f + q * 3f), q % 2 == 0 ? 0f : 180f);
+                    return;
+                }
                 for (int x = -30; x <= 30; x += 10) foreach (float z in new[] { -15f, 15f }) P(mGalv, mbCube, new Vector3(x, 3f, z), new Vector3(0.4f, 6f, 0.4f));
                 P(mRust, mbCube, new Vector3(0, 6.6f, -7.6f), new Vector3(62f, 0.1f, 16f), Quaternion.Euler(-9f, 0, 0));
                 P(mRust, mbCube, new Vector3(0, 6.6f, 7.6f), new Vector3(62f, 0.1f, 16f), Quaternion.Euler(9f, 0, 0));
@@ -2658,10 +2872,170 @@ public static class BuildScene
             foreach (var s in new[] { 2000f, 2110f }) PlaceTree(S, Spot(s, -1, 6f, out _), false);
             Place(S, "Balancing Rocks", "balancing rocks", new Vector3(-440f, 0, 30f), Quaternion.Euler(0, 30, 0), 12f, 12f, () =>
             {
+                if (UseModel("boulder_09") && UseModel("boulder_05"))
+                {
+                    var r0 = M("boulder_09", Vector3.zero, 0f, 4.5f);
+                    float top = r0 ? r0.GetComponentsInChildren<Renderer>().Max(x => x.bounds.max.y) : 5f;
+                    var r1 = M("boulder_05", new Vector3(0.6f, top * 0.9f, 0.3f), 40f, 3.2f);
+                    float top2 = r1 ? r1.GetComponentsInChildren<Renderer>().Max(x => x.bounds.max.y) : top + 3f;
+                    M("boulder_03", new Vector3(0.2f, top2 * 0.94f, 0.4f), 75f, 2.2f);
+                    return;
+                }
                 P(rock, mbSph, new Vector3(0, 2.5f, 0), new Vector3(11f, 5f, 9f));
                 P(rock, mbSph, new Vector3(0.8f, 6.6f, 0.3f), new Vector3(6.5f, 3.6f, 5.5f), Quaternion.Euler(0, 40, 8));
                 P(rock, mbSph, new Vector3(0.2f, 9.6f, 0.5f), new Vector3(3.6f, 2.6f, 3.2f), Quaternion.Euler(0, 75, -6));
             });
+        }
+
+        // ================= Phase 2 (docs/PHASE23_INTEGRATION_PLAN.md §3): vehicles, street furniture, wall visuals, scatter =================
+        {
+            // --- wall visuals over the collider ribbons (visual only; the WallV colliders are untouched) ---
+            MbWall WT(int i, int side) { var sc = MbSectors[MbSectorAt(arc[i], L)]; return side < 0 ? sc.wallL : sc.wallR; }
+            string SN(int i) => MbSectors[MbSectorAt(arc[i], L)].name;
+            bool jm = InstParts("jersey", null, out _, out _, out var jb);
+            bool tm = InstParts("tyre_stack", null, out _, out _, out var tb);
+            bool dm = InstParts("durawall_panelstyle_a", null, out _, out _, out var db);
+            bool cm = InstParts("chainlink_fence_straight", null, out _, out _, out var cb);
+            int nJ = 0, nT = 0, nD = 0, nC = 0;
+            foreach (int side in new[] { -1, 1 })
+            {
+                float acc = 0f; MbWall last = (MbWall)(-1); int q = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    var type = WT(i, side);
+                    int j = (i + 1) % n;
+                    float seg = Vector3.Distance(center[i], center[j]);
+                    if (type != last) { acc = 0f; last = type; }
+                    float pitch = type == MbWall.Jersey ? 1.8f : type == MbWall.Tyre ? 1.0f : type == MbWall.Durawall ? 4.0f : 3.05f;
+                    acc += seg;
+                    if (acc < pitch) continue;
+                    acc -= pitch; q++;
+                    float th = thick(i, side);
+                    Vector3 dir = tan[i]; dir.y = 0; dir.Normalize();
+                    var rot = Quaternion.LookRotation(dir) * Quaternion.Euler(0, 90f, 0);   // model X (long axis) along the wall
+                    float mid = wallFace(i, side) + th / 2f;
+                    Vector3 Wp(float off) => center[i] + right[i] * side * off;
+                    if (type == MbWall.Jersey && jm)
+                    {
+                        MbBegin(SN(i), "Wall Models Jersey", true, exempt: true);
+                        PI("jersey", Matrix4x4.TRS(Wp(mid), rot, new Vector3(pitch / jb.size.x, 1.0f / jb.size.y, th / jb.size.z)));
+                        nJ++;
+                    }
+                    else if (type == MbWall.Tyre && tm)
+                    {
+                        MbBegin(SN(i), "Wall Models Tyres", false, exempt: true);
+                        float s = 0.98f / Mathf.Max(tb.size.x, tb.size.z);
+                        PI("tyre_stack", Matrix4x4.TRS(Wp(mid), Quaternion.Euler(0, q * 47f, 0), Vector3.one * s));
+                        mbM = Matrix4x4.identity;
+                        P(q % 2 == 0 ? mWhite : mRed, mbCyl, Wp(mid) + Vector3.up * (tb.size.y * s + 0.02f), new Vector3(0.9f, 0.04f, 0.9f));   // red/white top band
+                        nT++;
+                    }
+                    else if (type == MbWall.Durawall && dm)
+                    {
+                        MbBegin(SN(i), "Wall Models Durawall", true, exempt: true);
+                        var seg0 = center[i] - dir * (pitch / 2f);
+                        PI(q % 3 == 2 ? "durawall_panelstyle_b" : "durawall_panelstyle_a", Matrix4x4.TRS(Wp(wallFace(i, side) + 0.05f + db.size.z / 2f) - dir * (pitch / 2f), rot, new Vector3(pitch / db.size.x, 1f, 1f)));
+                        PI("durawall_post_concrete", Matrix4x4.TRS(Wp(wallFace(i, side) + 0.1f), rot, Vector3.one));
+                        nD++;
+                    }
+                    else if (type == MbWall.Striped && cm)
+                    {
+                        MbBegin(SN(i), "Catch Fence", false, exempt: true);
+                        PI("chainlink_fence_straight", Matrix4x4.TRS(Wp(mid) + Vector3.up * 1.0f - dir * (pitch / 2f), rot, new Vector3(pitch / cb.size.x, 1f, 1f)));
+                        nC++;
+                    }
+                }
+            }
+            log.AppendLine($"wall models (visual only, colliders unchanged): {nJ} jersey, {nT} tyre stacks, {nD} durawall panels+posts, {nC} catch-fence panels");
+
+            // --- Mbare Musika long-distance bus terminus: 6 buses nose-in behind the grandstand, plus waiting passengers ---
+            {
+                string S = "Musika Straight";
+                for (int k = 0; k < 6 && UseModel("town_bus"); k++)
+                {
+                    float s = 300f + (k / 3) * 60f;
+                    var pos = Spot(s, 1, 15f, out var face);
+                    pos += face * Vector3.right * ((k % 3) * 4.4f);   // 4.4 m bay pitch along the kerb (Spot snaps to 2 m samples)
+                    Place(S, "Bus Terminus", "town buses", pos, face, 3.2f, 12.6f, () => M("town_bus", Vector3.zero));
+                    if (k % 3 == 1)
+                        for (int pp = 0; pp < 5; pp++)
+                        {
+                            var ppos = Spot(s + (pp - 2) * 1.6f, 1, 7f + (pp % 2) * 0.8f, out var pf);
+                            if (Clear(ppos) < 2.2f) continue;
+                            var pg = SceneryAssets.Place("pedestrian_" + (1 + (k * 5 + pp) % 6), ppos, pf.eulerAngles.y + Rnd(-40f, 40f) + 180f, 1f, models);
+                            if (pg) { modelCount++; ModelCheck(pg, 4.5f); MbCount(S, "pedestrians (model)"); }
+                        }
+                }
+                if (UseModel("wheelbarrow")) Place(S, "Barrows", "wheelbarrows", Spot(300f, -1, 1.0f, out var wf), wf, 1.2f, 1.8f, () => M("wheelbarrow", Vector3.zero, 90f));
+                if (UseModel("signal_pole")) Place(S, "Road Signs", "road signs", Spot(480f, -1, 0.5f, out var sf), sf, 1f, 1f, () => M("signal_pole", Vector3.zero));
+                if (UseModel("robot")) Place("Matapi Hairpin", "Robots", "robots", Spot(540f, -1, 1.0f, out var rf), rf, 1.2f, 1.2f, () => M("robot", Vector3.zero, 90f));
+                if (UseModel("robot")) Place("Matapi Hairpin", "Robots", "robots", Spot(545f, 1, 1.0f, out var rf2), rf2, 1.2f, 1.2f, () => M("robot", Vector3.zero, 90f));
+                if (UseModel("signal_pole")) Place("Kopje Corner", "Road Signs", "road signs", Spot(2150f, -1, 0.5f, out var sf2), sf2, 1f, 1f, () => M("signal_pole", Vector3.zero));
+            }
+            // --- Matapi: loose tyres behind KOMBI KING TYRES ---
+            {
+                string[] tk = { "tyres_tirepile1", "tyres_tirestack1", "tyres_tirepile2", "tyres_tire5", "tyres_tirecluster1" };
+                for (int k = 0; k < 8; k++)
+                    if (UseModel(tk[k % 5])) Place("Matapi Hairpin", "Tyre Piles", "loose tyre piles", Spot(688f + k * 4f, 1, 9f + (k % 2) * 2.5f, out var tf), tf, 3f, 3f, () => M(tk[k % 5], Vector3.zero, k * 50f));
+            }
+            // --- Market Chicane: robots at the entry, barrows + carts behind the stalls ---
+            {
+                string S = "Market Chicane";
+                foreach (int sd in new[] { -1, 1 })
+                    if (UseModel("robot_pedestrian")) Place(S, "Robots", "pedestrian robots", Spot(1100f, sd, 0.5f, out var pf), pf, 1f, 1f, () => M("robot_pedestrian", Vector3.zero, 90f));
+                if (UseModel("robot")) Place(S, "Robots", "robots", Spot(1096f, 1, 1.4f, out var rf), rf, 1.2f, 1.2f, () => M("robot", Vector3.zero, 90f));
+                for (int k = 0; k < 5; k++)
+                    if (UseModel("wheelbarrow")) Place(S, "Barrows", "wheelbarrows", Spot(1123f + k * 22f, -1, 4.6f, out var wf), wf * Quaternion.Euler(0, Rnd(-30f, 30f), 0), 1.4f, 1.8f, () => M("wheelbarrow", Vector3.zero, 90f));
+                for (int k = 0; k < 3; k++)
+                    if (UseModel("vendor_cart")) Place(S, "Carts", "vendor carts", Spot(1112f + k * 44f, 1, 4.6f, out var cf), cf, 2.4f, 2.4f, () => M("vendor_cart", Vector3.zero));
+            }
+            // --- Kombi Rank: fuel station, robot, motorbikes, passengers under the rank shelters ---
+            {
+                string S = "Kombi Rank";
+                if (UseModel("fuel_station"))
+                {
+                    var fp = Place(S, "Fuel Station", "fuel station", Spot(1420f, 1, 30f, out var ff), ff, 43f, 22.5f, () => M("fuel_station", Vector3.zero, 90f));
+                    if (fp.HasValue) Billboard(S, 1421f, 1, "UBUNTU FUEL", mYel, Palette.ZimBlack, 9f, 6f, 1.6f, 5.0f);
+                }
+                if (UseModel("robot")) Place(S, "Robots", "robots", Spot(1415f, -1, 1.0f, out var rf), rf, 1.2f, 1.2f, () => M("robot", Vector3.zero, 90f));
+                foreach (float bs in new[] { 1454.3f, 1476.3f })
+                    if (UseModel("motorbike")) Place(S, "Motorbikes", "motorbikes", Spot(bs, 1, 0.8f, out var mf), mf * Quaternion.Euler(0, 90f, 0), 1.0f, 2.3f, () => M("motorbike", Vector3.zero, 0f));
+                for (int k = 0; k < 3; k++)
+                    for (int pp = 0; pp < 5; pp++)
+                    {
+                        var ppos = Spot(1376f + k * 14f + pp * 1.9f, 1, 4.9f + (pp % 2) * 0.9f, out var pf);
+                        if (Clear(ppos) < 2.2f) continue;
+                        var pg = SceneryAssets.Place("pedestrian_" + (1 + (k * 5 + pp) % 6), ppos, pf.eulerAngles.y + Rnd(-50f, 50f) + 180f, 1f, models);
+                        if (pg) { modelCount++; ModelCheck(pg, 4.5f); MbCount(S, "pedestrians (model)"); }
+                    }
+            }
+            // --- Flats / ZESA: bakkies at the kerb in the gaps between the blocks ---
+            foreach (float hs in new[] { 1780f, 1860f, 1940f })
+                if (UseModel("hilux")) Place("Flats / ZESA", "Bakkies", "bakkies", Spot(hs, -1, 1.4f, out var hf), hf * Quaternion.Euler(0, 90f, 0), 2.3f, 5.6f, () => M("hilux", Vector3.zero));
+            // --- scatter behind the walls everywhere (merged per sector, no shadows): dry-season grass, bushes, rocks ---
+            {
+                string[] grass = { "bush_small_1", "bush_small_2", "bush_small_4", "bush_small_5" };   // grass packs render black (alpha) -> small bushes
+                string[] bush = { "bush_big_1", "bush_medium_2", "bush_small_3", "bush_medium_4", "bush_big_5", "bush_small_1" };
+                string[] rocks = { "rock_002", "rock_010", "rock_021", "rock_033", "rock_046", "rock_061", "rock_080", "rock_086" };
+                int ng = 0, nb = 0, nr = 0;
+                for (int k = 0; k < 900; k++)
+                {
+                    int i = rng.Next(n); int sd = rng.NextDouble() < 0.5 ? -1 : 1;
+                    double r = rng.NextDouble();
+                    string key; float s, need;
+                    if (r < 0.70) { key = grass[k % grass.Length]; s = Rnd(0.8f, 1.3f); need = 2.4f; }
+                    else if (r < 0.90) { key = bush[k % bush.Length]; s = Rnd(0.8f, 1.2f); need = 2.8f; }
+                    else { key = rocks[k % rocks.Length]; s = Rnd(1.5f, 3.5f); need = 1.6f + s * 0.7f; }
+                    if (!InstParts(key, null, out _, out _, out var kb)) continue;
+                    need = 1.9f + Mathf.Max(Mathf.Abs(kb.min.x), Mathf.Abs(kb.max.x), Mathf.Abs(kb.min.z), Mathf.Abs(kb.max.z)) * s * 1.1f;
+                    var pos = center[i] + right[i] * sd * (wallFace(i, sd) + thick(i, sd) + need + Rnd(0f, 10f));
+                    if (Clear(pos) < need) continue;
+                    MbBegin(SN(i), "Scatter", false);
+                    if (!PI(key, Matrix4x4.TRS(pos, Quaternion.Euler(0, Rnd(0, 360), 0), Vector3.one * s))) continue;
+                    if (r < 0.70) ng++; else if (r < 0.90) nb++; else nr++;
+                }
+                log.AppendLine($"scatter (merged per sector, behind the walls): {ng} small bushes, {nb} bushes, {nr} rocks");
+            }
         }
 
         // ================= flush: one mesh per group (submesh per material); keep-out assertion per vertex =================
@@ -3433,10 +3807,22 @@ public static class BuildScene
                     make(p, d < 25f);
                 }
         }
+        // Phase 3 models (plan §4): palms in the rainforest, the Big Tree baobab. Crowns may overhang above 3.2 m (canopy rule).
+        var p3root = new GameObject("Phase3 Models").transform; p3root.SetParent(root);
+        int p3viol = 0, p3palms = 0;
+        GameObject P3(string key, Vector3 p, float sc, string sector, string kind, float below = 3.2f)
+        {
+            if (!UseModel(key)) return null;
+            var go = SceneryAssets.Place(key, p, Rnd(0, 360), sc, p3root);
+            if (!go) return null;
+            p3viol += SceneryAssets.KeepOutViolations(go, Clear, below);
+            MbCount(sector, kind); return go;
+        }
         // rainforest: the strip between the straight and the trench rim, the rim road, the forest and the hairpin
         System.Action<Vector3, bool> rain = (p, near) =>
         {
             double r = rng.NextDouble();
+            if (r < 0.3 && p3palms < 40 && Fits(p, near ? 3.2f : 4.5f) && P3(near ? "palm_date" : "palm_coconut", p, Rnd(0.85f, 1.15f), "Rainforest", near ? "date palm (model)" : "coconut palm (model)") != null) { p3palms++; return; }
             if (r < 0.3) { float h = Rnd(9f, 15f); Put("Rainforest", near ? "Palms" : "Palms Far", "palm", p, 2.5f, near, () => Palm(h)); }
             else if (r < 0.75) { float h = Rnd(9f, 16f); Put("Rainforest", near ? "Canopy" : "Canopy Far", "waterberry/fig", p, h * 0.38f, near, () => Broadleaf(rng.NextDouble() < 0.4, h)); }
             else { float h = Rnd(12f, 18f); Put("Rainforest", near ? "Canopy" : "Canopy Far", "ebony", p, h * 0.2f, near, () => Ebony(h)); }
@@ -3476,9 +3862,11 @@ public static class BuildScene
         {
             Vector3 bt = new Vector3(244f, 0, -300f);
             for (int k = 0; k < 10 && !Fits(bt, 7f); k++) bt += new Vector3(0, 0, 4f);
-            Put("Big Tree Esses", "Baobab", "baobab (Big Tree, 24 m)", bt, 7f, true, () => Baobab(24f, 7f));
+            if (!Fits(bt, 7f) || P3("baobab", bt, 1.33f, "Big Tree Esses", "baobab (Big Tree, model 24 m)") == null)
+                Put("Big Tree Esses", "Baobab", "baobab (Big Tree, 24 m)", bt, 7f, true, () => Baobab(24f, 7f));
             Vector3 b2 = new Vector3(-94f, 0, -230f);
-            Put("Kalahari West", "Baobab", "baobab", b2, 6f, true, () => Baobab(19f, 5.5f));
+            if (!Fits(b2, 6f) || P3("baobab_small", b2, 1.45f, "Kalahari West", "baobab (model 19 m)") == null)
+                Put("Kalahari West", "Baobab", "baobab", b2, 6f, true, () => Baobab(19f, 5.5f));
             log.AppendLine($"Big Tree at ({bt.x:F0},{bt.z:F0}), clear {Clear(bt):F1} m");
         }
         // basalt boulders along the gorge rims (on the plateau side of the edge)
@@ -3624,6 +4012,16 @@ public static class BuildScene
         foreach (var kv in mbCounts) log.AppendLine($"dressing {kv.Key}: " + string.Join(", ", kv.Value.Select(x => $"{x.Value} {x.Key}")));
         int matCount = mbGroups.SelectMany(g => g.parts.Keys).Distinct().Count();
         log.AppendLine($"dressing totals: {renderers} merged renderers, {verts} verts, {matCount} materials, {skipped} placements skipped (keep-out / gorge), 0 colliders");
+        // Phase 3 wildlife: two elephants far out in the mopane (no safari theme park: just these)
+        for (int k = 0, ne = 0; k < 200 && ne < 2 && UseModel("elephant"); k++)
+        {
+            float s = Rnd(700f, 2000f); int i = Idx(WrapL(s, L)); int side = rng.NextDouble() < 0.5 ? -1 : 1;
+            Vector3 p = center[i] + right[i] * side * (wallFace(i, side) + thick(i, side) + Rnd(90f, 140f));
+            if (!Fits(p, 6f)) continue;
+            if (P3("elephant", p, Rnd(0.95f, 1.05f), "Mopane Woodland", "elephant (model)", 4.5f) != null) ne++;
+        }
+        vfModelViol += p3viol;
+        log.AppendLine($"phase 3: {p3palms} palm models, {p3root.childCount} models in all, keep-out {p3viol} violations (crowns checked below 3.2 m)");
         if (vfModelViol > 0) { violations += vfModelViol; if (firstViol == "") firstViol = "Sketchfab models"; }
         log.AppendLine($"scenery models: {vfModels.childCount} placed, keep-out {vfModelViol} violations");
         bool ok = violations == 0 && floating == 0;
@@ -4287,8 +4685,19 @@ public static class BuildScene
             }
         }
 
+        // Phase 3 models (plan §4): umbrella pines (near the road), upper Bo-Kaap blocks, a yacht, kiosks
+        var ctP3 = new GameObject("Phase3 Models").transform; ctP3.SetParent(root);
+        int ctP3viol = 0, ctPines = 0;
+        GameObject CtP3(string key, Vector3 p, float yaw, float sc, string sector, string kind, Color[] paints = null, float below = 3.2f)
+        {
+            if (!UseModel(key)) return null;
+            var go = SceneryAssets.Place(key, p, yaw, sc, ctP3, paints);
+            if (!go) return null;
+            ctP3viol += SceneryAssets.KeepOutViolations(go, Clear, below);
+            MbCount(sector, kind); return go;
+        }
         // ---------- umbrella pines + fynbos (switchbacks, hairpin, infield, cliff road) ----------
-        System.Action<Vector3, bool> pine = (p, near) => { float h = Rnd(9f, 15f); Put("Hillside", near ? "Pines" : "Pines Far", "umbrella pine", p, h * 0.5f, near, () => Pine(h)); };
+        System.Action<Vector3, bool> pine = (p, near) => { if (near && ctPines < 30 && Fits(p, 6.5f) && CtP3("umbrella_pine", p, Rnd(0, 360), Rnd(0.85f, 1.15f), "Hillside", "umbrella pine (model)") != null) { ctPines++; return; } float h = Rnd(9f, 15f); Put("Hillside", near ? "Pines" : "Pines Far", "umbrella pine", p, h * 0.5f, near, () => Pine(h)); };
         System.Action<Vector3, bool> fyn = (p, near) => { float s = Rnd(0.8f, 2.2f); Put("Hillside", "Fynbos", "fynbos shrub", p, s * 0.6f, false, () => Shrub(s)); };
         Scatter("Hillside", "Signal Hill Switchbacks", 16f, 2f, 40f, 0, pine);
         Scatter("Hillside", "Table Mountain Hairpin", 14f, 2f, 40f, 0, pine);
@@ -4410,6 +4819,41 @@ public static class BuildScene
         foreach (var kv in mbCounts) log.AppendLine($"dressing {kv.Key}: " + string.Join(", ", kv.Value.Select(x => $"{x.Value} {x.Key}")));
         int matCount = mbGroups.SelectMany(g => g.parts.Keys).Distinct().Count();
         log.AppendLine($"dressing totals: {renderers} merged renderers + 6 backdrop prisms, {verts} verts, {matCount} materials, {skipped} placements skipped (keep-out / sea), 0 colliders");
+        {
+            // upper Bo-Kaap: 6-storey kit blocks behind the 2-storey terraces, Bo-Kaap pastels (the terraces stay ProBuilder/primitive)
+            Color[] bk = { Palette.CapeTown.BoKaapPink, Palette.CapeTown.BoKaapBlue, Palette.CapeTown.BoKaapGreen, Palette.CapeTown.BoKaapYellow, Palette.CapeTown.BoKaapPurple, Palette.CapeTown.BoKaapRed };
+            int nb = 0; var placedBk = new List<Vector3>();
+            for (int i = 0; i < n && nb < 8; i += 6)
+            {
+                if (sectorName(i) != "Bo-Kaap") continue;
+                foreach (int side in new[] { -1, 1 })
+                {
+                    if (nb >= 8) break;
+                    Vector3 p = center[i] + right[i] * side * (wallFace(i, side) + thick(i, side) + 2.2f + 9f + 3f + 8f);
+                    if (!Fits(p, 11f) || placedBk.Any(q => (q - p).magnitude < 24f)) continue;
+                    float yaw = Quaternion.LookRotation(-right[i] * side).eulerAngles.y;
+                    placedBk.Add(p);
+                    if (CtP3("bokaap_block", p, yaw, 1f, "Bo-Kaap", "upper Bo-Kaap block (model)", new[] { bk[nb % 6], bk[(nb + 3) % 6], Palette.CapeTown.Barrier }, 4.5f) != null) nb++;
+                }
+            }
+            // a superyacht moored off the quay with the boats (one only: 70.8k tris)
+            {
+                Vector3 yp = new Vector3(200f, CtSeaY - 1.2f, CtSeaZ + 32f);
+                if (Fits(new Vector3(yp.x, 0, yp.z), 16f, true)) CtP3("yacht", yp, 90f, 1f, "Waterfront", "yacht (model)", null, 4.5f);
+            }
+            // two painted kiosks at the Waterfront food stalls
+            int nk = 0;
+            for (int i = 0; i < n && nk < 2; i += 13)
+            {
+                if (sectorName(i) != "Waterfront Straight") continue;
+                Vector3 p = center[i] + right[i] * (wallFace(i, 1) + thick(i, 1) + 1.6f + 9f);
+                if (!Fits(p, 3.2f)) continue;
+                float yaw = Quaternion.LookRotation(-right[i]).eulerAngles.y;
+                if (CtP3("kiosk_painted", p, yaw, 1f, "Waterfront", "kiosk (model)", new[] { nk == 0 ? Palette.CapeTown.BoKaapBlue : Palette.CapeTown.BoKaapYellow }, 4.5f) != null) nk++;
+            }
+            ctModelViol += ctP3viol;
+            log.AppendLine($"phase 3: {ctPines} umbrella pines, {nb} upper Bo-Kaap blocks, {ctP3.childCount} models in all, keep-out {ctP3viol} violations");
+        }
         if (ctModelViol > 0) { violations += ctModelViol; if (firstViol == "") firstViol = "Sketchfab models"; }
         log.AppendLine($"scenery models: {ctModels.childCount} placed, keep-out {ctModelViol} violations");
         bool ok = violations == 0;
@@ -4617,6 +5061,7 @@ public static class SceneryAssets
             animated = true, cull = 0.03f, credit = CrPair });
         var d = new Dictionary<string, Spec>();
         foreach (var s in l) d[s.key] = s;
+        Phase23Assets.Register(d);
         return d;
     }
 
@@ -4884,6 +5329,7 @@ public static class SceneryAssets
             var m = mf.sharedMesh; var sm = r.sharedMaterials;
             for (int i = 0; i < m.subMeshCount; i++)
             {
+                if (m.GetTopology(i) != MeshTopology.Triangles) continue;   // line/point submeshes (some Phase 2/3 packs) cannot be combined
                 var mat = i < sm.Length ? sm[i] : null;
                 var k = (mat, ChannelOf(s, r, mat, go.transform));
                 List<CombineInstance> l;
@@ -5229,6 +5675,282 @@ public static class SceneryAssets
             }
             finally { Object.DestroyImmediate(go); }
         }
+        return sb.ToString();
+    }
+}
+
+// ================= Phase23Assets (inlined from AgentScripts/Staging/Phase23/Phase23Assets.cs; rip cars removed, see docs/CREDITS.md) =================
+// Phase23Assets — the Phase 2 (finish Mbare) and Phase 3 (Victoria Falls, Cape Town, roster, wildlife) Sketchfab
+// assets, as extra SceneryAssets keys and extra CarModelProfiles. Staged outside Assets/ while another agent owns the
+// Editor; see docs/PHASE23_INTEGRATION_PLAN.md (§2 import, §3 per-asset table, §4 placements, §5 cars, §6 perf).
+//
+// `unity command script run --file` compiles ONE file, so paste this class at the end of AgentScripts/BuildScene.cs
+// (after the inlined SceneryAssets) and add two calls:
+//   1. SceneryAssets.BuildTable(), just before `return d;`:   Phase23Assets.Register(d);
+//   2. BuildScene, first line of every track build (next to SceneryAssets.ResetCache()):   Phase23Assets.RegisterCars(Cars);
+// Register() only ADDS keys (it never replaces a Phase-1 key); RegisterCars() only adds missing car ids.
+//
+// Every path below is a file from SketchfabStaging/<phase>/prepped/ (prep_phase23.py output), copied to the folder
+// named in the path. Same rules as Phase 1: front = +Z after `yaw`, base centre on the origin, fitted from vertices.
+// Pure editor code, C# 9-safe (no records / init / target-typed new), usings are a subset of BuildScene's.
+
+public static class Phase23Assets
+{
+    const string Env = SceneryAssets.ArtEnv;                      // "Assets/SunscarRun/Art/Environment/"
+    const string Veh = "Assets/SunscarRun/Art/Vehicles/";
+    const string CarCfgDir = "Assets/SunscarRun/ScriptableObjects/Vehicles/";
+
+    static string[] T(params string[] s) { return s; }
+    static string[][] C(params string[][] s) { return s; }
+    static Color[] P(params Color[] c) { return c; }
+
+    // ---- paths (folder / prepped file) ----
+    const string PDanfo = Env + "Danfo/kombi_danfo_bus.glb";
+    const string PDanfo1 = Env + "Danfo/kombi_danfo_bus_lod1.glb";             // LOD1 copies (prep_phase23 vertex clustering)
+    const string PTownBus = Env + "TownBus/traffic_town_bus.glb";
+    const string PTownBus1 = Env + "TownBus/traffic_town_bus_lod1.glb";
+    const string PHilux = Env + "Hilux/traffic_hilux.glb";
+    const string PLct = Env + "Lorry/traffic_lct3000_truck.glb";
+    const string PBike = Env + "Motorbike/traffic_honda_cb750.glb";
+    const string PBike1 = Env + "Motorbike/traffic_honda_cb750_lod1.glb";
+    const string PBarrow = Env + "Wheelbarrow/prop_wheelbarrow.glb";
+    const string PBrick = Env + "Flats/building_double_brick_block.glb";       // cropped to 3 storeys
+    const string PJade = Env + "Flats/building_jade_block.glb";                // cropped to 3 storeys
+    const string PCity = Env + "Skyline/building_urban_city_pack.glb";
+    const string PVillage = Env + "Village/building_casual_village.glb";
+    const string PFuel = Env + "FuelStation/building_gas_station.glb";
+    const string PHall = Env + "MarketHall/building_troyes_market_hall.glb";
+    const string PJersey = Env + "Barriers/road_concrete_barrier.glb";
+    const string PJerseyScan = Env + "Barriers/road_concrete_barrier_scan.glb";
+    const string PTyreStack = Env + "TyreStacks/race_tire_stack.glb";
+    const string PTyreStackOld = Env + "TyreStacks/race_tire_stack_old.glb";
+    const string PRobot = Env + "Robots/road_traffic_lights.glb";
+    const string PGantrySign = Env + "Robots/road_traffic_sign.glb";
+    const string PPole = Env + "Poles/road_utility_pole.glb";
+    const string PBarricade = Env + "Barricades/road_barricade_set.glb";
+    const string PChain = Env + "Fences/prop_chainlink_fence.glb";
+    const string PUrbanFence = Env + "Fences/prop_urban_fence.glb";
+    const string PStart = Env + "StartGantry/race_starting_line.glb";
+    const string PSeats = Env + "Stadium/race_stadium_seats.glb";
+    const string PSeats1 = Env + "Stadium/race_stadium_seats_lod1.glb";
+    const string PFlood = Env + "Stadium/race_stadium_light.glb";
+    const string PBush = Env + "Bushes/veg_bush_pack.glb";
+    const string PDryGrass = Env + "Grass/veg_dry_grass.glb";
+    const string PGrass = Env + "Grass/veg_grass_pack.glb";
+    const string PRocksLow = Env + "Rocks/rock_lowpoly_rocks.glb";
+    const string PRocksSty = Env + "Rocks/rock_stylized_rocks.glb";
+    const string PPeople = Env + "People/people_lowpoly_people2.glb";
+    const string PWorker = Env + "People/people_construction_workers.glb";
+    const string PFruitBox = Env + "MarketProps/prop_fruit_boxes.glb";
+    const string PCart = Env + "MarketProps/prop_vendor_cart.glb";
+    const string PTyres = Env + "TyreStacks/prop_loose_tires.glb";
+    const string PBaobabA = Env + "TreeBaobab/tree_baobab_a.glb";
+    const string PBaobabB = Env + "TreeBaobab/tree_baobab_b.glb";
+    const string PCandel = Env + "TreeCandelabra/tree_candelabra.glb";
+    const string PCoco = Env + "TreePalm/tree_coconut_palm.glb";
+    const string PDate = Env + "TreePalm/tree_date_palm.glb";
+    const string PPine = Env + "TreeUmbrellaPine/tree_umbrella_pine.glb";
+    const string PCliff = Env + "Rocks/rock_cliff.glb";
+    const string PMed = Env + "BoKaap/building_mediterranean_kit.glb";
+    const string PEuro = Env + "Waterfront/building_european_pack.glb";
+    const string PYacht = Env + "Waterfront/boat_frickies_yacht.glb";
+    const string PEle = Env + "Wildlife/animal_elephant.glb";
+    const string PZebra = Env + "Wildlife/animal_zebra.glb";
+    const string PLion = Env + "Wildlife/animal_lion.glb";
+    const string PHippo = Env + "Wildlife/animal_hippo.glb";
+    const string PCivil = Env + "TrafficCivil/traffic_civil_service_pack.glb";
+    const string PKiosk2 = Env + "Kiosk/building_kiosk_painted.glb";          // the "Rusty Kiosk", cleaned + painted
+
+    // ---- credits (CC BY 4.0; "repainted"/"modified" where prep_phase23.py changed textures or geometry) ----
+    const string BY = " (CC BY 4.0)";
+    const string Mod = " (CC BY 4.0), modified";
+
+    public static void Register(Dictionary<string, SceneryAssets.Spec> d)
+    {
+        var l = new List<SceneryAssets.Spec>();
+        var M = SceneryAssets.Fit.Length; var H = SceneryAssets.Fit.Height; var S = SceneryAssets.Fit.Scale;
+
+        // ================= Phase 2: Mbare =================
+        // vehicles (parked; staticBatch off: repeated meshes go through the SRP Batcher)
+        l.Add(new SceneryAssets.Spec { key = "danfo", path = PDanfo, lod1Path = PDanfo1, lod1At = 0.1f, fit = M, target = 4.6f, yaw = -90f, primer = true, staticBatch = false,
+            channels = C(T("mat:Material_0")), defaultPaints = P(Palette.Mbare.LanePaint), credit = "Lagos Danfo Bus — arcoma330" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "town_bus", path = PTownBus, lod1Path = PTownBus1, lod1At = 0.12f, fit = M, target = 12f, yaw = -90f, staticBatch = false,
+            credit = "Generic Town Bus — own.guest" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "hilux", path = PHilux, fit = M, target = 5.3f, yaw = 180f, staticBatch = false,
+            credit = "Toyota Hilux Low Poly — sebodeweb" + BY });
+        l.Add(new SceneryAssets.Spec { key = "lorry", path = PLct, fit = M, target = 6.0f, yaw = -90f, staticBatch = false,
+            channels = C(T("mat:lct3000_Bodymat")), defaultPaints = P(Palette.Mbare.TarpBlue), credit = "LCT 3000 '95 — DanielZhabotinsky" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "motorbike", path = PBike, lod1Path = PBike1, lod1At = 0.08f, fit = M, target = 2.16f, staticBatch = false,
+            credit = "Honda CB 750 F Super Sport 1970 — Alex.Ka." + Mod });
+        // street props
+        l.Add(new SceneryAssets.Spec { key = "wheelbarrow", path = PBarrow, fit = M, target = 1.5f, staticBatch = false, shadows = false, cull = 0.02f,
+            credit = "Wheelbarrow_13_MB — ahmagh2e" + BY });
+        l.Add(new SceneryAssets.Spec { key = "vendor_cart", path = PCart, fit = H, target = 2.3f, staticBatch = false, cull = 0.02f,
+            credit = "STREET FOOD VENDORS CART — ajith009" + BY });
+        l.Add(new SceneryAssets.Spec { key = "fruit_boxes", path = PFruitBox, fit = S, target = 1f, shadows = false, cull = 0.02f,
+            credit = "Low-Poly Fruit Box Assets — Bowen154" + BY });
+        foreach (var t in new[] { "TirePile1", "TirePile2", "TireStack1", "Tire5", "TireCluster1" })
+            l.Add(new SceneryAssets.Spec { key = "tyres_" + t.ToLowerInvariant(), path = PTyres, keep = T(t), fit = S, target = 1f, cull = 0.015f,
+                credit = "Low-Poly Tires — commonspence" + BY });
+        // Matapi flats: 3 storeys (cropped), ~10.3 × 12.5 m and 11 × 16.4 m footprints; facades are primer → plaster paint
+        l.Add(new SceneryAssets.Spec { key = "flats_brick", path = PBrick, fit = H, target = 14.9f, primer = true,
+            channels = C(T("mat:material45")), defaultPaints = P(Palette.Mbare.PlasterOchre), cull = 0.01f,
+            credit = "Double Brick Apartment Block — novusod" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "flats_jade", path = PJade, fit = H, target = 15.1f, primer = true,
+            channels = C(T("mat:material46")), defaultPaints = P(Palette.Mbare.PlasterMint), cull = 0.01f,
+            credit = "Jade Apartment Block — novusod" + Mod });
+        // CBD skyline (towers only; the pack is a 1:300 diorama → ×300 = 42–75 m towers), hazed toward Skyline
+        for (int i = 1; i <= 9; i++)
+            l.Add(new SceneryAssets.Spec { key = "cbd_tower_" + i, path = PCity, keep = T("Building_" + i), fit = S, target = 300f, shadows = false, cull = 0f,
+                channels = C(T("mat:material")), defaultPaints = P(Palette.Mbare.Skyline), credit = "Free Low Poly Simple Urban City pack — moldydoldy" + BY });
+        foreach (var v in new[] { "FarmCarrot", "FishermanMarket", "ForgeHouse", "Barracks" })   // optional, distant only (stylized)
+            l.Add(new SceneryAssets.Spec { key = "village_" + v.ToLowerInvariant(), path = PVillage, keep = T(v), fit = S, target = 1f,
+                credit = "Casual Village Buildings Pack — Kelni" + BY });
+        l.Add(new SceneryAssets.Spec { key = "fuel_station", path = PFuel, fit = S, target = 1f, channels = C(T("mat:Sign")),
+            defaultPaints = P(Palette.ZimYellow), cull = 0.008f, credit = "Gas station — Elbolilloduro" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "market_hall_musika", path = PHall, fit = H, target = 10f, cull = 0.005f,
+            channels = C(T("mat:main")), defaultPaints = P(Palette.Mbare.TinGalv), credit = "Troyes Market Hall — Lost_Gecko" + BY });
+        // road furniture / walls (VISUALS ONLY: the collider ribbons stay; Prune() strips colliders)
+        l.Add(new SceneryAssets.Spec { key = "jersey", path = PJersey, keep = T("roadblock1"), fit = S, target = 0.01f, staticBatch = false, cull = 0.02f,
+            channels = C(T("mat:roadblock1")), defaultPaints = P(Palette.Mbare.Concrete), credit = "Lowpoly Concrete Barrier — l0wpoly" + BY });
+        l.Add(new SceneryAssets.Spec { key = "jersey_scan", path = PJerseyScan, fit = S, target = 1f, staticBatch = false, cull = 0.02f,
+            credit = "Concrete road barrier (photoscanned) — widthRider" + BY });
+        l.Add(new SceneryAssets.Spec { key = "tyre_stack", path = PTyreStack, fit = S, target = 1f, staticBatch = false, cull = 0.015f,
+            credit = "Racetrack tire stack standard (v2) — mira9" + BY });
+        l.Add(new SceneryAssets.Spec { key = "tyre_stack_old", path = PTyreStackOld, fit = S, target = 1f, staticBatch = false, cull = 0.015f,
+            credit = "Old, dirty, stacked tires — ZiemniaQ" + BY });
+        foreach (var t in new[] { "Fence_Straight", "Wall_Straight", "Curb_Straight", "SingkePost" })
+            l.Add(new SceneryAssets.Spec { key = "chainlink_" + t.ToLowerInvariant(), path = PChain, keep = T(t), fit = S, target = 1f, staticBatch = false,
+                cull = 0.015f, credit = "Chain link fence pack — TampaJoey" + Mod });
+        foreach (var t in new[] { "PanelStyle_A", "PanelStyle_B", "Post_concrete" })
+            l.Add(new SceneryAssets.Spec { key = "durawall_" + t.ToLowerInvariant(), path = PUrbanFence, keep = T(t), fit = S, target = 1f, staticBatch = false,
+                primer = true, channels = C(T("mat:T_concrete", "mat:T_graffiti0", "mat:T_graffiti7", "mat:T_graffiti8")),
+                defaultPaints = P(Palette.Mbare.Concrete), cull = 0.015f, credit = "Modular Urban Fence Pack — TampaJoey" + Mod });
+        foreach (var t in new[] { "ConeTraffic", "A_Barricade_Traffic", "CrowdControl", "U_Barricade", "Barricade3L" })
+            l.Add(new SceneryAssets.Spec { key = "barricade_" + t.ToLowerInvariant(), path = PBarricade, keep = T(t), fit = S, target = 1f, staticBatch = false,
+                cull = 0.02f, credit = "Barricade Set — TampaJoey" + BY });
+        // "robots" (traffic lights): vehicle signal on a mast arm; the overhead sign gantry + 2 signal poles
+        l.Add(new SceneryAssets.Spec { key = "robot", path = PRobot, keep = T("Light_*"), fit = H, target = 5.5f, cull = 0.01f,
+            credit = "Traffic Lights [Street Assets Vol. 02] — whisper.alt" + BY });
+        l.Add(new SceneryAssets.Spec { key = "robot_pedestrian", path = PRobot, keep = T("Pedestrian_*"), fit = H, target = 3.0f, cull = 0.015f,
+            credit = "Traffic Lights [Street Assets Vol. 02] — whisper.alt" + BY });
+        l.Add(new SceneryAssets.Spec { key = "sign_gantry", path = PGantrySign, keep = T("hang*"), fit = M, target = 14f, cull = 0.01f,
+            credit = "Road Traffic Sign — jacky15621419" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "signal_pole", path = PGantrySign, keep = T("m_light*"), fit = H, target = 5.5f, cull = 0.01f,
+            credit = "Road Traffic Sign — jacky15621419" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "zesa_pole", path = PPole, fit = H, target = 9.5f, staticBatch = false, cull = 0.008f,
+            credit = "Rooftop Utility Pole — TomasKiniulis" + Mod });
+        // race infrastructure
+        l.Add(new SceneryAssets.Spec { key = "start_gantry", path = PStart, fit = M, target = 20f, cull = 0f,
+            credit = "Starting Line — Yanez-Designs" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "stadium_seats", path = PSeats, lod1Path = PSeats1, lod1At = 0.08f, fit = S, target = 1f, yaw = 90f, cull = 0.006f,
+            credit = "Stadium Seats_13_MB — ahmagh2e" + BY });
+        l.Add(new SceneryAssets.Spec { key = "floodlight", path = PFlood, fit = H, target = 27f, shadows = false, cull = 0.003f,
+            credit = "Stadium Light — thundermind" + Mod });
+        // vegetation + rocks (scatter; staticBatch off, SRP Batcher + LODGroup cull)
+        foreach (var size in new[] { "big", "medium", "small" })
+            for (int i = 1; i <= 5; i++)
+                l.Add(new SceneryAssets.Spec { key = "bush_" + size + "_" + i, path = PBush, keep = T("Bush_" + size + "_00" + i), fit = S, target = 1f,
+                    staticBatch = false, shadows = size == "big", cull = size == "small" ? 0.03f : 0.02f,
+                    credit = "Bush models pack (gameready, LODs) — lolipop_1707" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "dry_grass", path = PDryGrass, fit = S, target = 1f, staticBatch = false, shadows = false, cull = 0.04f,
+            credit = "Dry grass — Pixel-bit" + BY });
+        foreach (var g in new[] { "green", "mid", "yellow" })
+            l.Add(new SceneryAssets.Spec { key = "grass_" + g, path = PGrass, keep = T(g + "-material"), fit = S, target = 1f, staticBatch = false,
+                shadows = false, cull = 0.04f, credit = "Grass Pack LP — juhyt80" + BY });
+        foreach (var r in new[] { "rock002_lod4", "rock010_lod4", "rock021_lod4", "rock033_lod4", "rock046_lod4", "rock061_lod4", "rock080_lod4", "rock086_lod4" })
+            l.Add(new SceneryAssets.Spec { key = "rock_" + r.Substring(4, 3), path = PRocksLow, keep = T(r), fit = S, target = 0.01f, staticBatch = false,
+                cull = 0.015f, credit = "Lowpoly Rocks — norgeotloic" + BY });
+        foreach (var r in new[] { "SM_Rocks_03", "SM_Rocks_04", "SM_Rocks_05", "SM_Rocks_09" })
+            l.Add(new SceneryAssets.Spec { key = "boulder_" + r.Substring(9), path = PRocksSty, keep = T(r), fit = S, target = 1f, staticBatch = false,
+                cull = 0.015f, credit = "Free Pack - Rocks Stylized — polyone" + BY });
+        // people: 6 static scans (pedestrians behind walls) + an animated worker (walk clip)
+        for (int i = 1; i <= 6; i++)
+            l.Add(new SceneryAssets.Spec { key = "pedestrian_" + i, path = PPeople, keep = T("0" + i + "_person.003"), fit = H, target = 1.72f,
+                staticBatch = false, shadows = false, cull = 0.03f, credit = "WIP - Lowpoly People - 2 — norgeotloic" + BY });
+        l.Add(new SceneryAssets.Spec { key = "worker_walk", path = PWorker, fit = H, target = 1.75f, animated = true, shadows = false, cull = 0.03f,
+            credit = "Low-Poly Construction workers (animated) — jungle_jim" + BY });
+
+        // ================= Phase 3 =================
+        l.Add(new SceneryAssets.Spec { key = "baobab", path = PBaobabA, fit = H, target = 18f, staticBatch = false, cull = 0.01f, trunkRadius = 1.6f,
+            credit = "Realistic HD African baobab (1/20) — PlantCatalog" + BY });
+        l.Add(new SceneryAssets.Spec { key = "baobab_small", path = PBaobabB, fit = H, target = 13f, staticBatch = false, cull = 0.012f, trunkRadius = 1.2f,
+            credit = "Realistic HD African baobab (11/20) — PlantCatalog" + BY });
+        l.Add(new SceneryAssets.Spec { key = "candelabra", path = PCandel, fit = H, target = 7f, staticBatch = false, cull = 0.015f,
+            credit = "Realistic HD Candelabra tree (1/40) — PlantCatalog" + BY });
+        l.Add(new SceneryAssets.Spec { key = "palm_coconut", path = PCoco, fit = H, target = 12f, staticBatch = false, cull = 0.015f, trunkRadius = 0.25f,
+            credit = "Coconut Palm — evolveduk" + BY });
+        l.Add(new SceneryAssets.Spec { key = "palm_date", path = PDate, fit = H, target = 5.5f, staticBatch = false, cull = 0.02f,
+            credit = "Realistic HD Date palm (17/78) — PlantCatalog" + BY });
+        l.Add(new SceneryAssets.Spec { key = "umbrella_pine", path = PPine, fit = H, target = 12f, staticBatch = false, cull = 0.012f, trunkRadius = 0.35f,
+            credit = "Umbrella Pine — rhcreations" + BY });
+        l.Add(new SceneryAssets.Spec { key = "rockcliff", path = PCliff, fit = H, target = 25f, cull = 0f,
+            channels = C(T("mat:rockcliff")), defaultPaints = P(Palette.CapeTown.SandstoneWarm), credit = "Rockcliff — bumstrum" + BY });
+        l.Add(new SceneryAssets.Spec { key = "bokaap_block", path = PMed, fit = H, target = 18f, primer = true, cull = 0.01f,
+            channels = C(T("mat:Clay_plaster_01_0", "mat:Clay_plaster_01", "mat:SOLID_COLOR"), T("mat:stacco_01", "mat:stacco_02", "mat:stacco_03", "mat:stacco_04"),
+                         T("mat:Gradient_01", "mat:Gradient_02")),
+            defaultPaints = P(Palette.CapeTown.BoKaapPink, Palette.CapeTown.BoKaapBlue, Palette.CapeTown.Barrier),
+            credit = "Modular modernist Mediterranean buildings kit — ChristosRami.studio" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "waterfront_row", path = PEuro, fit = S, target = 0.01f, shadows = false, cull = 0f,
+            credit = "European Buildings Asset Pack 1 — EddyNL" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "yacht", path = PYacht, fit = M, target = 30f, cull = 0.006f, credit = "Frickie's yacht — dannzjs" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "kiosk_painted", path = PKiosk2, fit = H, target = 3.0f, primer = true,
+            channels = C(T("mat:RustyKiosk01")), defaultPaints = P(Palette.Mbare.PlasterOchre), credit = "Rusty Kiosk 01 — randombug" + Mod });
+        foreach (var v in new[] { "garbage_truck", "school_bus", "citybus", "towtruck", "rdservtruck", "postvan", "taxi", "ambulance", "fire_truck" })
+            l.Add(new SceneryAssets.Spec { key = "civil_" + v, path = PCivil, keep = T(v), fit = S, target = 1f, alignLongAxisZ = true, staticBatch = false,
+                cull = 0.01f, credit = "Generic civil service vehicles pack — comrade1280" + Mod });
+        // wildlife (Legacy clips, the first clip = calm idle; skinned → keep counts low, distant backdrop)
+        l.Add(new SceneryAssets.Spec { key = "elephant", path = PEle, fit = H, target = 3.2f, animated = true, cull = 0.01f, credit = "African Bush Elephant — planeta-elefante" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "zebra", path = PZebra, fit = H, target = 1.45f, animated = true, cull = 0.015f, credit = "Zebra — planeta-elefante" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "lion", path = PLion, fit = H, target = 1.2f, animated = true, cull = 0.015f, credit = "Lion — planeta-elefante" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "hippo", path = PHippo, fit = H, target = 1.5f, animated = true, cull = 0.015f, credit = "Hippopotamus — planeta-elefante" + Mod });
+
+        foreach (var s in l) if (!d.ContainsKey(s.key)) d[s.key] = s;
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Cars: 7 more CarModelProfiles. Physics is GT3R.asset for every car (BuildScene.EnsureCarConfig copies it): the
+    // roster only changes looks. Wheel rules follow BuildVisual(): FIRST rule = the tyre (hub + radius), then every
+    // other wheel part; triangles are split per corner by quadrant, so merged wheel meshes (Yaris, WRX) work as R34/E36.
+    // ------------------------------------------------------------------------------------------------------------
+    public static void RegisterCars(Dictionary<string, BuildScene.CarModelProfile> cars)
+    {
+        void Add(string key, BuildScene.CarModelProfile p) { if (!cars.ContainsKey(key)) cars[key] = p; }
+        Add("chiron", new BuildScene.CarModelProfile { id = "CHIRON", display = "Bugatti Chiron", glb = Veh + "BugattiChiron/car_bugatti_chiron.glb",
+            configPath = CarCfgDir + "CHIRON.asset", wheels = T("mat:Tire", "mat:Rims", "mat:Brake_rotor"),
+            aiHide = T("Steering-wheel", "Seats", "Interior"), paintSlots = T("Body"), length = 4.54f, importYaw = 90f, noToeFix = true, credit = "Free Bugatti Chiron — ALIEEEN" });
+        Add("ek9", new BuildScene.CarModelProfile { id = "EK9", display = "Honda Civic Type R (EK9)", glb = Veh + "HondaCivicEK9/car_honda_civic_ek9.glb",
+            configPath = CarCfgDir + "EK9.asset", wheels = T("node:WHEEL_"), paintSlots = null, length = 4.18f, noToeFix = true,
+            credit = "Honda Civic Type R EK9 (stylized) — marksform" });
+    }
+
+    // Garage order (player-selectable). "gt3r" stays the default (RaceRecords.DefaultCar). Same physics for all.
+    public static readonly string[] GarageRoster = { "gt3r", "m4gt3", "p930", "r34", "e36", "one1", "chiron", "ek9" };
+
+    // Extra AI liveries: a grid slot can swap its car for one of these (deterministic by seed) — same physics.
+    public static readonly string[] ExtraAiCars = { "chiron", "ek9" };   // the 5 game-extracted cars are excluded (docs/CREDITS.md "Excluded assets")
+
+    public static string AiCarForSlot(int slot, int seed) { return ExtraAiCars[(slot * 7 + seed) % ExtraAiCars.Length]; }
+
+    // One-shot import step (plan §1.3): refresh the copied glbs, Legacy/None animation import, then list what resolves.
+    public static string Import()
+    {
+        AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        return SceneryAssets.ConfigureImporters() + "\n" + Report(BuildScene.Cars);
+    }
+
+    // Read-only check after import: which new keys / cars resolve to an imported glb.
+    public static string Report(Dictionary<string, BuildScene.CarModelProfile> cars)
+    {
+        var sb = new System.Text.StringBuilder();
+        var d = new Dictionary<string, SceneryAssets.Spec>();
+        Register(d);
+        foreach (var kv in d)
+            sb.AppendLine((AssetDatabase.LoadAssetAtPath<GameObject>(kv.Value.path) ? "ok      " : "MISSING ") + kv.Key + "  " + kv.Value.path);
+        var c = new Dictionary<string, BuildScene.CarModelProfile>();
+        RegisterCars(c);
+        foreach (var kv in c)
+            sb.AppendLine((AssetDatabase.LoadAssetAtPath<GameObject>(kv.Value.glb) ? "ok      car " : "MISSING car ") + kv.Key + "  " + kv.Value.glb);
         return sb.ToString();
     }
 }

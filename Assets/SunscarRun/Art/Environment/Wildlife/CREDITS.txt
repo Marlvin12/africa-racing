@@ -1,0 +1,16 @@
+animal_elephant.glb: "African Bush Elephant" by planeta-elefante (https://sketchfab.com/planeta-elefante) — CC Attribution — https://sketchfab.com/3d-models/african-bush-elephant-a0f877427dcf492a8dc7bcac4751f0a8
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): animal_elephant/zebra/lion/hippo: attack/death/hit clips removed.
+
+animal_zebra.glb: "Zebra" by planeta-elefante (https://sketchfab.com/planeta-elefante) — CC Attribution — https://sketchfab.com/3d-models/zebra-98011fb6420246b0b2ddf56170316871
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29.
+
+animal_lion.glb: "Lion" by planeta-elefante (https://sketchfab.com/planeta-elefante) — CC Attribution — https://sketchfab.com/3d-models/lion-e5adb6265b944c5990031a9aa93ee316
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29.
+
+animal_hippo.glb: "Hippopotamus" by planeta-elefante (https://sketchfab.com/planeta-elefante) — CC Attribution — https://sketchfab.com/3d-models/hippopotamus-c5c2aefc123241dfa5a77f8a3a345796
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29.
+

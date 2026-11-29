@@ -1,0 +1,4 @@
+veg_bush_pack.glb: "Bush models pack (gameready, LODs)" by lolipop_1707 (https://sketchfab.com/lolipop_1707) — CC Attribution — https://sketchfab.com/3d-models/bush-models-pack-gameready-lods-f2d9ffd3e6a94cf0b9464ccd66a4c2f8
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): race_stadium_seats_lod1: decimated.  veg_bush_pack: LOD1/LOD2/billboards, ground and scale figure removed.
+

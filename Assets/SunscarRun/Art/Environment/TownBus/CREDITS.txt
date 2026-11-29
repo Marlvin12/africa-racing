@@ -1,0 +1,8 @@
+traffic_town_bus.glb: "Generic Town Bus" by own.guest (https://sketchfab.com/own.guest) — CC Attribution — https://sketchfab.com/3d-models/generic-town-bus-14fe03d792914d51b6c6250b393c44fd
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): traffic_town_bus (+_lod1): destination-board text blurred; LOD1 decimated.
+
+traffic_town_bus_lod1.glb: "Generic Town Bus" by own.guest (https://sketchfab.com/own.guest) — CC Attribution — https://sketchfab.com/3d-models/generic-town-bus-14fe03d792914d51b6c6250b393c44fd
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-29. Modified (prep_phase23.py): traffic_town_bus (+_lod1): destination-board text blurred; LOD1 decimated.
+
