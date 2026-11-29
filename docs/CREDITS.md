@@ -156,3 +156,4 @@ All **CC0 1.0** (public domain) from [Poly Haven](https://polyhaven.com/license)
 | HDRI Mbare + Savanna | [Kloofendal 38d Partly Cloudy](https://polyhaven.com/a/kloofendal_38d_partly_cloudy) | Greg Zaal |
 | HDRI Victoria Falls | [Kloofendal 28d Misty](https://polyhaven.com/a/kloofendal_28d_misty) | Jenelle van Heerden, Greg Zaal |
 | HDRI Cape Town | [Simon's Town Road](https://polyhaven.com/a/simons_town_road) | Greg Zaal |
+| HDRI Savanna golden hour (imported, optional, not used by default) | [Plains Sunset](https://polyhaven.com/a/plains_sunset) | Dimitrios Savva, Jarod Guest |

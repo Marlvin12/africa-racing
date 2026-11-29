@@ -49,7 +49,7 @@ public static class BuildScene
     // Sketchfab scenery models (SceneryAssets, docs/SCENERY_INTEGRATION_PLAN.md). true = primitive recipes only
     // (fallback); each placement also falls back to its primitive recipe when its glb is not imported.
     public static bool UsePrimitiveScenery = false;
-    public static bool HDEnabled = false;   // D9 HD pass in every track build (needs Art/Textures/<set> from HDVisuals.ImportAll)
+    public static bool HDEnabled = true;   // D9 HD pass in every track build (needs Art/Textures/<set> from HDVisuals.ImportAll)
     static bool UseModel(string key) => !UsePrimitiveScenery && SceneryAssets.Available(key);
 
     static void BeginTrack(string folder)
@@ -382,7 +382,7 @@ public static class BuildScene
         camGo.AddComponent<CinemachineBrain>();
         var camData = cam.GetUniversalAdditionalCameraData();
         camData.renderPostProcessing = true;
-        camData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing; camData.antialiasingQuality = AntialiasingQuality.Low;   // D9: MSAA 4x + SMAA Low
+        camData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing; camData.antialiasingQuality = AntialiasingQuality.Low;   // D9: MSAA 2x + SMAA Low
         camGo.transform.SetPositionAndRotation(car.transform.TransformPoint(0, 2.5f, -7f), car.transform.rotation);
 
         camGo.GetComponent<CinemachineBrain>().DefaultBlend = new CinemachineBlendDefinition(CinemachineBlendDefinition.Styles.Cut, 0f);
@@ -1439,7 +1439,7 @@ public static class BuildScene
         cam.fieldOfView = 38f; cam.nearClipPlane = 0.1f; cam.farClipPlane = 200f;
         camGo.AddComponent<AudioListener>();
         var camData = cam.GetUniversalAdditionalCameraData();
-        camData.renderPostProcessing = true; camData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing; camData.antialiasingQuality = AntialiasingQuality.Low;   // D9: MSAA 4x + SMAA Low
+        camData.renderPostProcessing = true; camData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing; camData.antialiasingQuality = AntialiasingQuality.Low;   // D9: MSAA 2x + SMAA Low
         var look = new Vector3(0, 0.75f, 0);
         camGo.transform.position = new Vector3(-3.9f, 1.65f, -6.6f);   // inside the hall (x -8..8), front three-quarter
         camGo.transform.LookAt(look);
@@ -6429,7 +6429,7 @@ public static class HDVisuals
         public Vector2 fixedTiling;    // Detail: detail tiling relative to the base UVs, when the mesh UVs are not metric
         public float smooth = 1f;      // Base: multiplier on the map smoothness (_Smoothness); Detail: scalar override (<0 keeps)
         public bool smoothFromMap = true;
-        public float normal = 1f, detailAlbedo = 1f, metallic = -1f, tileMul = 1f;
+        public float normal = 1f, detailAlbedo = 1f, metallic = -1f, tileMul = 1f, lift = 1f;   // lift: albedo × (dark tar read as a flat black void under ACES)
     }
     static Surf B(string mat, string set, float vTile, float smooth = 1f, float normal = 1f, float tileMul = 1f) =>
         new Surf { mat = mat, set = set, mode = Mode.Base, vTile = vTile, smooth = smooth, normal = normal, tileMul = tileMul };
@@ -6451,8 +6451,8 @@ public static class HDVisuals
         }),
         ["mbare"] = ("Assets/Generated/Mbare", new[]
         {
-            B("MbRoad", "asphalt_street_worn", 12f),
-            B("MbRunOff", "asphalt_street_worn", 8f, smooth: 0.9f),
+            new Surf { mat = "MbRoad", set = "asphalt_street_worn", mode = Mode.Base, vTile = 12f, lift = 1.7f },
+            new Surf { mat = "MbRunOff", set = "asphalt_street_worn", mode = Mode.Base, vTile = 8f, smooth = 0.9f, lift = 1.4f },
             B("MbVerge", "laterite_red", 8f),
             D("MbGround", "laterite_red", 1600f, 1600f, albedo: 0.8f),
             D("MbCurb", "kerb_painted_concrete", 1f, 1f, normal: 0.6f),
@@ -6522,7 +6522,7 @@ public static class HDVisuals
             pal = new Color(pal.r * avg.r, pal.g * avg.g, pal.b * avg.b, pal.a);
         }
         Vector3 mean = Stats(s); Color lin = pal.linear;
-        var tint = new Color(Mathf.Min(4f, lin.r / Mathf.Max(1e-4f, mean.x)), Mathf.Min(4f, lin.g / Mathf.Max(1e-4f, mean.y)), Mathf.Min(4f, lin.b / Mathf.Max(1e-4f, mean.z)), pal.a);
+        var tint = new Color(Mathf.Min(40f, sf.lift * lin.r / Mathf.Max(1e-4f, mean.x)), Mathf.Min(40f, sf.lift * lin.g / Mathf.Max(1e-4f, mean.y)), Mathf.Min(40f, sf.lift * lin.b / Mathf.Max(1e-4f, mean.z)), pal.a);   // cap 40: asphalt_track's albedo mean is 0.018 (a cap of 4 left the tar black)
         m.SetColor("_BaseColor", tint.gamma);
         m.SetTexture("_BaseMap", Tex(Albedo(s)));
         float tile = s.metres * sf.tileMul;
@@ -6620,7 +6620,7 @@ public static class HDVisuals
     {
         ["savanna"]  = new Sky { hdri = "kloofendal_38d_partly_cloudy_2k.hdr", sunU = 0.5996f, sunElev = 38.1f, exposure = 1.0f, sunColour = new Color(1f, 0.98f, 0.94f) },
         ["mbare"]    = new Sky { hdri = "kloofendal_38d_partly_cloudy_2k.hdr", sunU = 0.5996f, sunElev = 38.1f, exposure = 1.0f, sunColour = new Color(1f, 0.98f, 0.94f), sunBlend = 0.2f },
-        ["vicfalls"] = new Sky { hdri = "kloofendal_28d_misty_4k.hdr",         sunU = 0.6000f, sunElev = 28.6f, exposure = 0.45f, sunColour = new Color(0.99f, 1f, 0.98f) },
+        ["vicfalls"] = new Sky { hdri = "kloofendal_28d_misty_4k.hdr",         sunU = 0.6000f, sunElev = 28.6f, exposure = 0.9f, sunColour = new Color(0.99f, 1f, 0.98f) },
         ["capetown"] = new Sky { hdri = "simons_town_road_2k.hdr",             sunU = 0.5998f, sunElev = 37.9f, exposure = 1.5f, sunColour = new Color(1f, 0.98f, 0.96f) },
         // optional golden-hour variant (sun 4° above the horizon: only with a low key light, e.g. an evening event)
         ["savanna_golden"] = new Sky { hdri = "plains_sunset_2k.hdr", sunU = 0.6024f, sunElev = 4.0f, exposure = 0.35f, sunColour = new Color(1f, 0.53f, 0.18f), sunBlend = 0.5f },
@@ -6798,7 +6798,7 @@ public static class HDVisuals
         {
             var rp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(a);
             if (!rp) { log.AppendLine("missing " + a); continue; }
-            rp.msaaSampleCount = 4;
+            rp.msaaSampleCount = 2;   // D9: 4x measured Cape Town p95 20-22 ms (mean 7.6) in the Editor; 2x = 13.8 ms. Shadows 4096→2048 made no difference
             rp.renderScale = 1f;
             rp.supportsHDR = true;
             rp.mainLightShadowmapResolution = 4096;
@@ -6808,7 +6808,7 @@ public static class HDVisuals
             rp.cascadeBorder = 0.1f;
             // soft shadows: already supported, quality High (m_SoftShadowQuality: 3); the setters are read-only / internal
             EditorUtility.SetDirty(rp);
-            log.AppendLine($"{a}: MSAA 4x, render scale 1, HDR, shadows 4096 x 4 cascades (0.05/0.15/0.40) @ 220 m");
+            log.AppendLine($"{a}: MSAA 2x, render scale 1, HDR, shadows 4096 x 4 cascades (0.05/0.15/0.40) @ 220 m");
         }
         AssetDatabase.SaveAssets();
         return log.ToString();

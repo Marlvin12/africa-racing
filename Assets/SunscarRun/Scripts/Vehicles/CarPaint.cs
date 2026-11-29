@@ -11,11 +11,21 @@ public class CarPaint : MonoBehaviour
     [Tooltip("Solid paint: the paint slots' base texture (e.g. a factory livery) is swapped for plain white, so the colour reads " +
              "true instead of multiplying the livery (the GT3 R's dark livery turned every swatch navy). Player paint sets this.")]
     public bool solid;
+    [Header("Finish (HD pass)")]
+    [Tooltip("Gloss clear-coat look in URP Lit / glTFast: overrides the paint slots' smoothness and metallic per instance")]
+    public bool finish = true;
+    [Range(0f, 1f)] public float smoothness = 0.88f;   // 0.85-0.92 reads as clear coat under the reflection probes
+    [Range(0f, 1f)] public float metallic = 0f;        // 0 solid paint; 0.5-0.7 metallic paint (no flake layer yet)
 
     static readonly int GltfBase = Shader.PropertyToID("baseColorFactor"); // glTFast shader graph
     static readonly int UrpBase = Shader.PropertyToID("_BaseColor");
     static readonly int GltfTex = Shader.PropertyToID("baseColorTexture");
     static readonly int UrpTex = Shader.PropertyToID("_BaseMap");
+    static readonly int GltfMetal = Shader.PropertyToID("metallicFactor");
+    static readonly int GltfRough = Shader.PropertyToID("roughnessFactor");
+    static readonly int GltfMr = Shader.PropertyToID("metallicRoughnessTexture");
+    static readonly int UrpMetal = Shader.PropertyToID("_Metallic");
+    static readonly int UrpSmooth = Shader.PropertyToID("_Smoothness");
 
     void Awake() { CarGlass.Fix(gameObject); Apply(); }
     void OnValidate() => Apply();
@@ -44,6 +54,13 @@ public class CarPaint : MonoBehaviour
                 {
                     if (mats[i].HasProperty(GltfTex) && mats[i].GetTexture(GltfTex)) mpb.SetTexture(GltfTex, Texture2D.whiteTexture);
                     if (mats[i].HasProperty(UrpTex) && mats[i].GetTexture(UrpTex)) mpb.SetTexture(UrpTex, Texture2D.whiteTexture);
+                    if (finish && mats[i].HasProperty(GltfMr) && mats[i].GetTexture(GltfMr)) mpb.SetTexture(GltfMr, Texture2D.whiteTexture);
+                }
+                if (finish)
+                {
+                    // glTFast: roughness = factor x texture G; URP Lit: smoothness (no metallic map on the paint slots)
+                    mpb.SetFloat(GltfMetal, metallic); mpb.SetFloat(GltfRough, 1f - smoothness);
+                    mpb.SetFloat(UrpMetal, metallic); mpb.SetFloat(UrpSmooth, smoothness);
                 }
                 r.SetPropertyBlock(mpb, i);
             }
