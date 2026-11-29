@@ -19,7 +19,7 @@ Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 - [x] N2 (done 16:45; perf invalid — owner app running; looks still ~4/10, see log) — Terrain + haze + ground transitions on all 4 tracks (SceneryV2 terrain generator: flat at track, dip behind
       barrier, rising hills; per-track haze/fog colour script; dirt bands + contact shadows at wall/building bases;
       fix black grass alpha) — top-3 items of the doc
-- [ ] R-N1 — Review gate (scores re-rated by the reviewer against the doc's rubric with captures)
+- [~] R-N1 (started 16:4x) — Review gate (scores re-rated by the reviewer against the doc's rubric with captures)
 - [~] N1b — Realistic trees + houses asset fetch (owner 16:31: trees look fake — primitive umbrella/lollipop trees; houses are coloured blocks) → SketchfabStaging/realism, SCENERY_ART_DIRECTION '## N1b realism assets' (no Unity)
 - [ ] N3 — Skylines + landmarks (replace primitive skylines: layered ridges, real Table Mountain + flowing tablecloth,
       Lion's Head/Signal Hill, VicFalls separate cascades + rock + visible spray column, Mbare Kopje + CBD silhouette,
@@ -33,3 +33,32 @@ Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 - [ ] R-N-final (by 07:30) — full regression on 4 tracks, reset local test progress, rebuild macOS app (native res),
       revert build churn, clean git, "Night 2 summary" at the top of docs/OVERNIGHT_LOG.md with before/after scores and
       captures list
+
+## Audit additions (asset quality)
+
+Source: docs/ASSET_QUALITY_AUDIT.md (17:00; 158 rows inventoried, 147 rated, **131 below 7/10**; every rating cites a capture). Items
+already in N2–N5 or SCENERY_ART_DIRECTION §5 are not repeated here. N1b owns the tree and house models; the audit gives N4's acceptance criteria.
+
+- [ ] N3+ (add to N3) — Skies: the Cape Town HDRI `simons_town_road` shows giant near-field cliffs and trees above the scenery
+      (N2_capetown_b/c) → swap it for an open-horizon CC0 HDRI or hide its lower band behind the N3 mountain (audit A3). The Kloofendal horizon
+      shows a European tree line on Savanna (N2_savanna_a) → hide it behind the N3 ridges or use `plains_sunset` (A4). VF: haze to
+      ~50 %, a warm low sun to backlight the spray (A5).
+- [ ] N3+ — Landmarks the doc does not cover: VF start gantry → `race_starting_line` truss with a printed banner, no floating TMP (A7);
+      Chapman's rock face → N1 `rock_desert_cliff6`/`rock_cliff_lowpoly` strata (A40); sea + Zambezi water shader (2 normal maps,
+      Fresnel, shore foam) (A41/A42); Waterfront clock tower, silo, STS cranes, Ferris wheel and kramat as procedural detail
+      builds (A35–A38); bridge weathered-steel material (A31); softer rainbow (A32).
+- [ ] N4+ (add to N4) — Wall and prop swaps: VF tyre walls → `race_tire_stack` models (A8); every boulder_* → HD basalt/granite material,
+      sunk with a dirt skirt (A25/A34); Musika hall → a tin portal shed (A22); billboards, braking boards and the Musika banner → N1
+      `road_billboard_pack` with fictional poster art (A27); Rufaro bowl → seat modules (A28); flats → plaster set + laundry + tanks (A20);
+      crowd → MPB shirt colours + per-person bob phase (A23); VF coconut palms → date palms (A24); kombi and bus signwriting (A19).
+- [ ] N5+ (add to N5, do A1 first) — **A1 player GT3 R purple rear diffuser** (in every chase capture → carbon black);
+      **A2 Savanna road flat red** (tint ≤ 35 % over asphalt or a laterite-gravel blend); checkpoint gate planks on all
+      tracks → delete the visual or use a truss + banner (A6); nitro flame cone (A10); dust flipbook (A11); sparks burst (A12); tyre smoke (A13);
+      paint clear-coat in race light (A15); menu windscreen frosted (A16); garage hall light + floor (A43); pre-race card (A44);
+      Savanna barrier scheme (A9); remove unused imports from the build (danfo, hippo, european pack, barricades, old tyres, barrier scan).
+- [ ] R-N-final+ — Re-shoot the 4 menu TrackShots from the new hero viewpoints (A45). **Capture checklist: ASSET_QUALITY_AUDIT §9** —
+      65 named 1920×1080 shots (Mbare MB-01..14, Savanna SV-01..09, Victoria Falls VF-01..10, Cape Town CT-01..10,
+      CAR-01..09, FX-01..04, UI-01..05, SKY-01..04) saved as Screenshots/FINAL_<track>_<id>.png. The reviewer opens every file;
+      any "never" item fails the shot: a primitive silhouette, a lollipop tree, a block house, a floating or sunk prop, black or speckled foliage,
+      a straight horizon, an identical evenly spaced row, a purple diffuser, an HDRI near-field object, z-fighting, floating text, a pink material. Pass also needs
+      3 value bands, grounded objects, a landmark in frame, sharp textures and p95 ≤ 16.7 ms logged.
