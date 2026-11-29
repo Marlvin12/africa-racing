@@ -8,6 +8,9 @@ using UnityEngine.InputSystem;
 [RequireComponent(typeof(Rigidbody))]
 public class CarController : MonoBehaviour
 {
+    [Tooltip("Tuning source; ApplyConfig() copies it onto this controller, the Rigidbody and the WheelColliders")]
+    public VehicleConfig config;
+
     [Header("Wheels: FL, FR, RL, RR")]
     public WheelCollider[] wheels = new WheelCollider[4];
     public Transform[] wheelVisuals = new Transform[4];   // hub pivots of the model's wheels
@@ -74,6 +77,7 @@ public class CarController : MonoBehaviour
 
     void Awake()
     {
+        if (config) ApplyConfig();
         rb = GetComponent<Rigidbody>();
         rb.centerOfMass = centerOfMass;
         rb.interpolation = RigidbodyInterpolation.Interpolate;
@@ -84,6 +88,38 @@ public class CarController : MonoBehaviour
         }
         // More sub-steps at low speed (below 5 m/s) keeps the wheels stable.
         wheels[0].ConfigureVehicleSubsteps(5f, 12, 15);
+    }
+
+    // Copy every tuning number from config (also called by the scene builder so the saved scene matches).
+    public void ApplyConfig()
+    {
+        if (!config) return;
+        var c = config;
+        centerOfMass = c.centerOfMass;
+        topSpeed = c.topSpeed; motorTorque = c.motorTorque; rearBias = c.rearBias;
+        reverseSpeed = c.reverseSpeed; coastBrake = c.coastBrake;
+        brakeTorque = c.brakeTorque; frontBrakeShare = c.frontBrakeShare;
+        abs = c.abs; absSlip = c.absSlip; absRelease = c.absRelease;
+        handbrakeTorque = c.handbrakeTorque; tractionSlip = c.tractionSlip;
+        maxSteerLow = c.maxSteerLow; maxSteerHigh = c.maxSteerHigh; steerSpeed = c.steerSpeed;
+        antiRoll = c.antiRoll; downforce = c.downforce; driftRearStiffness = c.driftRearStiffness;
+
+        var body = GetComponent<Rigidbody>();
+        body.mass = c.mass;
+        body.angularDamping = c.angularDamping;
+        body.centerOfMass = c.centerOfMass;
+
+        foreach (var w in wheels)
+        {
+            if (!w) continue;
+            w.mass = c.wheelMass;
+            w.wheelDampingRate = c.wheelDampingRate;
+            w.suspensionDistance = c.travel;
+            w.forceAppPointDistance = c.forceAppPointDistance;
+            w.suspensionSpring = new JointSpring { spring = c.spring, damper = c.damper, targetPosition = c.targetPosition };
+            w.forwardFriction = c.forwardFriction.ToWheelFriction();
+            w.sidewaysFriction = c.sidewaysFriction.ToWheelFriction();
+        }
     }
 
     void ReadInput(out float throttle, out float steerIn, out bool handbrake)

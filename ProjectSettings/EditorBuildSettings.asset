@@ -6,7 +6,7 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/Scenes/SavannaCircuit.unity
+    path: Assets/SunscarRun/Scenes/SavannaCircuit.unity
     guid: 424a012af232d4c29b4e9000605ce965
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

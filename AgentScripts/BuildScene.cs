@@ -1,6 +1,7 @@
 // Scene builder for africa_racing. Run from the CLI:
 //   unity command script run --file AgentScripts/BuildScene.cs --entry BuildScene.All
-// Regenerates Assets/Scenes/SavannaCircuit.unity and Assets/Generated/* from code.
+// Regenerates Assets/SunscarRun/Scenes/SavannaCircuit.unity and Assets/Generated/* from code, and creates
+// Assets/SunscarRun/ScriptableObjects/Vehicles/GT3R.asset (VehicleConfig) if it is missing.
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -15,7 +16,8 @@ using UnityEngine.Rendering.Universal;
 public static class BuildScene
 {
     const string Gen = "Assets/Generated";
-    const string ScenePath = "Assets/Scenes/SavannaCircuit.unity";
+    const string ScenePath = "Assets/SunscarRun/Scenes/SavannaCircuit.unity";
+    const string CarConfigPath = "Assets/SunscarRun/ScriptableObjects/Vehicles/GT3R.asset";
     const string CarModel = "Assets/Models/Porsche992GT3R/porsche_992_gt3_r.glb";
     const float RoadWidth = 16f;
     const float CurbWidth = 1.4f;
@@ -36,6 +38,7 @@ public static class BuildScene
     {
         log.Clear();
         barrierPm = null; carBodyPm = null;
+        carCfg = EnsureVehicleConfig();
         Directory.CreateDirectory(Gen);
         Directory.CreateDirectory(Gen + "/Materials");
         Directory.CreateDirectory(Gen + "/Meshes");
@@ -243,7 +246,7 @@ public static class BuildScene
         }
 
         EditorSceneManager.SaveScene(scene, ScenePath);
-        EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+        EnsureBuildScenes(ScenePath);
         AssetDatabase.SaveAssets();
         log.AppendLine("saved " + ScenePath);
         return log.ToString();
@@ -455,11 +458,45 @@ public static class BuildScene
         return carBodyPm;
     }
 
+    static VehicleConfig carCfg;
+
+    // The GT3R tuning asset. Created with VehicleConfig's defaults (today's behaviour) only when missing, so
+    // tuning done on the asset survives scene rebuilds.
+    public static VehicleConfig EnsureVehicleConfig()
+    {
+        var cfg = AssetDatabase.LoadAssetAtPath<VehicleConfig>(CarConfigPath);
+        if (!cfg)
+        {
+            cfg = ScriptableObject.CreateInstance<VehicleConfig>();
+            AssetDatabase.CreateAsset(cfg, CarConfigPath);
+            log.AppendLine("created " + CarConfigPath);
+        }
+        if (!cfg.modelPrefab)
+        {
+            cfg.modelPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(CarModel);
+            EditorUtility.SetDirty(cfg);
+        }
+        return cfg;
+    }
+
+    // Adds (or re-enables) a scene in Build Settings, keeping every other existing scene; drops entries whose
+    // file no longer exists (e.g. the pre-T02 Assets/Scenes/SavannaCircuit.unity).
+    public static void EnsureBuildScenes(string path)
+    {
+        var list = EditorBuildSettings.scenes.Where(s => File.Exists(s.path)).ToList();
+        int i = list.FindIndex(s => s.path == path);
+        if (i < 0) list.Add(new EditorBuildSettingsScene(path, true));
+        else list[i] = new EditorBuildSettingsScene(path, true);
+        EditorBuildSettings.scenes = list.ToArray();
+        log.AppendLine("build scenes: " + string.Join(", ", list.Select(s => s.path)));
+    }
+
     // isPlayer: the player's car (camera, audio and HUD hook onto it elsewhere).
     // paint: body colour for the "Carpaint" material slots (null keeps the model's own).
     static CarController BuildCar(Vector3 pos, Vector3 fwd, bool isPlayer, Color? paint, string name)
     {
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(CarModel);
+        var cfg = carCfg ? carCfg : EnsureVehicleConfig();
+        var prefab = cfg.modelPrefab ? cfg.modelPrefab : AssetDatabase.LoadAssetAtPath<GameObject>(CarModel);
         if (!prefab) throw new System.Exception("Car model not imported: " + CarModel);
 
         var root = new GameObject(name);
@@ -515,7 +552,7 @@ public static class BuildScene
 
         // Physics
         var rb = root.AddComponent<Rigidbody>();
-        rb.mass = 1300f; rb.linearDamping = 0f; rb.angularDamping = 0.3f;
+        rb.mass = cfg.mass; rb.linearDamping = 0f; rb.angularDamping = cfg.angularDamping;
         rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
         var col = root.AddComponent<BoxCollider>();
         float clearance = radius * 0.9f;
@@ -527,22 +564,17 @@ public static class BuildScene
         car.wheelRadius = radius;
         car.bodyVisual = body;
         car.wheelVisuals = pivots;
-        car.topSpeed = 46f;       // ~165 km/h
+        car.config = cfg;
 
-        // Built-in WheelColliders on their own objects (siblings of the visual pivots).
-        // Starting values for a ~1300 kg GT car: 0.15 m travel, ~2 Hz ride, tyre force near CoM height.
-        const float travel = 0.15f, spring = 50000f, damperRate = 4000f, target = 0.5f;
+        // Built-in WheelColliders on their own objects (siblings of the visual pivots). All suspension, tyre and
+        // mass numbers come from the VehicleConfig; ApplyConfig() writes them onto the colliders below.
         // Per-axle sprung load from the CoM's position between the axles (CoM z +0.1 loads the front more).
-        var com = new Vector3(0f, 0.3f, 0.1f);
+        var com = cfg.centerOfMass;
         float zf = (hubs[0].z + hubs[1].z) * 0.5f, zr = (hubs[2].z + hubs[3].z) * 0.5f;
         float frontFrac = Mathf.Clamp01((com.z - zr) / (zf - zr));
-        // Place each collider so the wheel settles exactly at the model's hub at rest. Measured (T01): PhysX
-        // preloads each spring with its sprung weight, so at rest the wheel sits AT targetPosition whatever the
-        // load: hub = pivot - travel*(1-target). The old "+ F/k" (and TECH_PLAN's "- F/k") both put it 0.06 m off.
-        // sagPerAxle is kept for the log / later tuning (it is what a non-preloaded spring would sag).
-        float Sag(int i) => rb.mass * 9.81f * (i < 2 ? frontFrac : 1f - frontFrac) * 0.5f / spring;
-        float RestDrop(int i) => travel * (1f - target);
-        float restDrop = RestDrop(0);
+        // Place each collider so the wheel settles exactly at the model's hub at rest (shared helper; measured in
+        // T01: PhysX preloads the spring, so the rest drop is travel*(1-target) with no F/k term).
+        float restDrop = cfg.ColliderAboveHub();
         var wcRoot = new GameObject("Wheel Colliders").transform;
         wcRoot.SetParent(root.transform, false);
         var wcs = new WheelCollider[4];
@@ -550,23 +582,16 @@ public static class BuildScene
         {
             var go = new GameObject("WheelCollider " + ids[i]);
             go.transform.SetParent(wcRoot, false);
-            go.transform.position = hubs[i] + Vector3.up * RestDrop(i);
+            go.transform.position = hubs[i] + Vector3.up * restDrop;
             var wc = go.AddComponent<WheelCollider>();
             wc.radius = radius;
-            wc.mass = 25f;
-            wc.wheelDampingRate = 0.5f;
-            wc.suspensionDistance = travel;
-            wc.forceAppPointDistance = 0.15f;
-            wc.suspensionSpring = new JointSpring { spring = spring, damper = damperRate, targetPosition = target };
-            wc.forwardFriction = new WheelFrictionCurve { extremumSlip = 0.4f, extremumValue = 1f, asymptoteSlip = 0.8f, asymptoteValue = 0.6f, stiffness = 1.4f };
-            wc.sidewaysFriction = new WheelFrictionCurve { extremumSlip = 0.2f, extremumValue = 1f, asymptoteSlip = 0.5f, asymptoteValue = 0.75f, stiffness = 1.3f };
             wcs[i] = wc;
         }
         car.wheels = wcs;
-        car.centerOfMass = com;
+        car.ApplyConfig();
         // Root is still at the origin with identity rotation here, so world hub positions are root-local.
         car.hubRestLocal = (Vector3[])hubs.Clone();
-        if (isPlayer) log.AppendLine($"wheel radius {radius:F3} m, front load {frontFrac:P0}, rest drop {restDrop:F3} m (unpreloaded sag would be F {Sag(0):F3} / R {Sag(2):F3}), hub y {hubs[0].y:F3}, WheelColliders placed");
+        if (isPlayer) log.AppendLine($"config {cfg.id} mass {cfg.mass} kg, wheel radius {radius:F3} m, front load {frontFrac:P0}, rest drop {restDrop:F3} m (unpreloaded sag would be F {cfg.UnpreloadedSag(true, frontFrac):F3} / R {cfg.UnpreloadedSag(false, frontFrac):F3}), hub y {hubs[0].y:F3}, WheelColliders placed");
 
         // Dust from the rear
         var dustGo = new GameObject("Dust");

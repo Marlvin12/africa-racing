@@ -317,4 +317,27 @@ public static class Verify
             .Add("aiChecked", aiChecked).Add("aiOk", aiOk).Raw("ai", aiJson);
         return Result("ScriptedLap", pass, m);
     }
+
+    // ---------------- Config (T02) ----------------
+    // Every car (player + AI) points at the same VehicleConfig and its Rigidbody mass/spring match it.
+    // Works in edit or play mode.
+    public static string Config()
+    {
+        var cars = Object.FindObjectsByType<CarController>(FindObjectsSortMode.InstanceID);
+        bool pass = cars.Length > 0; VehicleConfig first = null; int mismatches = 0;
+        foreach (var c in cars)
+        {
+            var rb = c.GetComponent<Rigidbody>();
+            if (!c.config) { pass = false; mismatches++; continue; }
+            if (!first) first = c.config;
+            bool ok = c.config == first && Mathf.Abs(rb.mass - c.config.mass) < 0.01f
+                && Mathf.Abs(c.wheels[0].suspensionSpring.spring - c.config.spring) < 0.01f
+                && Mathf.Abs(c.brakeTorque - c.config.brakeTorque) < 0.01f;
+            if (!ok) { pass = false; mismatches++; }
+        }
+        var m = new Json().Add("cars", cars.Length).Add("mismatches", mismatches)
+            .Add("config", first ? first.name : "null").Add("mass", first ? first.mass : 0f)
+            .Add("rbMass", cars.Length > 0 ? cars[0].GetComponent<Rigidbody>().mass : 0f);
+        return Result("Config", pass, m);
+    }
 }
