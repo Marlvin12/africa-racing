@@ -66,7 +66,7 @@ public class SpeedLines : MonoBehaviour
         if (!ps) return;
         var p = CameraFeelProfile.OrDefault(profile);
         float rate = 0f;
-        if (car && CameraFeelProfile.SpeedFx && Time.timeScale > 0f)   // D5: add && !RewindSystem.Scrubbing
+        if (car && CameraFeelProfile.SpeedFx && Time.timeScale > 0f && !RewindSystem.Scrubbing)
         {
             rate = p.speedLineRate.Evaluate(car.Speed01);
             if (car.Nitro && car.Nitro.Boost01 > 0f) rate = Mathf.Lerp(rate, p.speedLineNitroRate, car.Nitro.Boost01);

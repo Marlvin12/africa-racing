@@ -60546,6 +60546,9 @@ GameObject:
   - component: {fileID: 1002304994}
   - component: {fileID: 1002304993}
   - component: {fileID: 1002304998}
+  - component: {fileID: 1002305001}
+  - component: {fileID: 1002305000}
+  - component: {fileID: 1002304999}
   m_Layer: 0
   m_Name: Race
   m_TagString: Untagged
@@ -60672,6 +60675,63 @@ MonoBehaviour:
   aiEngines: 1
   roadLayers: 1
   ambience: 1
+--- !u!114 &1002304999
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1002304992}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 59d054177fc9249f6b3abcd74fe47e19, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GhostPlayer
+  manager: {fileID: 1002304996}
+  recorder: {fileID: 1002305000}
+  ghostMaterial: {fileID: 2100000, guid: 0a9076c05a1a343399065a1f56063a25, type: 2}
+  tint: {r: 0.165, g: 0.616, b: 0.561, a: 0.35}
+  allowInRace: 0
+  minPartSize: 0.25
+  fadeNear: 2.5
+  fadeFar: 7
+  searchWindow: 60
+--- !u!114 &1002305000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1002304992}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1bb991af560aa4eb4bb09698019452ae, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GhostRecorder
+  manager: {fileID: 1002304996}
+  sampleHz: 20
+  maxLapSeconds: 300
+  recordInRace: 0
+--- !u!114 &1002305001
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1002304992}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 25ed72bbd381844e5b4ee86bfec86ae8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::RewindSystem
+  manager: {fileID: 1002304996}
+  bufferSeconds: 10
+  circuitRaceUses: 3
+  timeTrialUses: 0
+  scrubSpeed: 2
+  tapHold: 0.2
+  tapSeconds: 3
+  minRewindSeconds: 0.5
 --- !u!1 &1009289302
 GameObject:
   m_ObjectHideFlags: 0

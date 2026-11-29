@@ -72,6 +72,22 @@ public class NitroSystem : MonoBehaviour
 
     public void SetTank(float t) => Tank = Mathf.Clamp01(t);
 
+    // D5 rewind. wasWanted (the input edge) is deliberately not restored, so a rewind never fakes a press.
+    public struct RewindState { public float tank, boost; public bool active, wallHit; public int lastPosition, sectorIndex, overtakes, cleanSectors; }
+
+    public RewindState CaptureRewind() => new RewindState
+    {
+        tank = Tank, boost = Boost01, active = Active, wallHit = wallHitThisSector,
+        lastPosition = lastPosition, sectorIndex = sectorIndex, overtakes = Overtakes, cleanSectors = CleanSectors,
+    };
+
+    public void RestoreRewind(in RewindState s)
+    {
+        Tank = s.tank; Boost01 = s.boost; Active = s.active; wallHitThisSector = s.wallHit;
+        lastPosition = s.lastPosition; sectorIndex = s.sectorIndex; Overtakes = s.overtakes; CleanSectors = s.cleanSectors;
+        TorqueScale = 1f;
+    }
+
     bool ReadInput()
     {
         if (!car.InputEnabled) return false;

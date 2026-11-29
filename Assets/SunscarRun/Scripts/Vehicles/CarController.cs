@@ -418,4 +418,37 @@ public class CarController : MonoBehaviour
         steer = 0f; handbrakeBlend = 0f;
         Drivetrain?.ResetState();
     }
+
+    // ---- D5 rewind (RewindSystem): controller state that does not live on the Rigidbody ----
+    public struct RewindState
+    {
+        public float steer, handbrakeBlend;
+        public Drivetrain.State drivetrain;
+    }
+
+    public RewindState CaptureRewind() => new RewindState
+    {
+        steer = steer, handbrakeBlend = handbrakeBlend,
+        drivetrain = Drivetrain != null ? Drivetrain.Capture() : default,
+    };
+
+    public void RestoreRewind(in RewindState s)
+    {
+        steer = s.steer; handbrakeBlend = s.handbrakeBlend;
+        pendingShift = 0; externalShift = 0;
+        Drivetrain?.Restore(s.drivetrain);
+    }
+
+    /// <summary>Like Teleport, but keeps the given velocities (rewind / replay). The WheelColliders' spin is
+    /// internal to PhysX and cannot be set; it re-syncs to the road within a few steps.</summary>
+    public void RestorePose(Vector3 position, Quaternion rotation, Vector3 velocity, Vector3 angularVelocity)
+    {
+        rb.position = position;
+        rb.rotation = rotation;
+        transform.SetPositionAndRotation(position, rotation);
+        rb.linearVelocity = velocity;
+        rb.angularVelocity = angularVelocity;
+        foreach (var w in wheels) { if (!w) continue; w.motorTorque = 0f; w.brakeTorque = 0f; }
+        rb.WakeUp();
+    }
 }

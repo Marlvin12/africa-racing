@@ -43,4 +43,25 @@ public class LapTracker : MonoBehaviour
     }
 
     public void NoteReset() => Resets++;
+
+    // D5 rewind: the whole tracker (a gate passed after the snapshot is un-passed on restore).
+    public struct State
+    {
+        public int lap, completed, next, resets, count;
+        public Checkpoint last;
+        public float lapStart, lastLap, best, finishTime;
+        public bool finished;
+    }
+
+    public State Capture() => new State
+    {
+        lap = Lap, completed = CompletedLaps, next = NextCheckpoint, resets = Resets, count = CheckpointCount, last = LastPassed,
+        lapStart = LapStartTime, lastLap = LastLapTime, best = BestLap, finishTime = FinishTime, finished = Finished,
+    };
+
+    public void Restore(in State s)
+    {
+        Lap = s.lap; CompletedLaps = s.completed; NextCheckpoint = s.next; Resets = s.resets; CheckpointCount = s.count; LastPassed = s.last;
+        LapStartTime = s.lapStart; LastLapTime = s.lastLap; BestLap = s.best; FinishTime = s.finishTime; Finished = s.finished;
+    }
 }

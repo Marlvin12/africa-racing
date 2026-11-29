@@ -97,7 +97,7 @@ public class RaceAudio : MonoBehaviour
     void Update()
     {
         if (!car) return;
-        bool paused = loop && loop.Paused;
+        bool paused = (loop && loop.Paused) || RewindSystem.Scrubbing;   // D5: no squeal/road/wind stuck on during a rewind scrub
         float rpm = car.Rpm;
         if (blipTimer > 0f)
         {

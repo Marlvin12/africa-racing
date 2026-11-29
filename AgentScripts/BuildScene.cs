@@ -324,6 +324,23 @@ public static class BuildScene
         return sb.ToString();
     }
 
+    // D5: adds RewindSystem / GhostRecorder / GhostPlayer to the four built race scenes without a full rebuild (same wiring as SetupRace).
+    public static string AddRaceFeel()
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var path in new[] { "Assets/SunscarRun/Scenes/SavannaCircuit.unity", "Assets/SunscarRun/Scenes/MbareStreet.unity",
+                                     "Assets/SunscarRun/Scenes/VictoriaFalls.unity", "Assets/SunscarRun/Scenes/CapeTown.unity" })
+        {
+            var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+            var loop = Object.FindFirstObjectByType<RaceManager>();
+            if (!loop) { sb.AppendLine(path + ": missing RaceManager"); continue; }
+            FeelBuild.SetupRaceFeel(loop);
+            EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
+            sb.AppendLine(path + ": rewind+ghost on " + loop.name);
+        }
+        return sb.ToString();
+    }
+
     // D4: adds ChaseCamFeel / Speed FX Volume / SpeedLines to the four built race scenes without a full rebuild (same wiring as SetupRace).
     public static string AddCameraFeel()
     {
@@ -434,7 +451,7 @@ public static class BuildScene
         var feelProf = FeelBuild.EnsureProfile();
         FeelBuild.SetupCameras(vcam, null, null, loop, feelProf);   // hood / cockpit unchanged (no CameraSpeedNoise)
         FeelBuild.SetupSpeedFx(cam, car, FeelBuild.SpeedLineMaterial(), feelProf);
-        // D5 patch point: FeelBuild.SetupRaceFeel(loop);
+        FeelBuild.SetupRaceFeel(loop);   // D5 ghost + rewind
         log.AppendLine($"par {loop.parSeconds}s for {loop.laps} laps");
 
         // ---------- quality, HDR ----------
@@ -6187,6 +6204,31 @@ public static class FeelBuild
         }
         // CameraAndObjects needs per-object motion vectors on the player car (MeshRenderer default; make it explicit)
         if (car) foreach (var r in car.GetComponentsInChildren<MeshRenderer>(true)) r.motionVectorGenerationMode = MotionVectorGenerationMode.Object;
+    }
+
+
+    /// <summary>URP Unlit, alpha-blended car-primary at 35 % (saved, so the transparent variant ships in builds).</summary>
+    public static Material EnsureGhostMaterial()
+    {
+        var m = AssetDatabase.LoadAssetAtPath<Material>(GhostMatPath);
+        if (m) return m;
+        EnsureFolder(GhostMatPath);
+        m = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = "GhostMat" };
+        GhostPlayer.ConfigureTransparent(m, Palette.WithAlpha(Palette.CarPrimary, 0.35f));
+        AssetDatabase.CreateAsset(m, GhostMatPath);
+        return m;
+    }
+
+    /// <summary>RewindSystem + GhostRecorder + GhostPlayer on the Race object (RaceManager's GameObject).</summary>
+    public static void SetupRaceFeel(RaceManager loop)
+    {
+        var go = loop.gameObject;
+        var rw = go.GetComponent<RewindSystem>(); if (!rw) rw = go.AddComponent<RewindSystem>();
+        rw.manager = loop; rw.bufferSeconds = 10f; rw.circuitRaceUses = 3; rw.timeTrialUses = 0;
+        var rec = go.GetComponent<GhostRecorder>(); if (!rec) rec = go.AddComponent<GhostRecorder>();
+        rec.manager = loop; rec.sampleHz = 20;
+        var gp = go.GetComponent<GhostPlayer>(); if (!gp) gp = go.AddComponent<GhostPlayer>();
+        gp.manager = loop; gp.recorder = rec; gp.ghostMaterial = EnsureGhostMaterial();
     }
 
 }

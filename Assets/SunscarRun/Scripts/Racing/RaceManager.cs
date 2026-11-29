@@ -436,7 +436,7 @@ public class RaceManager : MonoBehaviour
         float pb = rec.bestSplits[i];
         float delta = pb > 0f ? t - pb : float.NaN;
         bool bestSector = rec.bestSectors[i] > 0f && secT < rec.bestSectors[i];
-        if (rec.bestSectors[i] <= 0f || secT < rec.bestSectors[i]) rec.bestSectors[i] = secT;
+        if (!LapRewound && (rec.bestSectors[i] <= 0f || secT < rec.bestSectors[i])) rec.bestSectors[i] = secT;
         int kind = bestSector ? 2 : (!float.IsNaN(delta) && delta < 0f) ? 1 : 0;
         LastSplitText = float.IsNaN(delta) ? $"S{sector}  {FormatTime(t)}" : $"S{sector}  {(delta < 0f ? "-" : "+")}{Mathf.Abs(delta):0.00}";
         SplitPassed?.Invoke(sector, t, delta, kind);
@@ -444,6 +444,7 @@ public class RaceManager : MonoBehaviour
 
     void RecordTimeTrialLap(float lapTime)
     {
+        if (LapRewound) { LapRewound = false; for (int k = 0; k < lapSplits.Length; k++) lapSplits[k] = 0f; return; }   // D5: a rewound lap never counts
         var rec = RaceRecords.GetOrAdd(TrackId, ModeId, GameSession.CarId);
         if (rec.bestLap <= 0f || lapTime < rec.bestLap)
         {
@@ -510,6 +511,28 @@ public class RaceManager : MonoBehaviour
 
     // Kept for old callers (F key / tests): resets the player.
     public void ResetCarToCheckpoint() => ResetRacer(PlayerRacer);
+
+    // ---- D5 rewind (RewindSystem) ----
+    /// <summary>Set by RewindSystem when the player rewinds during the current lap: that Time Trial lap is not a record.</summary>
+    public bool LapRewound { get; set; }
+
+    public struct RewindState { public float clock, raceTime, stuck, split0, split1, split2; }
+
+    public RewindState CaptureRewind() => new RewindState
+    {
+        clock = Clock, raceTime = RaceTime, stuck = StuckSeconds,
+        split0 = lapSplits.Length > 0 ? lapSplits[0] : 0f, split1 = lapSplits.Length > 1 ? lapSplits[1] : 0f, split2 = lapSplits.Length > 2 ? lapSplits[2] : 0f,
+    };
+
+    public void RestoreRewind(in RewindState s)
+    {
+        Clock = s.clock; RaceTime = s.raceTime; StuckSeconds = s.stuck;
+        if (lapSplits.Length > 0) lapSplits[0] = s.split0;
+        if (lapSplits.Length > 1) lapSplits[1] = s.split1;
+        if (lapSplits.Length > 2) lapSplits[2] = s.split2;
+        HighlightNext();
+        NotifyPositions();
+    }
 
     void HighlightNext()
     {

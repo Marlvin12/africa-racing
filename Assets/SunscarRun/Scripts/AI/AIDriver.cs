@@ -320,6 +320,36 @@ public class AIDriver : MonoBehaviour
     }
     bool RolledThisCorner;
 
+    // ---- D5 rewind: the brain's carried state (the System.Random stream is not rewound: replays may differ) ----
+    public struct RewindState
+    {
+        public int hint, nextCorner, cornersSeen;
+        public float startDelay, offset, avoidOffset, reverseTimer, lostTimer, flipTimer, slowTimer, stuckTotal;
+        public float reverseSteer, steerOut, lastThrottle, noise, noiseTarget, noiseNextAt;
+        public float mistakeUntil, mistakeSpeed, wobbleTimer, wobblePhase, lateBrakeTimer, progress, lateral;
+        public bool rolled, nitroStraight, nitroRolled;
+    }
+
+    public RewindState CaptureRewind() => new RewindState
+    {
+        hint = hint, nextCorner = nextCorner, cornersSeen = cornersSeen,
+        startDelay = startDelay, offset = offset, avoidOffset = avoidOffset, reverseTimer = reverseTimer, lostTimer = lostTimer,
+        flipTimer = flipTimer, slowTimer = slowTimer, stuckTotal = stuckTotal, reverseSteer = reverseSteer, steerOut = steerOut,
+        lastThrottle = lastThrottle, noise = noise, noiseTarget = noiseTarget, noiseNextAt = noiseNextAt, mistakeUntil = mistakeUntil,
+        mistakeSpeed = mistakeSpeed, wobbleTimer = wobbleTimer, wobblePhase = wobblePhase, lateBrakeTimer = lateBrakeTimer,
+        progress = ProgressOnLine, lateral = Lateral, rolled = RolledThisCorner, nitroStraight = nitroStraight, nitroRolled = nitroRolled,
+    };
+
+    public void RestoreRewind(in RewindState s)
+    {
+        hint = s.hint; nextCorner = s.nextCorner; cornersSeen = s.cornersSeen;
+        startDelay = s.startDelay; offset = s.offset; avoidOffset = s.avoidOffset; reverseTimer = s.reverseTimer; lostTimer = s.lostTimer;
+        flipTimer = s.flipTimer; slowTimer = s.slowTimer; stuckTotal = s.stuckTotal; reverseSteer = s.reverseSteer; steerOut = s.steerOut;
+        lastThrottle = s.lastThrottle; noise = s.noise; noiseTarget = s.noiseTarget; noiseNextAt = s.noiseNextAt; mistakeUntil = s.mistakeUntil;
+        mistakeSpeed = s.mistakeSpeed; wobbleTimer = s.wobbleTimer; wobblePhase = s.wobblePhase; lateBrakeTimer = s.lateBrakeTimer;
+        ProgressOnLine = s.progress; Lateral = s.lateral; RolledThisCorner = s.rolled; nitroStraight = s.nitroStraight; nitroRolled = s.nitroRolled;
+    }
+
     // Returns true while a recovery manoeuvre owns the controls.
     bool Recover(float dt, float speed)
     {

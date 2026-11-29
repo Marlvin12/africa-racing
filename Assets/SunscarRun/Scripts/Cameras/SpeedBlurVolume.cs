@@ -64,7 +64,7 @@ public class SpeedBlurVolume : MonoBehaviour
     {
         var p = CameraFeelProfile.OrDefault(profile);
         float w = 0f;
-        if (car && Supported && CameraFeelProfile.SpeedFx && Time.timeScale > 0f)   // D5: add && !RewindSystem.Scrubbing
+        if (car && Supported && CameraFeelProfile.SpeedFx && Time.timeScale > 0f && !RewindSystem.Scrubbing)
         {
             Vector3 pos = car.transform.position;
             if (hasLast && (pos - lastPos).sqrMagnitude > jumpMetres * jumpMetres) holdOff = holdOffFrames;

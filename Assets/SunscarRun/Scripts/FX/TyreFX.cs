@@ -24,6 +24,9 @@ public class TyreFX : MonoBehaviour
     public int SkiddingWheels { get; private set; }
     public float SmokeRate { get; private set; }
 
+    /// <summary>Ends every open skid strip (D5 rewind / teleports), so the next mark does not bridge the jump.</summary>
+    public void BreakMarks() { for (int i = 0; i < marking.Length; i++) marking[i] = false; }
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetCache()
     {

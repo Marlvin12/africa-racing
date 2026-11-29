@@ -181,7 +181,7 @@ public class WorldAudio : MonoBehaviour
     {
         if ((!listener || !listener.gameObject.activeInHierarchy) && Time.unscaledTime >= nextListenerSearch) FindListener();
         Vector3 lp = listener ? listener.position : (car ? car.transform.position : transform.position);
-        bool paused = loop && loop.Paused;
+        bool paused = (loop && loop.Paused) || RewindSystem.Scrubbing;   // D5: no squeal/road/wind stuck on during a rewind scrub
         UpdateRoad(paused);
         UpdateAmbience(lp, paused);
     }
@@ -190,7 +190,7 @@ public class WorldAudio : MonoBehaviour
     {
         if (Pool == null) return;
         Vector3 lp = listener ? listener.position : (car ? car.transform.position : transform.position);
-        Pool.Tick(lp, Time.deltaTime, loop && loop.Paused);
+        Pool.Tick(lp, Time.deltaTime, (loop && loop.Paused) || RewindSystem.Scrubbing);
     }
 
     void UpdateRoad(bool paused)

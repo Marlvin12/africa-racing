@@ -155,6 +155,7 @@ public class RaceHUD : MonoBehaviour
         BuildIntroCard(root);
         BuildPause(root);
         BuildResults(root);
+        BuildRewind(root);
         hints = KeyHintBar.Create(root, new Vector2(0.5f, 0f), new Vector2(0f, 48f));
         hints.gameObject.SetActive(false);
     }
@@ -279,6 +280,7 @@ public class RaceHUD : MonoBehaviour
     // ================= lifecycle =================
     void Start()
     {
+        HookRewind();
         // racer codes + livery colours (cached once: no per-frame string work for the leaderboard)
         var list = loop ? loop.Racers : null;
         Color[] fallback = { PaletteUI.Amber, PaletteUI.Positive, PaletteUI.Redline, PaletteUI.Purple, PaletteUI.SpeedArc, PaletteUI.NitroFull };
@@ -330,7 +332,75 @@ public class RaceHUD : MonoBehaviour
         loop.PauseSelectionChanged -= OnPauseSelection;
     }
 
-    void OnDestroy() { if (nitro) nitro.Denied -= OnNitroDenied; }
+    void OnDestroy() { if (nitro) nitro.Denied -= OnNitroDenied; UnhookRewind(); }
+
+
+    // ---- D5 rewind / ghost (RewindSystem + GhostPlayer contract, docs/FEEL_GHOST_PLAN.md §3.4) ----
+    RewindSystem rewind; GhostPlayer ghost;
+    CanvasGroup rewindChipGroup, vignetteGroup; TMP_Text rewindChipText, rewindReadout;
+    int shownUses = -2, shownScrubDs = -1;
+    /// <summary>Tests: the chip text ("REWIND x3"), "" when hidden; the vignette alpha.</summary>
+    public string RewindChipText => rewindChipGroup && rewindChipGroup.alpha > 0.5f && rewindChipText ? rewindChipText.text : "";
+    public float RewindVignette => vignetteGroup ? vignetteGroup.alpha : 0f;
+
+    void BuildRewind(Transform root)
+    {
+        // edge vignette (4 soft gradients, cool tint) + "<< 3.2 s" readout while scrubbing
+        var vig = UIShapes.RT(root, "Rewind Vignette", new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        UIShapes.Stretch(vig);
+        vignetteGroup = vig.gameObject.AddComponent<CanvasGroup>(); vignetteGroup.alpha = 0f; vignetteGroup.blocksRaycasts = false;
+        Color tint = PaletteUI.A(PaletteUI.Glass, 0.85f);
+        void Edge(string n, Vector2 aMin, Vector2 aMax, Vector2 size, bool vertical, Vector3 scale)
+        {
+            var im = UIShapes.Img(vig, n, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, tint, UIShapes.Gradient(vertical));
+            var rt = im.rectTransform; rt.anchorMin = aMin; rt.anchorMax = aMax; rt.pivot = new Vector2(aMin.x == aMax.x ? aMin.x : 0.5f, aMin.y == aMax.y ? aMin.y : 0.5f);
+            rt.sizeDelta = size; rt.anchoredPosition = Vector2.zero; rt.localScale = scale; im.raycastTarget = false;
+        }
+        Edge("Left", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(520f, 0f), false, Vector3.one);
+        Edge("Right", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(520f, 0f), false, new Vector3(-1f, 1f, 1f));
+        Edge("Bottom", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 300f), true, Vector3.one);
+        Edge("Top", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 300f), true, new Vector3(1f, -1f, 1f));
+        rewindReadout = Txt(vig, "Readout", new Vector2(0.5f, 0.5f), new Vector2(0f, 150f), new Vector2(800f, 90f), "", UITheme.Role.Display, TextAlignmentOptions.Center, PaletteUI.SpeedArc);
+
+        // "REWIND x3" chip, bottom-left above the minimap (Circuit Race only)
+        var chip = UIShapes.Glass(root, "Rewind Chip", new Vector2(0f, 0f), new Vector2(UITheme.HudGutter, UITheme.HudGutter + 236f), new Vector2(220f, 42f), 0.78f);
+        rewindChipGroup = chip.gameObject.AddComponent<CanvasGroup>(); rewindChipGroup.alpha = 0f;
+        rewindChipText = UIShapes.Text(chip.transform, "", UITheme.Role.H3, TextAlignmentOptions.Center);
+        rewindChipText.fontSize = 24f; rewindChipText.characterSpacing = 3f;
+    }
+
+    void HookRewind()
+    {
+        rewind = FindFirstObjectByType<RewindSystem>();
+        ghost = FindFirstObjectByType<GhostPlayer>();
+        if (rewind) { rewind.Rewound += OnRewound; rewind.Denied += OnRewindDenied; }
+        if (ghost) ghost.Toggled += OnGhostToggled;
+    }
+    void UnhookRewind()
+    {
+        if (rewind) { rewind.Rewound -= OnRewound; rewind.Denied -= OnRewindDenied; }
+        if (ghost) ghost.Toggled -= OnGhostToggled;
+    }
+    void OnRewound(float secs) { ShowToast("REWIND", $"-{secs:0.0} S", PaletteUI.SpeedArc); }
+    void OnRewindDenied() { if (rewind && rewind.MaxUses > 0) ShowToast("REWIND", rewind.UsesLeft > 0 ? "NOT READY" : "NONE LEFT", PaletteUI.Negative); }
+    void OnGhostToggled(bool on) { ShowToast("GHOST", on ? "ON" : "OFF", PaletteUI.Purple); }
+
+    void UpdateRewind(float dt)
+    {
+        bool show = rewind && rewind.MaxUses > 0 && loop.State == RaceState.Running && !loop.Paused;
+        rewindChipGroup.alpha = Mathf.MoveTowards(rewindChipGroup.alpha, show ? 1f : 0f, dt * 6f);
+        int uses = rewind ? rewind.UsesLeft : -1;
+        if (uses != shownUses)
+        {
+            shownUses = uses;
+            rewindChipText.SetText("REWIND x{0}", Mathf.Max(0, uses));
+            rewindChipText.color = uses > 0 ? PaletteUI.Text : PaletteUI.TextDim;
+        }
+        bool scrub = RewindSystem.Scrubbing;
+        vignetteGroup.alpha = Mathf.MoveTowards(vignetteGroup.alpha, scrub ? 1f : 0f, dt * (scrub ? 8f : 4f));
+        int ds = scrub && rewind ? Mathf.RoundToInt(rewind.ScrubSeconds * 10f) : -1;
+        if (ds != shownScrubDs) { shownScrubDs = ds; if (ds < 0) rewindReadout.text = ""; else rewindReadout.SetText("<<  {0:1} S", ds * 0.1f); }
+    }
 
     // ================= events =================
     void OnSplit(int sector, float t, float delta, int kind)
@@ -781,7 +851,8 @@ public class RaceHUD : MonoBehaviour
             else lapText.SetText("{0}<size=60%>/{1}</size>", lap, loop.laps);
         }
 
-        float raceT = Mathf.Max(0.001f, loop.RaceTime);
+        float raceT = Mathf.Max(0.001f, RewindSystem.Scrubbing && rewind ? loop.RaceTime - (loop.Clock - rewind.PreviewClock) : loop.RaceTime);
+        if (rewindChipGroup) UpdateRewind(dt);
         int cs = Centis(raceT);
         if (cs != shownTime) { shownTime = cs; SetTime(timeText, raceT, false); }
 

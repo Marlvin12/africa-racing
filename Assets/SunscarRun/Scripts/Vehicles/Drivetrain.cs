@@ -109,6 +109,17 @@ public class Drivetrain
         return throttle > 0f ? wheelT * throttle : 0f;
     }
 
+    // D5 rewind: everything Step() carries between steps. shiftAge is relative so it survives Time.time moving on.
+    // Automatic is the player's setting (M), so it is not part of the snapshot. Restore never fires Shifted.
+    public struct State { public int gear; public float rpm, cut, shiftAge, flare; public bool limiter; }
+
+    public State Capture() => new State { gear = Gear, rpm = Rpm, cut = cutTimer, shiftAge = Time.time - lastShiftTime, flare = flare, limiter = Limiter };
+
+    public void Restore(in State s)
+    {
+        Gear = s.gear == 0 ? 1 : s.gear; Rpm = s.rpm; cutTimer = s.cut; lastShiftTime = Time.time - s.shiftAge; flare = s.flare; Limiter = s.limiter;
+    }
+
     public void ResetState()
     {
         Gear = 1; Rpm = config.idleRpm; cutTimer = 0f; Limiter = false; flare = 0f;
