@@ -14,6 +14,17 @@ public static class CarGlass
         return n == "glass" || n == "windows" || n == "windshield" || n.Contains("car_glass") || n.EndsWith("glass_01");
     }
 
+    // FIX-RD: the Lexyc16 930 / R34 glass is a generic Blender name ("Material.013", "Material"): accept a generic name only
+    // when it is a transparent, colourless, mostly clear glTF material (indicator / tail lenses are tinted and stay).
+    static bool IsGenericGlass(Material m)
+    {
+        if (m.renderQueue < 3000 || !System.Text.RegularExpressions.Regex.IsMatch(m.name, @"^Material(\.\d+)?( \(Instance\))?$")) return false;
+        if (!m.HasProperty("baseColorFactor")) return false;
+        Color c = m.GetColor("baseColorFactor");
+        Color.RGBToHSV(c, out _, out float sat, out _);
+        return c.a <= 0.3f && sat < 0.1f;
+    }
+
     static Material Mat()
     {
         if (shared) return shared;
@@ -38,7 +49,7 @@ public static class CarGlass
         {
             var mats = r.sharedMaterials; bool changed = false;
             for (int i = 0; i < mats.Length; i++)
-                if (mats[i] && mats[i] != shared && IsGlass(mats[i].name)) { mats[i] = Mat(); changed = true; }
+                if (mats[i] && mats[i] != shared && (IsGlass(mats[i].name) || IsGenericGlass(mats[i]))) { mats[i] = Mat(); changed = true; }
             if (changed) r.sharedMaterials = mats;
         }
     }

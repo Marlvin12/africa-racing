@@ -545,7 +545,9 @@ public class RaceHUD : MonoBehaviour
     /// <summary>The credits line on the results screen (count-up), for tests.</summary>
     public string CreditsText => creditsText ? creditsText.text : "";
     /// <summary>One string per visible results row ("POS|#|DRIVER|TEAM|TIME|BEST|FL"), for tests.</summary>
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
     public readonly List<string> ResultRowsText = new List<string>();
+#endif
 
     void BuildResults(Transform root)
     {
@@ -662,7 +664,9 @@ public class RaceHUD : MonoBehaviour
         float fastest = float.MaxValue;
         foreach (var row in rows) if (row.racer.Laps.BestLap > 0f) fastest = Mathf.Min(fastest, row.racer.Laps.BestLap);
         float lead = rows.Count > 0 ? rows[0].time : 0f;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         ResultRowsText.Clear();
+#endif
         for (int i = 0; i < MaxRows; i++)
         {
             bool on = i < rows.Count;
@@ -687,7 +691,9 @@ public class RaceHUD : MonoBehaviour
             }
             rowBg[i].color = r.isPlayer ? PaletteUI.Text : PaletteUI.A(PaletteUI.GlassRaised, i % 2 == 0 ? 0.6f : 0.25f);
             flChip[i].gameObject.SetActive(fl);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             ResultRowsText.Add(string.Join("|", vals) + (fl ? "|FL" : ""));
+#endif
         }
     }
 

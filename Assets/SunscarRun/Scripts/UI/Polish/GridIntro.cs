@@ -16,7 +16,11 @@ public class GridIntro : MonoBehaviour
     /// <summary>Set by MainMenu.StartQuickRace; consumed by the next race scene load.</summary>
     public static bool Pending;
     /// <summary>Tests: never play the intro.</summary>
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
     public static bool Skip;
+#else
+    public const bool Skip = false;
+#endif
     public static bool Active => instance;
     static GridIntro instance;
 

@@ -18,7 +18,11 @@ public class ScreenTransition : MonoBehaviour
     public static ScreenTransition Instance { get; private set; }
     public static bool Busy => Instance && Instance.busy;
     /// <summary>Tests / batch captures: skip the 0.8 s readable-tip hold on the loading card.</summary>
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
     public static bool FastMode;
+#else
+    public const bool FastMode = false;
+#endif
 
     CanvasGroup fadeGroup, loadGroup;
     RectTransform band;

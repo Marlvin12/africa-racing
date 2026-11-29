@@ -41,7 +41,7 @@ public class MinimapView : MonoBehaviour
         var mask = maskImg.gameObject.AddComponent<Mask>(); mask.showMaskGraphic = false;
 
         var pts = path ? path.points : new Vector3[0];
-        var tex = BakeTexture(pts, TexSize, out worldBounds);
+        var tex = bakedTex = BakeTexture(pts, TexSize, out worldBounds);
         mapRt = UIShapes.RT(maskImg.transform, "Map", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(d - 8f, d - 8f));
         map = mapRt.gameObject.AddComponent<RawImage>();
         map.texture = tex; map.raycastTarget = false;
@@ -74,6 +74,9 @@ public class MinimapView : MonoBehaviour
     }
 
     Vector2 WorldToTex01(Vector3 p) => new Vector2((p.x - worldBounds.xMin) / worldBounds.width, (p.z - worldBounds.yMin) / worldBounds.height);
+
+    Texture2D bakedTex;
+    void OnDestroy() { if (bakedTex) Destroy(bakedTex); }   // FIX-RD: baked per race load; free it with the HUD
 
     void LateUpdate()
     {
