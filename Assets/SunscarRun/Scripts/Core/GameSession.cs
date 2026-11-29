@@ -44,7 +44,7 @@ public static class GameSession
         get => UnityEngine.Mathf.Clamp01(UnityEngine.PlayerPrefs.GetFloat(VolumeKey, 1f));
         set { UnityEngine.PlayerPrefs.SetFloat(VolumeKey, UnityEngine.Mathf.Clamp01(value)); UnityEngine.PlayerPrefs.Save(); ApplySettings(); }
     }
-    public static void ApplySettings() => UnityEngine.AudioListener.volume = MasterVolume;
+    public static void ApplySettings() { UnityEngine.AudioListener.volume = MasterVolume; GameSettings.Apply(); }
 
     /// <summary>Cornering catch-up band on/off (calibration runs turn it off).</summary>
     public static bool CatchUp = true;

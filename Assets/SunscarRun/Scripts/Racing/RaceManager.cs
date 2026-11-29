@@ -125,6 +125,7 @@ public class RaceManager : MonoBehaviour
             if (r.isPlayer || (car && r.GetComponent<CarController>() == car)) PlayerRacer = r;
         }
         if (!car && PlayerRacer) car = PlayerRacer.GetComponent<CarController>();
+        GameSettings.ApplyAssists(car);   // D2 Settings → Assists (only when the player changed them)
         if (car && GameSession.Paint.HasValue)
         {
             var paint = car.GetComponent<CarPaint>();

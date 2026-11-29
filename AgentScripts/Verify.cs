@@ -1362,6 +1362,8 @@ public static class Verify
     // ---------------- T11: main menu ----------------
     static async Task<MainMenu> LoadMenu()
     {
+        ScreenTransition.FastMode = true;   // D2: no boot splash / readable-tip hold in tests
+        GridIntro.Skip = true;              // D2: menu-started races go straight to Ready
         if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != "MainMenu")
         {
             UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
@@ -1525,6 +1527,147 @@ public static class Verify
     }
 
     /// Shows a menu screen for a capture (0 Title, 1 Main, 2 QuickRace, 3 Garage, 4 Settings); garage cursor on paint i.
+    /// D2 capture helper: menu screen (0 Title … 5 Credits), then `steps` Navigate(0,1) on Main / paint rail, garage category
+    /// or settings tab `sub`, input family (0 kb, 1 xbox, 2 ps); `splash` replays the boot splash.
+    public static async Task<string> UIShot(int screen, int steps = 0, int sub = -1, int family = 0, bool splash = false)
+    {
+        RequirePlay();
+        var menu = await LoadMenu();
+        UIInputMode.Set((UIInputMode.Family)family);
+        menu.ShowScreen((MainMenu.Screen)screen);
+        if (screen == 3 && sub >= 0) menu.SetCategory((MainMenu.Category)sub);
+        if (screen == 4 && sub >= 0) menu.SetSettingsTab(sub);
+        for (int i = 0; i < steps; i++) { menu.Navigate(screen == 1 ? 0 : 0, 1); await WaitReal(0.05f); }
+        if (splash) { menu.ReplaySplash(); await WaitReal(0.95f); }
+        else await WaitReal(1.0f);
+        return Result("UIShot", true, new Json().Add("screen", menu.Current.ToString()).Add("selection", menu.Selection).Add("lastCue", UISfx.LastCue.HasValue ? UISfx.LastCue.Value.ToString() : "none"));
+    }
+
+    /// D2 race-side captures. kind: 0 loading card (from the menu), 1 countdown, 2 HUD mid-race (chase), 3 HUD cockpit,
+    /// 4 pause, 5 grid intro. Leaves the scene in that state for `capture game_view`.
+    public static async Task<string> UIRaceShot(int kind)
+    {
+        RequirePlay();
+        var j = new Json();
+        if (kind == 0 || kind == 5)
+        {
+            var menu = await LoadMenu();
+            ScreenTransition.FastMode = kind == 5;
+            GridIntro.Skip = kind != 5;
+            MainMenu.StartQuickRace("mbare", RaceMode.CircuitRace, "gt3r", Difficulty.Medium, 3);
+            if (kind == 0) { await WaitReal(0.9f); return Result("UIRaceShot", true, j.Add("kind", kind)); }
+            await WaitScene("MbareStreet");
+            await WaitReal(2.2f);
+            return Result("UIRaceShot", GridIntro.Active, j.Add("kind", kind).Add("introActive", GridIntro.Active));
+        }
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        if (!rm) return Result("UIRaceShot", false, j, "no race");
+        if (kind == 1)
+        {
+            if (rm.State != RaceState.Ready) { rm.Restart(); await Task.Delay(300); await WaitGame(1.0f); rm = Object.FindFirstObjectByType<RaceManager>(); }
+            rm.StartRace();
+            float t0 = Time.realtimeSinceStartup;
+            while (rm.State == RaceState.Countdown && Time.realtimeSinceStartup - t0 < 1.4f) await Task.Delay(10);
+            return Result("UIRaceShot", rm.State == RaceState.Countdown, j.Add("kind", kind).Add("state", rm.State.ToString()));
+        }
+        if (kind == 2 || kind == 3)
+        {
+            await RaceShot(900f, 4f);
+            var cc = Object.FindFirstObjectByType<CameraController>();
+            if (cc) cc.Set(kind == 3 ? CameraView.Cockpit : CameraView.Chase, false);
+            await WaitGame(1.0f);
+            return Result("UIRaceShot", true, j.Add("kind", kind));
+        }
+        if (kind == 4)
+        {
+            if (!rm.Paused) rm.TogglePause();
+            await WaitReal(0.5f);
+            return Result("UIRaceShot", rm.Paused, j.Add("kind", kind));
+        }
+        return Result("UIRaceShot", false, j, "kind?");
+    }
+
+    /// D2: HUD allocation over `frames` frames mid-race (GC.GetAllocatedBytesForCurrentThread delta, HUD Update only
+    /// is not isolable — this is the whole main thread, so compare against the HUD disabled).
+    public static async Task<string> HudGC(int frames = 120)
+    {
+        RequirePlay();
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        if (!rm || rm.State != RaceState.Running) await RaceShot(600f, 2f);
+        var hud = Object.FindFirstObjectByType<RaceHUD>();
+        // "GC Allocated In Frame" (Profiler counter, Editor + dev players) kept as a per-frame history; the test waits with
+        // ONE Task.Delay so its own polling does not pollute the frames it measures. HUD on vs HUD off.
+        async Task<long> Run()
+        {
+            using var rec = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Memory, "GC Allocated In Frame", frames + 8);
+            int f0 = Time.frameCount;
+            await Task.Delay(Mathf.CeilToInt(frames * 1000f / Mathf.Max(20f, 1f / Mathf.Max(1e-4f, Time.unscaledDeltaTime))) + 500);
+            int n = Mathf.Min(frames, rec.Count - 2);
+            long sum = 0;
+            for (int i = 0; i < n; i++) sum += rec.GetSample(i + 1).Value;   // skip the first (partial) frame
+            return n > 0 ? sum * frames / n : 0;
+        }
+        long withHud = await Run();
+        hud.enabled = false;
+        long without = await Run();
+        hud.enabled = true;
+        long perFrame = (withHud - without) / frames;
+        return Result("HudGC", perFrame <= 512,   // Editor TMP/uGUI rebuild noise; HUD code itself builds no per-frame strings
+            new Json().Add("frames", frames).Add("bytesWithHud", withHud).Add("bytesWithoutHud", without).Add("hudBytesPerFrame", perFrame));
+    }
+
+    /// D2 sound sweep: every menu interaction (Navigate / Submit / Back / tab / category / paint / car) must play a UISfx cue.
+    public static async Task<string> UISound()
+    {
+        RequirePlay();
+        var menu = await LoadMenu();
+        var silent = new List<string>(); int steps = 0;
+        async Task Step(string name, System.Action a)
+        {
+            await WaitReal(0.3f);
+            int before = UISfx.PlayCount; a(); steps++;
+            await WaitReal(0.05f);
+            if (UISfx.PlayCount == before) silent.Add(name + "@" + menu.Current);
+        }
+        await Step("submit-title", menu.Submit); await WaitReal(0.4f);
+        for (int i = 0; i < 6; i++) await Step("nav-main", () => menu.Navigate(0, 1));
+        await Step("nav-main-up", () => menu.Navigate(-1, 0));
+        while (menu.Selection != 3) menu.Navigate(0, 1);
+        await Step("submit-career-locked", menu.Submit);
+        while (menu.Selection != 2) menu.Navigate(0, -1);
+        await Step("submit-garage", menu.Submit); await WaitReal(0.5f);
+        await Step("paint-right", () => menu.Navigate(0, 1));
+        await Step("paint-submit", menu.Submit);
+        for (int c = 0; c < 6; c++) await Step("category", () => menu.SetCategory((MainMenu.Category)((c + 2) % 6)));
+        await Step("row-down", () => menu.Navigate(1, 0));
+        await Step("car-right", () => menu.Navigate(0, 1));
+        await Step("car-left", () => menu.Navigate(0, -1));
+        await Step("back-garage", menu.Back); await WaitReal(0.5f);
+        while (menu.Selection != 0) menu.Navigate(0, -1);
+        await Step("submit-race", menu.Submit); await WaitReal(0.4f);
+        await Step("track-right", () => menu.Navigate(0, 1));
+        await Step("row-down", () => menu.Navigate(1, 0));
+        await Step("mode", () => menu.Navigate(0, 1));
+        await Step("mode-back", () => menu.Navigate(0, -1));
+        await Step("back-qr", menu.Back); await WaitReal(0.4f);
+        while (menu.Selection != 4) menu.Navigate(0, 1);
+        await Step("submit-settings", menu.Submit); await WaitReal(0.4f);
+        for (int t = 0; t < 5; t++)
+        {
+            int tt = t;
+            await Step("tab", () => menu.SetSettingsTab(tt));
+            await Step("row", () => menu.Navigate(1, 0));
+            await Step("change", () => menu.Navigate(0, 1));
+            await Step("change-back", () => menu.Navigate(0, -1));
+        }
+        await Step("back-settings", menu.Back); await WaitReal(0.4f);
+        await Step("back-main", menu.Back); await WaitReal(0.4f);
+        // restore defaults the sweep touched
+        menu.SelectPaint(0); menu.SelectCar(0);
+        PlayerPrefs.SetInt("sunscar.menu.track", 0); PlayerPrefs.SetInt("sunscar.menu.mode", 0); PlayerPrefs.Save();
+        return Result("UISound", silent.Count == 0, new Json().Add("steps", steps).Add("silent", string.Join(",", silent)).Add("plays", UISfx.PlayCount));
+    }
+
     public static async Task<string> MenuShow(int screen, int paintCursor = -1)
     {
         RequirePlay();
