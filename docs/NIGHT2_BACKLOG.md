@@ -20,7 +20,7 @@ Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
       barrier, rising hills; per-track haze/fog colour script; dirt bands + contact shadows at wall/building bases;
       fix black grass alpha) — top-3 items of the doc
 - [~] R-N1 (started 16:4x) — Review gate (scores re-rated by the reviewer against the doc's rubric with captures)
-- [~] N1b — Realistic trees + houses asset fetch (owner 16:31: trees look fake — primitive umbrella/lollipop trees; houses are coloured blocks) → SketchfabStaging/realism, SCENERY_ART_DIRECTION '## N1b realism assets' (no Unity)
+- [x] N1b (done 17:0x: 88 MB CC-BY; stone pines, rainforest broadleaf + ferns, woodland, rondavel, 2nd acacia, Mbare tin-roof/plaster houses, shops, balcony flats) — Realistic trees + houses asset fetch (owner 16:31: trees look fake — primitive umbrella/lollipop trees; houses are coloured blocks) → SketchfabStaging/realism, SCENERY_ART_DIRECTION '## N1b realism assets' (no Unity)
 - [ ] N3 — Skylines + landmarks (replace primitive skylines: layered ridges, real Table Mountain + flowing tablecloth,
       Lion's Head/Signal Hill, VicFalls separate cascades + rock + visible spray column, Mbare Kopje + CBD silhouette,
       Savanna kopjes/baobab groves at a waterhole); landmark visible from every braking zone (helper reports gaps)

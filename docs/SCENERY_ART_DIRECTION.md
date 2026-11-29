@@ -706,3 +706,107 @@ Use cutoff 0.35 for dry grass and 0.3 for the grass pack. `veg_grass_pack` also 
 - the leaves and grass show no black cards or fringes;
 - the acacia leaves clip correctly (`MASK`);
 - the Table Mountain skirt is hidden.
+
+## N1b realism assets
+
+Written 2026-11-29 (task N1b). The owner says the trees look fake (sphere/flattened-sphere canopies on cylinder trunks) and the houses are coloured blocks. This pass finds, downloads and preps realistic replacements and stages the C# key table. **Nothing here has run in Unity; nothing in `Assets/` changed.**
+
+**Files**
+- Downloads: `SketchfabStaging/realism/*.glb` (16 kept, 88 MB downloaded in all, 3 rejected and deleted). Licence, author and URL per file: `SketchfabStaging/realism/CREDITS.txt` (every model is **CC BY 4.0**, page licence checked through the API at download time); per-model metadata in `_meta/`, inspection reports in `_inspect/` and `_inspect_prepped/`, flat previews in `_renders/` and `_renders_prepped/`.
+- Prepped copies (what goes into `Assets/`): `SketchfabStaging/realism/prepped/` (29 files, 67 MB, textures ≤ 1K).
+- Scripts: `AgentScripts/Staging/Realism/` — `search.py` (likes-sorted, CC0/CC-BY only), `thumbs.py`, `userlist.py`, `download_realism.py` (≤ 250 MB, stops < 6 GB free), `prep_realism.py` (split, thin, decimate, zcap, keyed alpha, MASK, tint; reproducible), `RealismAssets.cs` (key table + roles + `Place`), `check.sh` (compile check: **COMPILE OK** with the current `BuildScene.cs`, editor defines).
+
+### 1. Inventory: what is still built from primitives
+
+Counts are from the code (seeded scatter, so "≈" where a loop's hit rate depends on keep-out rejects).
+
+| Track | Builder (BuildScene.cs) | Recipe | What it makes | Count | Model today? |
+|---|---|---|---|---|---|
+| Cape Town | `CtDress` → local `Pine(h)` | cylinder trunk + 2 squashed spheres | umbrella pines: switchbacks (step 16), hairpin (14), cliff road (22), waterfront (30) both sides; infield 220×40 %; south hills 160×50 % | ≈ 250–300 | only the first **30 near** ones use `umbrella_pine`; everything else is the lollipop |
+| Cape Town | `CtDress` → `Shrub(s)` | squashed sphere + protea sphere | fynbos: every 3.5 m along the whole lap, 0–30 m, plus infield/south | ≈ 1,500+ | none |
+| Cape Town | `CtDress` Bo-Kaap block | 7 cubes per house (box, parapet, band, door, windows) | 2-storey terraces both sides of the Bo-Kaap sector (every 3rd sample) + kramat (cube + sphere dome) | ≈ 30–50 | none (the 8 *upper* blocks use `bokaap_block`) |
+| Cape Town | Waterfront / Chapman's | cubes, cylinders | clock tower, wheel, silo, cranes, 8 boats, cliff slabs, 60 sphere boulders | — | landmarks, not in N1b scope (cliff: see `rockcliff`) |
+| Victoria Falls | `VfDress` → `Palm(h)` | cylinder + 7 cube fronds | rainforest palms after the 40-model cap | most of the 30 % palm share | `palm_date`/`palm_coconut` for 40 |
+| Victoria Falls | `VfDress` → `Broadleaf()`, `Ebony()` | cylinder + 1–2 spheres | rainforest canopy (5.5–9 m steps over 2068–2580 + straight + 410–640) | ≈ 250 | none |
+| Victoria Falls | `VfDress` → `Mopane(h)` | sphere shrub, or cylinder + 2 spheres | mopane woodland 640–2068 (7 m + 14 m steps) + 160 infield | ≈ 450 | 8 acacias only |
+| Victoria Falls | `VfDress` flame lilies | thin cylinder + sphere | 120 | 120 | none (keep: tiny) |
+| Victoria Falls | `VfDress` hotel / border booth | cubes + cylinder colonnade | 1 hotel, booths | 3 | none |
+| Victoria Falls | `VfDress` → `Baobab()` | cylinders + spheres | fallback only | 0–2 | `baobab` models |
+| Mbare | `MbDress` → `Tree(false)` | 3 cylinders + 5 spheres | flamboyants (Rufaro 860/930/1000, Kopje 2000/2110, …) | ≈ 6–10 | none |
+| Mbare | `MbDress` → `Tree(true)`, `House()`, `Flats()` | spheres / cubes | fallbacks only (jacaranda, township modules, flats models exist) | 0 | yes — but the township "modules" are primer cubes and read as blocks |
+| Mbare | `Mbare()` CBD `Box(...)`, kopje spheres | cubes, spheres | fallback towers / the kopje | 0 towers / 1 kopje | towers: `cbd_tower_*` |
+| Savanna | `Savanna()` → `Acacia()` via `AcaciaAny` | cylinder + 3 squashed spheres | **LOD1 of every model acacia** + fallback | 70 scatter + ≈ 40 run-off | `acacia` LOD0 only — the lollipop shows from mid-distance on |
+| Savanna | `Kopje()`, "Mountain" | spheres | kopjes / backdrop | 30 / 26 | boulders over kopjes; mountains are §5 work |
+
+Sketchfab models already in use (from `docs/CREDITS.md`): jacaranda (RokoSama), acacia (evolveduk), baobab ×2, candelabra, date palm (PlantCatalog), coconut palm (evolveduk), umbrella pine (rhcreations), bush pack (lolipop_1707), Modular Slums, double-brick / jade flats (novusod), urban city pack, Mediterranean kit (Bo-Kaap upper blocks), European pack, plus N1's acacia_african / acacia_lowpoly / grass clump (staged).
+
+### 2. Chosen models
+
+| Key (RealismAssets) | Prepped file | Source (author, CC BY 4.0) | Real size used | Tris LOD0 / LOD1 | Why |
+|---|---|---|---|---|---|
+| `stone_pine` | tree_pine_kcisa(+_lod1) | "KCISA … 소나무 (Fine Tree)" — kcisameta | H 13 m | 6.0k / 1.9k | flat, layered crown on a bare leaning trunk = Italian stone pine; alpha-cut needles |
+| `umbrella_pine` (existing) | + tree_umbrella_pine_lod1 | "Umbrella Pine" — rhcreations | H 12 m | 13.2k / 5.3k | second silhouette; now has a LOD1 so it can replace every primitive pine |
+| `thorn_acacia` | tree_acacia_lexram(+_lod1) | "AcaciaTree" — lex_ram | H 9 m | 13.1k / 5.1k | wide flat-topped umbrella thorn; leaves keyed from white → MASK, olive grade |
+| `broadleaf_a/_b` | tree_broadleaf_a/_b(+_lod1) | "Trees (low-Poly, 4k Tris / Tree)" — Sereib | H 10 / 9 m | 4.7k / 1.9k | photo-textured broadleaf: Mbare yard trees, VF woodland |
+| `flamboyant_a/_b` | same files | Sereib, leaf channel painted `LeafFlamboyant` | H 9 / 8.5 m | 4.7k / 1.9k | spreading crown + flame-red grade = Delonix regia |
+| `canopy_a/_b` | tree_canopy_a/_b(+_lod1) | "Two Deciduous Trees (low-Poly)" — Sereib | H 15 / 14 m | 9.0k / 3.1k | dense, droopy rainforest canopy (waterberry / fig / ebony) |
+| `woodland_tree` | tree_woodland(+_lod1) | "Acacia" (SpeedTree, Forest Riders) — scadl | H 9 m | 2.7k / 1.1k | open, rounded mopane / msasa silhouette, olive grade |
+| `rain_plant_1..5` | veg_broadleaf_plants | "Broadleaf plants pack" — lolipop_1707 | H 0.9 m | 0.2–0.3k | rainforest floor |
+| `rain_fern` | veg_fern | "Realistic HD Common polypody fern (43/55)" — PlantCatalog | H 1.0 m | 1.2k | rainforest floor |
+| `fynbos_shrub` | veg_fynbos_lupine(+_lod1) | "Realistic HD Yellow bush lupine (21/25)" — PlantCatalog | H 1.1 m (×0.8–1.9) | 2.7k / 0.7k | dense grey-olive mound = fynbos mass |
+| `fynbos_protea` | veg_fynbos_bottlebrush(+_lod1) | "Realistic HD Bottlebrush rigidus (6/20)" — PlantCatalog | H 1.4 m | 4.1k / 1.5k | red flower heads = pincushion / protea accent |
+| `fynbos_restio` | veg_fynbos_rosemary | "Realistic HD Rosemary willow (31/99)" — PlantCatalog | H 0.9 m | 2.7k | fine, upright, restio-like texture |
+| `tin_house` | bld_slum_house | "Slum House" — akshathrao26 | real metres (6.9 × 3.4 × 5.8 m) | 5.8k | single-storey plastered house, corrugated tin roof, meter box, door |
+| `plaster_house` | bld_favela_house | "Favela brasileira" — iagoDev | H 7.6 m | 0.8k | 2-storey brick + plaster, flat roof; plaster channel (primer) takes Palette colours |
+| `brick_shop` | bld_brick_shop | "Brick Shop Building" — Fridqeir | H 7.4 m | 1.9k | 2-storey brick shopfront |
+| `trading_store` | bld_trading_store | "Low-Poly Street house" — FenixST | H 6.5 m (≈ 21 m wide) | 1.1k | parapet-front general dealer with veranda; sign reads the fictional "KANOPADO STORE" |
+| `panel_flats` | bld_panel_flats | "Soviet panel house built in the 1970s" — UnkaII | H 15.5 m, 41 m long | 4.1k | 5-storey balcony block cut to 3 entrances (gable mirrored onto the cut); Harare low-rise flats |
+| `rondavel` | bld_rondavel_hut(+_lod1) | "Hut with Thatched Pointed Roof" — rhcreations | H 5.6 m (≈ 7 m Ø) | 10.1k / 2.3k | thatched rondavel: lodge chalets, curio village |
+
+**Not found (honest gaps).**
+- **Bo-Kaap houses.** No CC-BY flat-roofed, parapeted, pastel terrace exists on Sketchfab (searched bo-kaap, Cape Town, Cape Dutch, terraced/row/town houses, Havana, Lisbon, Mexican, Greek, Portuguese, colonial, stucco, pastel). Stand-in: `plaster_house` (flat roof, plaster channel) painted with the six `BoKaap*` pastels via the `bokaap_terrace` role. Next best: a small hand-made kit (box + parapet + the HD `precast_concrete_wall` plaster with a pastel tint + real door/window meshes) — still better than flat colours.
+- **Mopane, msasa, marula, protea, restio, Cape Dutch gables**: no species models. Stand-ins as listed.
+- **Royal poinciana (flamboyant)** exists from PlantCatalog but the lightest variant is 81k tris; the tinted Sereib broadleaf is used instead.
+- Rejected after download: *Modular Havana Street kit* (facades are single quads with derelict, AI-looking photo textures and shop lettering), *Mexican House 3/4* (textures are Google-Maps screenshots plus a poster: third-party imagery).
+
+### 3. Replacement table
+
+Use `RealismAssets.Place(role, pos, yawDeg, rng, index, parent, scaleCap)`; it returns null when nothing is imported, so the existing primitive call stays as the `else`. Pass a running `index` so neighbours use different variants. Keep every existing keep-out rule: trees through `SceneryAssets.KeepOutViolations(go, Clear, 3.2f)` (crowns may overhang above 3.2 m), buildings with `below = 4.5f`.
+
+| Builder | Replace with role | Keys (variants) | Scale | Yaw | Tint | Notes |
+|---|---|---|---|---|---|---|
+| CT `Pine(h)` (all, not only the first 30) | `cape_pine` | stone_pine, umbrella_pine | 0.8–1.2 (≈ 10–15 m) | random | needles pre-graded | groups of 1–3, one hero per group (§2 p.9); `Fits(p, 6.5f)` as today; drop the 30-model cap |
+| CT `Shrub(s)` | `cape_fynbos` | fynbos_shrub ×2, fynbos_restio, fynbos_protea | 0.8–1.9 | random | pre-graded grey-olive | **density down**: 1 per 8–10 m in 0–25 m (clusters of 3–5), the old 3.5 m step only for `bush_small_*` + grass cards; protea ≤ 1 in 4 |
+| CT Bo-Kaap terrace cubes | `bokaap_terrace` | plaster_house | 0.95–1.0 | street-facing (`face`) | 6 BoKaap pastels cycled | front = +Z; check width (≈ 6 m at H 7.6) against the 3-sample spacing; kramat stays |
+| VF `Broadleaf()` / `Ebony()` | `vf_canopy` | canopy_a, canopy_b, broadleaf_a | 0.75–1.15 (≈ 11–17 m) | random | LeafRainforest | near band (d < 25 m) shadows on; far band shadows off |
+| VF `Palm(h)` fallback | `vf_palm` | palm_date, palm_coconut | 0.85–1.15 | random | — | lift the 40-palm cap (both have LOD via cull only; add a LOD1 later if the frame cost shows) |
+| VF rainforest floor (new) | `vf_understorey` | rain_plant_1..5, rain_fern | 0.9–1.8 | random | — | 2–3 per canopy tree within 4 m of its trunk; no shadows; flame lilies stay |
+| VF `Mopane(h)` h ≥ 3 | `vf_mopane` | woodland_tree ×2, broadleaf_b, thorn_acacia | 0.65–1.1 (≈ 6–10 m) | random | LeafOlive | groves of 3–7 with gaps (§3.3) |
+| VF `Mopane(h)` h < 3 | `vf_mopane_shrub` | bush_medium_1/3, bush_big_2 (existing) | 0.8–1.3 | random | — | |
+| VF hotel colonnade (extra) / curio village | `vf_lodge`, `vf_town_shop` | rondavel; trading_store, brick_shop | 0.9–1.1 / 1 | random / road-facing | — | 4–6 rondavels as a lodge cluster near the hotel terrace; one store by the border post |
+| Mbare `Tree(false)` flamboyants | `mbare_flamboyant` | flamboyant_a/_b | 0.9–1.1 | random | LeafFlamboyant (default paint) | same keep-out as model jacarandas (trunk ≥ 5 m from the wall) |
+| Mbare roofscape / yards (§3.1) | `mbare_house`, `mbare_yard_tree` | tin_house ×2, plaster_house; broadleaf_a, woodland_tree, jacaranda, broadleaf_b | 0.95–1.05 / 0.7–1.0 | street-facing ± 4° / random | plaster ochre/mint/terracotta | replace the township-module houses in Flats/ZESA with `mbare_house`, 1 yard tree per ~6 plots |
+| Mbare shops (Kombi Rank, Market) | `mbare_shop` | brick_shop, trading_store | 1 | road-facing | — | the kiosk / township_shop modules stay for tuck shops |
+| Mbare `Flats()` | `mbare_flats` | panel_flats, flats_brick, flats_jade | 1 | road-facing (stagger ± 8 m in depth) | cream / pale green / as-is | the panel block is 41 m long: one per Flats slot instead of three 13 m pieces |
+| Savanna `AcaciaAny` LOD1 | — | pass the new key's own LOD1 | — | — | — | stop building the primitive LOD1 (`extraLod1`) once `thorn_acacia` / `acacia` LOD1s exist; mix keys with role `savanna_acacia` |
+
+**LOD / cull settings** (in the spec rows): LOD1 at 0.12 screen height (≈ 95 m for a 13 m tree at FOV 60°), cull 0.010–0.012 for trees (≈ 0.9–1.1 km), 0.02–0.03 for fynbos and understorey (≈ 30–50 m), 0.006–0.008 for buildings. Far groups (`Pines Far`, `Mopane Far`, `Canopy Far`, infield fills) should pass a tighter cull (0.02 ≈ 560 m) through a copy of the spec or a post-place `LODGroup` edit. All foliage is `MASK`, double-sided; `staticBatch = false` so the SRP Batcher draws the repeats. For instancing, set `enableInstancing` on the imported (non-painted) glTF materials too (`Painted()` already does it for painted ones).
+
+### 4. Perf estimate (visible triangles from the chase cam, worst corner)
+
+| Track | Main new load | Estimate | vs. today |
+|---|---|---|---|
+| Cape Town | ≈ 15 pines at LOD0 (avg 9k) + ≈ 150 at LOD1 (avg 3.5k); ≈ 25 fynbos (avg 1.5k); ≈ 40 terraces × 0.8k | ≈ 0.75 M tris, +≈ 400 draw calls | today ≈ 0.2 M (merged primitives, few draws) |
+| Victoria Falls | ≈ 20 canopy LOD0 (9k) + ≈ 100 LOD1 (3k); ≈ 150 woodland (avg 1.5k); ≈ 60 understorey (0.5k) | ≈ 0.75 M tris, +≈ 450 draws | today ≈ 0.25 M |
+| Mbare | 6–10 flamboyants (4.7k), ≈ 12 houses (avg 4k), 3 flats (4.1k), shops | ≈ +0.12 M tris, +≈ 80 draws | small; Mbare's 16.7 ms p95 budget is the tightest, keep yard trees at cull 0.015 |
+| Savanna | `thorn_acacia` mixed 50/50 with `acacia`: ≈ 10 LOD0 (13k) + 60 LOD1 (5k) | ≈ 0.45 M tris (the old primitive LOD1 goes away) | moderate; if the frame cost shows, thin the acacia LOD0 to 0.5 in `prep_realism.py` |
+
+The prep script reproduces any copy with different thinning (`thin` fractions) in under a minute per model, so the budget can be tuned after the first profiled capture.
+
+### 5. Verify in Unity (Editor owner)
+
+Import `prepped/` into `Assets/SunscarRun/Art/Environment/Realism/<Family>/` (paths in `RealismAssets.cs`; the umbrella-pine LOD1 goes next to the existing pine in `TreeUmbrellaPine/`), copy each family's lines from `CREDITS.txt`, register, then capture each track at 10, 30 and 60 m and check:
+- leaves clip cleanly (no white cards on the acacia, no black fringes on the Sereib leaves);
+- building fronts face the street (+Z), and the panel-flats gable sits on the cut;
+- `plaster_house` takes the pastel or plaster paint on the plaster only;
+- add the new rows to `docs/CREDITS.md` ("In the game (scenery)"), marked modified.
