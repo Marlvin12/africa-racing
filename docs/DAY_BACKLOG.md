@@ -18,6 +18,6 @@ Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 - [ ] D4 (prep done ~10:05: Staging/Feel + docs/FEEL_GHOST_PLAN.md) — Camera & speed feel (research #3): look-into-corner, speed-based distance/FOV, wall avoidance, high-speed shake, motion blur excluding player car
 - [ ] D5 (prep done ~10:05: same plan; rewind = hold Backspace / pad B, 3 per race) — Time Trial ghost + 10 s rewind (research #2)
 - [ ] D6 (prep done ~10:40: Staging/Controls + docs/CONTROLS_ASSISTS_PLAN.md) — Controls & assists (research #4): rebindable InputActions, steering curve, rumble, Beginner/Standard/Pro assist presets, optional braking line
-- [ ] D7 — Quick wins from docs/RESEARCH_RACING_POLISH.md (pick the 5 highest-impact < 1 h items)
-- [ ] D8 — Drift scoring mode (research #5) — stretch
+- [ ] D7 (prep done: Staging/QuickWins, docs/QUICKWINS_DRIFT_PLAN.md) — Quick wins from docs/RESEARCH_RACING_POLISH.md (pick the 5 highest-impact < 1 h items)
+- [ ] D8 (prep done: Staging/Drift, same doc) — Drift scoring mode (research #5) — stretch
 - [ ] R-final (13:20–14:00) — regression on all 4 tracks, rebuild macOS app, git clean check, morning-style summary for the owner at the top of docs/OVERNIGHT_LOG.md ("Day summary")
