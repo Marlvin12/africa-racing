@@ -324,6 +324,29 @@ public static class BuildScene
         return sb.ToString();
     }
 
+    // D4: adds ChaseCamFeel / Speed FX Volume / SpeedLines to the four built race scenes without a full rebuild (same wiring as SetupRace).
+    public static string AddCameraFeel()
+    {
+        var sb = new System.Text.StringBuilder();
+        var prof = FeelBuild.EnsureProfile();
+        foreach (var path in new[] { "Assets/SunscarRun/Scenes/SavannaCircuit.unity", "Assets/SunscarRun/Scenes/MbareStreet.unity",
+                                     "Assets/SunscarRun/Scenes/VictoriaFalls.unity", "Assets/SunscarRun/Scenes/CapeTown.unity" })
+        {
+            var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+            var loop = Object.FindFirstObjectByType<RaceManager>();
+            var ctl = Object.FindFirstObjectByType<CameraController>();
+            var cam = Camera.main;
+            if (!loop || !ctl || !cam || !loop.car) { sb.AppendLine(path + ": missing RaceManager/CameraController/camera/car"); continue; }
+            var old = GameObject.Find("Speed FX Volume"); if (old) Object.DestroyImmediate(old);
+            var oldLines = cam.GetComponent<SpeedLines>(); if (oldLines) Object.DestroyImmediate(oldLines);
+            FeelBuild.SetupCameras(ctl.cameras[0], null, null, loop, prof);
+            FeelBuild.SetupSpeedFx(cam, loop.car, FeelBuild.SpeedLineMaterial(), prof);
+            EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
+            sb.AppendLine(path + ": feel on " + ctl.cameras[0].name + ", car " + loop.car.name);
+        }
+        return sb.ToString();
+    }
+
     static void SetupRace(CarController car, List<Checkpoint> cps, List<Racer> racers, List<CarController> allCars,
                           TrackPath trackPath, TrackConfig trackCfg, VolumeProfile post, float farClip)
     {
@@ -407,6 +430,11 @@ public static class BuildScene
         var audio = raceGo.AddComponent<RaceAudio>(); audio.loop = loop; audio.car = car;
         var world = raceGo.AddComponent<WorldAudio>(); world.loop = loop; world.car = car; world.config = EnsureWorldAudioConfig();
         fx.car = car; fx.loop = loop;
+        // D4 camera & speed feel (docs/FEEL_GHOST_PLAN.md §2): ChaseCamFeel + Perlin on the chase cam, speed blur + lines.
+        var feelProf = FeelBuild.EnsureProfile();
+        FeelBuild.SetupCameras(vcam, null, null, loop, feelProf);   // hood / cockpit unchanged (no CameraSpeedNoise)
+        FeelBuild.SetupSpeedFx(cam, car, FeelBuild.SpeedLineMaterial(), feelProf);
+        // D5 patch point: FeelBuild.SetupRaceFeel(loop);
         log.AppendLine($"par {loop.parSeconds}s for {loop.laps} laps");
 
         // ---------- quality, HDR ----------
@@ -6056,4 +6084,109 @@ public static class Phase23Assets
             sb.AppendLine((AssetDatabase.LoadAssetAtPath<GameObject>(kv.Value.glb) ? "ok      car " : "MISSING car ") + kv.Key + "  " + kv.Value.glb);
         return sb.ToString();
     }
+}
+
+// ===== D4 FeelBuild (from AgentScripts/Staging/Feel/Editor/FeelBuild.cs) =====
+// D4/D5 scene-builder helpers. `unity command script run` compiles BuildScene.cs as ONE file, so on integration paste this
+// class at the end of AgentScripts/BuildScene.cs (the way Phase23Assets / SceneryAssets were) and call it from SetupRace
+// (docs/FEEL_GHOST_PLAN.md §4 has the exact lines). Kept separate here so the staged code compiles on its own.
+
+public static class FeelBuild
+{
+    public const string ProfilePath = "Assets/SunscarRun/ScriptableObjects/CameraFeel.asset";
+    public const string GhostMatPath = "Assets/Generated/Feel/GhostMat.mat";
+    public const string BlurProfilePath = "Assets/Generated/Feel/SpeedBlurProfile.asset";
+    public const string NoisePath = "Packages/com.unity.cinemachine/Presets/Noise/Handheld_normal_mild.asset";
+
+    static void EnsureFolder(string path)
+    {
+        string dir = System.IO.Path.GetDirectoryName(path).Replace('\\', '/');
+        if (AssetDatabase.IsValidFolder(dir)) return;
+        string parent = System.IO.Path.GetDirectoryName(dir).Replace('\\', '/');
+        if (!AssetDatabase.IsValidFolder(parent)) EnsureFolder(dir);
+        AssetDatabase.CreateFolder(parent, System.IO.Path.GetFileName(dir));
+    }
+
+    /// <summary>The tuning asset, created with defaults only when missing (hand tuning survives rebuilds, like TrackConfig).</summary>
+    public const string SpeedLinePath = "Assets/Generated/Feel/SpeedLine.mat";
+    /// <summary>Additive URP particle material for the speed lines, created only when missing (never re-saves a shared
+    /// FX asset: re-creating Generated/Materials/Dust.mat while a scene is open drops that scene's dust references).</summary>
+    public static Material SpeedLineMaterial()
+    {
+        var m = AssetDatabase.LoadAssetAtPath<Material>(SpeedLinePath);
+        if (m) return m;
+        EnsureFolder(SpeedLinePath);
+        m = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit")) { name = "SpeedLine" };
+        m.SetFloat("_Surface", 1f); m.SetFloat("_Blend", 2f);
+        m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); m.SetFloat("_DstBlend", (float)BlendMode.One);
+        m.SetFloat("_ZWrite", 0f);
+        m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        m.renderQueue = (int)RenderQueue.Transparent;
+        m.SetColor("_BaseColor", new Color(1.2f, 1.2f, 1.2f, 1f));
+        var dust = AssetDatabase.LoadAssetAtPath<Material>("Assets/Generated/Materials/Dust.mat");
+        if (dust) m.SetTexture("_BaseMap", dust.GetTexture("_BaseMap"));
+        AssetDatabase.CreateAsset(m, SpeedLinePath);
+        return m;
+    }
+
+    public static CameraFeelProfile EnsureProfile()
+    {
+        var p = AssetDatabase.LoadAssetAtPath<CameraFeelProfile>(ProfilePath);
+        if (p) return p;
+        EnsureFolder(ProfilePath);
+        p = ScriptableObject.CreateInstance<CameraFeelProfile>();
+        AssetDatabase.CreateAsset(p, ProfilePath);
+        return p;
+    }
+
+    // D5: EnsureGhostMaterial + SetupRaceFeel come from AgentScripts/Staging/Feel/Editor/FeelBuild.cs with the ghost/rewind scripts.
+    /// <summary>Chase: Perlin (Handheld_normal_mild, gain 0 until speed) + ChaseCamFeel (replaces ChaseCamFX's FOV).
+    /// Hood / cockpit: Perlin + CameraSpeedNoise (cockpit × 0.5).</summary>
+    public static void SetupCameras(CinemachineCamera chase, CinemachineCamera hood, CinemachineCamera cockpit, RaceManager loop, CameraFeelProfile prof)
+    {
+        var noise = AssetDatabase.LoadAssetAtPath<NoiseSettings>(NoisePath);
+        CinemachineBasicMultiChannelPerlin Perlin(CinemachineCamera v)
+        {
+            var p = v.GetComponent<CinemachineBasicMultiChannelPerlin>() ?? v.gameObject.AddComponent<CinemachineBasicMultiChannelPerlin>();
+            p.NoiseProfile = noise; p.AmplitudeGain = 0f; p.FrequencyGain = 1f;
+            return p;
+        }
+        if (chase)
+        {
+            Perlin(chase);
+            var f = chase.GetComponent<ChaseCamFeel>() ?? chase.gameObject.AddComponent<ChaseCamFeel>();
+            f.profile = prof; f.loop = loop; f.ownFov = true;
+            var legacy = chase.GetComponent<ChaseCamFX>();
+            if (legacy) legacy.enabled = false;   // kept (Bind sets its car); ChaseCamFeel owns the FOV now
+        }
+        if (hood) { Perlin(hood); var n = hood.GetComponent<CameraSpeedNoise>() ?? hood.gameObject.AddComponent<CameraSpeedNoise>(); n.profile = prof; n.cockpit = false; }
+        if (cockpit) { Perlin(cockpit); var n = cockpit.GetComponent<CameraSpeedNoise>() ?? cockpit.gameObject.AddComponent<CameraSpeedNoise>(); n.profile = prof; n.cockpit = true; }
+    }
+
+    /// <summary>"Speed FX Volume" (global, priority 10, MotionBlur-only profile asset, weight driven by speed) + speed lines on
+    /// the rendering camera. lineMat: an additive particle material (BuildScene: FxMaterial("SpeedLine", 1.2f)).</summary>
+    public static void SetupSpeedFx(Camera cam, CarController car, Material lineMat, CameraFeelProfile prof)
+    {
+        EnsureFolder(BlurProfilePath);
+        AssetDatabase.DeleteAsset(BlurProfilePath);
+        var vp = ScriptableObject.CreateInstance<VolumeProfile>();
+        AssetDatabase.CreateAsset(vp, BlurProfilePath);
+        var mb = vp.Add<UnityEngine.Rendering.Universal.MotionBlur>(true);
+        mb.mode.value = prof.blurObjects ? UnityEngine.Rendering.Universal.MotionBlurMode.CameraAndObjects : UnityEngine.Rendering.Universal.MotionBlurMode.CameraOnly;
+        mb.quality.value = UnityEngine.Rendering.Universal.MotionBlurQuality.Low;
+        mb.intensity.value = prof.blurIntensity; mb.clamp.value = prof.blurClamp;
+        foreach (var c in vp.components) AssetDatabase.AddObjectToAsset(c, vp);
+        EditorUtility.SetDirty(vp);
+        var go = new GameObject("Speed FX Volume");
+        var vol = go.AddComponent<Volume>(); vol.isGlobal = true; vol.priority = 10f; vol.weight = 0f; vol.sharedProfile = vp;
+        var sb = go.AddComponent<SpeedBlurVolume>(); sb.profile = prof; sb.car = car;
+        if (cam)
+        {
+            var sl = cam.gameObject.AddComponent<SpeedLines>();
+            sl.profile = prof; sl.car = car; sl.material = lineMat; sl.cam = cam;
+        }
+        // CameraAndObjects needs per-object motion vectors on the player car (MeshRenderer default; make it explicit)
+        if (car) foreach (var r in car.GetComponentsInChildren<MeshRenderer>(true)) r.motionVectorGenerationMode = MotionVectorGenerationMode.Object;
+    }
+
 }

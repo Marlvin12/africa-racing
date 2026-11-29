@@ -6734,6 +6734,72 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 111405270}
   m_Mesh: {fileID: 4300000, guid: 3439eadc7c460454082af2722031b81f, type: 2}
+--- !u!1 &113048044
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 113048047}
+  - component: {fileID: 113048046}
+  - component: {fileID: 113048045}
+  m_Layer: 0
+  m_Name: Speed FX Volume
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &113048045
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 113048044}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 91c180528d5734d47ab3680a1c0b0cd5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SpeedBlurVolume
+  profile: {fileID: 11400000, guid: 044dc187e8ca14f5597c46a6fc4b3799, type: 2}
+  car: {fileID: 1497675773}
+  jumpMetres: 4
+  holdOffFrames: 3
+--- !u!114 &113048046
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 113048044}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 172515602e62fb746b5d573b38a5fe58, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.RenderPipelines.Core.Runtime::UnityEngine.Rendering.Volume
+  m_IsGlobal: 1
+  priority: 10
+  blendDistance: 0
+  weight: 0
+  sharedProfile: {fileID: 11400000, guid: 948a8f7e778db41e2999a6d863a9b59d, type: 2}
+--- !u!4 &113048047
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 113048044}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &115229775
 GameObject:
   m_ObjectHideFlags: 0
@@ -30618,6 +30684,8 @@ GameObject:
   - component: {fileID: 574108331}
   - component: {fileID: 574108330}
   - component: {fileID: 574108329}
+  - component: {fileID: 574108335}
+  - component: {fileID: 574108334}
   m_Layer: 0
   m_Name: Chase Cam
   m_TagString: Untagged
@@ -30699,7 +30767,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 574108327}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 20f03c92add5c4252bd78b16cec4b51a, type: 3}
   m_Name: 
@@ -30773,6 +30841,38 @@ Transform:
   m_Children: []
   m_Father: {fileID: 2033690209}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &574108334
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 574108327}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e4ee4b11c895f49d7ae872677b2a4aaf, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ChaseCamFeel
+  profile: {fileID: 11400000, guid: 044dc187e8ca14f5597c46a6fc4b3799, type: 2}
+  ownFov: 1
+  loop: {fileID: 1844963917}
+--- !u!114 &574108335
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 574108327}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 68bb026fafb42b14791938953eaace77, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Cinemachine::Unity.Cinemachine.CinemachineBasicMultiChannelPerlin
+  NoiseProfile: {fileID: 11400000, guid: 46965f9cbaf525742a6da4c2172a99cd, type: 2}
+  PivotOffset: {x: 0, y: 0, z: 0}
+  AmplitudeGain: 0
+  FrequencyGain: 1
+  m_NoiseOffsets: {x: 0, y: 0, z: 0}
 --- !u!1 &576533986
 GameObject:
   m_ObjectHideFlags: 0
@@ -107118,6 +107218,7 @@ GameObject:
   - component: {fileID: 1719238116}
   - component: {fileID: 1719238115}
   - component: {fileID: 1719238114}
+  - component: {fileID: 1719238119}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -107275,6 +107376,22 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1719238119
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1719238113}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5458352b7d596432a80ed372daff12e8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SpeedLines
+  profile: {fileID: 11400000, guid: 044dc187e8ca14f5597c46a6fc4b3799, type: 2}
+  car: {fileID: 1497675773}
+  material: {fileID: 2100000, guid: 08ab7f24e03d147ab8b78ca3caee319f, type: 2}
+  cam: {fileID: 1719238117}
 --- !u!1 &1720830495
 GameObject:
   m_ObjectHideFlags: 0
@@ -451074,3 +451191,4 @@ SceneRoots:
   - {fileID: 2033690209}
   - {fileID: 1189991659}
   - {fileID: 1844963918}
+  - {fileID: 113048047}
