@@ -78,7 +78,7 @@ public class ImpactFX : MonoBehaviour
                   new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.6f), new GradientAlphaKey(0f, 1f) });
         col.color = g;
         var r = go.GetComponent<ParticleSystemRenderer>();
-        r.renderMode = ParticleSystemRenderMode.Stretch; r.velocityScale = 0.05f; r.lengthScale = 2f;
+        r.renderMode = ParticleSystemRenderMode.Stretch; r.velocityScale = 0.05f; r.lengthScale = 2f; r.maxParticleSize = 0.05f;
         r.sharedMaterial = sparkMaterial;
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
         ps.Play();
@@ -94,6 +94,9 @@ public class ImpactFX : MonoBehaviour
     void Burst(Vector3 point, Vector3 normal, int count)
     {
         if (!sparks || count <= 0) return;
+        // No sparks within 1.5 m of the camera: one stretched spark streaks across the whole lens (R2.5).
+        var cam = Camera.main;
+        if (cam && (cam.transform.position - point).sqrMagnitude < 2.25f) return;
         var t = sparks.transform;
         t.SetPositionAndRotation(point, Quaternion.LookRotation(normal));
         sparks.Emit(count);
