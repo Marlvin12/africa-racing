@@ -5,7 +5,7 @@ Owner's ask (12:45): "run it overnight right after the final build" — Scenery 
 
 Rules (same as before): starts only after the day's R-final is committed · one Unity-driving agent at a time ·
 builder brief docs/TECH_PLAN.md §6.1, reviewer §6.4 · clean compile, 0 new console errors, Play-mode checks
-(Race3Laps per touched track; Mbare [420,2,3]), perf p95 ≤ 16.7 ms per track (AC power, no SunscarRun.app running),
+(Race3Laps per touched track; Mbare [420,2,3]), perf p95 ≤ 16.7 ms per track (AC power, no SunscarRun.app running — NEVER quit or kill the app yourself, the owner may be playing it; if it's running, log perf as invalid and re-measure later),
 commit per stage (no push), log lines in docs/OVERNIGHT_LOG.md · disk: run AgentScripts/disk_guardian.sh if < 5 GB,
 pause Unity work if < 2 GB · licence: CC0/CC-BY only, verify each Sketchfab model page licence before import, no
 ripped/game-extracted models, credit in docs/CREDITS.md · never delete the unverified worktrees ·
