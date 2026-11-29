@@ -1720,14 +1720,18 @@ public static class BuildScene
 
     static void MbText(Transform parent, string text, Vector3 pos, Quaternion rot, Vector2 size, Color color, float fontSize)
     {
-        var go = new GameObject("Sign " + text);
-        go.transform.SetParent(parent);
+        // T18: the TMP RectTransform's x/y were being reset to 0 (signs ended up at x = 0, y = 0, off their boards), so the
+        // text now sits at the origin of a plain Transform anchor that carries the pose.
+        var anchor = new GameObject("Sign " + text).transform;
+        anchor.SetParent(parent); anchor.SetPositionAndRotation(pos, rot);
+        var go = new GameObject("Text");
+        go.transform.SetParent(anchor, false);
         var t = go.AddComponent<TMPro.TextMeshPro>();
         t.text = text; t.fontSize = fontSize; t.color = color; t.fontStyle = TMPro.FontStyles.Bold;
         t.alignment = TMPro.TextAlignmentOptions.Center; t.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
         t.enableAutoSizing = true; t.fontSizeMin = 0.5f; t.fontSizeMax = fontSize;
         t.rectTransform.sizeDelta = size;
-        go.transform.SetPositionAndRotation(pos, rot);
+        t.rectTransform.localPosition = Vector3.zero; t.rectTransform.localRotation = Quaternion.identity;
         var r = go.GetComponent<MeshRenderer>(); r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = false;
         GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
     }
@@ -1943,18 +1947,22 @@ public static class BuildScene
         }
 
         // Billboard: posts + concrete board + accent border; TMP text on the road face.
-        void Billboard(string sector, float s, int side, string text, Material border, Color ink, float extra = 2f, float w = 9f)
+        // T18: bigger (12 × 3.8 m board centred 6.4 m up, was 9 × 2.8 at 5.6) so the text reads from the chase cam;
+        // `approach` angles the board ~50° toward oncoming traffic (braking-cue boards).
+        void Billboard(string sector, float s, int side, string text, Material border, Color ink, float extra = 2f, float w = 12f,
+                       float h = 3.8f, float y = 6.4f, bool approach = false, Material board = null)
         {
             var pos = Spot(s, side, extra, out var face);
+            if (approach) { Vector3 toRoad = face * Vector3.forward, tv = tan[Idx(WrapL(s, L))]; tv.y = 0; face = Quaternion.LookRotation((toRoad * 0.65f - tv.normalized * 0.76f).normalized); }
             if (!Settle(ref pos, face, w, 1.2f, face * Vector3.back)) return;
             MbBegin(sector, "Billboards");
             mbM = Matrix4x4.TRS(pos, face, Vector3.one);
-            foreach (float x in new[] { -w * 0.35f, w * 0.35f }) P(mBlack, mbCube, new Vector3(x, 2.2f, -0.25f), new Vector3(0.25f, 4.4f, 0.25f));
-            P(border, mbCube, new Vector3(0, 5.6f, 0), new Vector3(w + 0.5f, 3.3f, 0.3f));
-            P(concrete, mbCube, new Vector3(0, 5.6f, -0.05f), new Vector3(w, 2.8f, 0.3f));
+            foreach (float x in new[] { -w * 0.35f, w * 0.35f }) P(mBlack, mbCube, new Vector3(x, (y - h / 2f) / 2f, -0.25f), new Vector3(0.25f, y - h / 2f, 0.25f));
+            P(border, mbCube, new Vector3(0, y, 0), new Vector3(w + 0.5f, h + 0.5f, 0.3f));
+            P(board ?? concrete, mbCube, new Vector3(0, y, 0.06f), new Vector3(w, h, 0.3f));   // T18: board proud of the border on the road face (was buried behind it)
             mbM = Matrix4x4.identity;
-            MbText(signs, text, pos + face * new Vector3(0, 5.6f, 0.13f), face * Quaternion.Euler(0, 180f, 0), new Vector2(w - 0.4f, 2.6f), ink, 14f);
-            MbCount(sector, "billboards");
+            MbText(signs, text, pos + face * new Vector3(0, y, 0.26f), face * Quaternion.Euler(0, 180f, 0), new Vector2(w - 0.4f, h - 0.2f), ink, 20f);
+            MbCount(sector, approach ? "braking boards" : "billboards");
         }
         int crowdBlocks = 0;
         // 20-person block (2 rows × 10) facing the track at spot; merged into one moving mesh with a Crowd bob.
@@ -2092,6 +2100,12 @@ public static class BuildScene
             var cp = Spot(650f, 1, 3f, out var cf); CrowdBlock(S, cp, cf);
             cp = Spot(670f, 1, 3f, out cf); CrowdBlock(S, cp, cf);
             Billboard(S, 700f, 1, "KOMBI KING TYRES", mYel, Palette.ZimBlack, 6f);
+            // T18: braking-cue distance boards angled at the approach to the three braking zones
+            foreach (var (bs, bz) in new[] { (560f, "Matapi Hairpin"), (1100f, "Market Chicane"), (1570f, "Jacaranda Hairpin") })
+            {
+                Billboard(bz, bs - 100f, 1, "100", mRed, Palette.ZimBlack, 0.5f, 4.2f, 3.0f, 4.4f, true, mWhite);
+                Billboard(bz, bs - 50f, 1, "50", mRed, Palette.ZimBlack, 0.5f, 4.2f, 3.0f, 4.4f, true, mWhite);
+            }
         }
         // --- Rufaro / Stadium (760–1100): netball court + flamboyants inside, Rufaro bowl + floodlights outside ---
         {
@@ -2160,6 +2174,17 @@ public static class BuildScene
                 MbCount(S, "banner gantry");
             }
             foreach (var s in new[] { 1120f, 1175f, 1230f }) { var cp = Spot(s, s < 1200f ? -1 : 1, 3.5f, out var cf); CrowdBlock(S, cp, cf); }
+            // T18: tall market parasols behind the stalls (canopy 4.4 m) so the market reads over the 1.8 m Durawall
+            foreach (int side in new[] { -1, 1 })
+                for (int k = 0; k < 6; k++)
+                {
+                    var tm = tarps[k % tarps.Length];
+                    Place(S, "Market Parasols", "market parasols", Spot(1112f + k * 22f + (side > 0 ? 11f : 0f), side, 4.2f, out var pf), pf, 3.4f, 3.4f, () =>
+                    {
+                        P(mBark, mbCyl, new Vector3(0, 2.2f, 0), new Vector3(0.1f, 4.4f, 0.1f));
+                        P(tm, mbCone, new Vector3(0, 4.3f, 0), new Vector3(3.4f, 0.7f, 3.4f));
+                    });
+                }
         }
         // --- Kombi Rank (1250–1570, heading west at z ≈ 395): mural + ZESA poles inside (south), the rank outside (north) ---
         {
@@ -2215,6 +2240,8 @@ public static class BuildScene
             string S = "Jacaranda Hairpin";
             // inside of the hairpin = left; walk the inside of both legs
             for (int k = 0; k < 8; k++) { var pos = Spot(1575f + k * 16f, -1, 4.5f, out _); PlaceTree(S, pos, true); }
+            // T18: the avenue starts on the approach, on both sides, close behind the wall so the canopies overhang it
+            for (int k = 0; k < 6; k++) foreach (int sd in new[] { -1, 1 }) { var pos = Spot(1470f + k * 18f + (sd > 0 ? 9f : 0f), sd, 1.2f, out _); PlaceTree(S, pos, true); }
             TyreStacks(S, 1600f, 1690f, 1);
             { var cp = Spot(1630f, 1, 3f, out var cf); CrowdBlock(S, cp, cf, 15); cp = Spot(1650f, 1, 3f, out cf); CrowdBlock(S, cp, cf, 15); }
             Place(S, "Flags", "flags", Spot(1665f, 1, 2f, out var ff), ff, 3.5f, 0.5f, () => Flag(6f));
@@ -2245,7 +2272,7 @@ public static class BuildScene
         // --- Kopje Corner (1990–2140): SUNSCAR RUN billboard + giant flag inside, tyre wall + crowd + balancing rocks outside ---
         {
             string S = "Kopje Corner";
-            Billboard(S, 2040f, -1, "SUNSCAR RUN", mYel, Palette.ZimBlack, 3f, 11f);
+            Billboard(S, 2040f, -1, "SUNSCAR RUN", mYel, Palette.ZimBlack, 3f, 14f);
             Place(S, "Flags", "giant flag", Spot(2080f, -1, 3f, out var gf), gf, 7f, 1f, () =>
             {
                 P(concrete, mbCyl, new Vector3(0, 6f, 0), new Vector3(0.25f, 12f, 0.25f));
@@ -2785,22 +2812,34 @@ public static class BuildScene
     {
         var root = new GameObject("Mosi-oa-Tunya (the falls)").transform; root.SetParent(parent);
         float z0 = -430f, z1 = 450f, top = VfLipY + 0.5f, bot = -VfGorgeDepth + 4f;
+        // T18: streaks are periodic in v (integer cycles per tile) so the curtain can scroll downwards without a seam;
+        // the dark parts of a streak take the water-shadow tint so the sheet reads as falling water, not flat white.
         var streak = Tex("VfCascadeTex", 128, 128, (x, y) =>
         {
             float u = x / 128f * 6f + Mathf.PerlinNoise(x * 0.05f, 7f) * 0.8f, fr = u - Mathf.Floor(u);
             float gap = 0.40f + 0.07f * Mathf.SmoothStep(0f, 0.05f, fr) * (1f - Mathf.SmoothStep(0.80f, 0.86f, fr));   // cataracts separated by dark rock
             float col = Mathf.PerlinNoise(x * 0.6f, 3.7f) * 0.6f + Mathf.PerlinNoise(x * 2.1f, 9.1f) * 0.4f;
-            float along = Mathf.PerlinNoise(x * 0.7f, y * 0.05f);
-            float a = Mathf.Clamp01(Mathf.SmoothStep(0.40f, 0.47f, gap) * (0.7f + col * 0.45f + (along - 0.5f) * 0.6f));
-            float v = 0.86f + col * 0.14f;
-            return new Color(v, v, Mathf.Min(1f, v + 0.04f), a);
+            float ph = Mathf.PerlinNoise(x * 0.35f, 1.3f) * 4f, ph2 = Mathf.PerlinNoise(x * 0.9f, 5.5f) * 3f, vy = y / 128f * Mathf.PI * 2f;
+            float along = 0.5f + 0.32f * Mathf.Sin(vy * 3f + ph * 6.283f) + 0.18f * Mathf.Sin(vy * 7f + ph2 * 6.283f);
+            float a = Mathf.Clamp01(Mathf.SmoothStep(0.40f, 0.47f, gap) * (0.78f + col * 0.25f + (along - 0.5f) * 0.6f));
+            float w = Mathf.Clamp01(0.55f + along * 0.45f + col * 0.15f);
+            Color c = Color.Lerp(Palette.VicFalls.WaterShadow, Color.white, w);
+            return new Color(c.r, c.g, c.b, a);
         });
-        var cMat = VfFx("VfCascade", new Color(1.25f, 1.28f, 1.3f, 1f), streak);
-        var cMat2 = VfFx("VfCascadeFront", new Color(1.15f, 1.18f, 1.2f, 0.6f), streak);
+        var cMat = VfFx("VfCascade", new Color(2.3f, 2.33f, 2.36f, 1f), streak);
+        var cMat2 = VfFx("VfCascadeFront", new Color(2.1f, 2.13f, 2.16f, 0.55f), streak);
+        var foamTex = Tex("VfFoamTex", 64, 64, (x, y) =>
+        {
+            float vy = y / 64f * Mathf.PI * 2f, n = Mathf.PerlinNoise(x * 0.3f, 2.2f);
+            float a = Mathf.Clamp01(0.75f + 0.25f * Mathf.Sin(vy * 2f + n * 6.283f) + (Mathf.PerlinNoise(x * 1.1f, 8.8f) - 0.5f) * 0.4f);
+            return new Color(1f, 1f, 1f, a);
+        });
+        var foamMat = VfFx("VfLipFoam", new Color(2.8f, 2.8f, 2.8f, 1f), foamTex);
         // separate cataracts (Devil's, Main, Rainbow, Armchair, Eastern…) with dark wet basalt between them
         var cats = new List<(float a, float b)>();
         { var cr = new System.Random(1708); float z = z0; while (z < z1 - 20f) { float w = 45f + (float)cr.NextDouble() * 110f; cats.Add((z, Mathf.Min(z1, z + w))); z += w + 8f + (float)cr.NextDouble() * 22f; } }
         int layers = 0;
+        float[] scrollV = { 0.42f, 0.55f, 0.7f }, tileV = { 2f, 2.6f, 3.2f };
         foreach (var (x, m) in new[] { (VfTrenchX1 - 0.6f, cMat), (VfTrenchX1 - 3.5f, cMat2), (VfTrenchX1 - 7f, cMat2) })
         {
             float b = bot + layers * 6f, xt = x - layers * 4f;
@@ -2816,7 +2855,26 @@ public static class BuildScene
             var go = new GameObject($"Cascade {layers}"); go.transform.SetParent(root);
             go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, $"VfCascade{layers}");
             var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = m; r.shadowCastingMode = ShadowCastingMode.Off;
+            var sc = go.AddComponent<ScrollUV>(); sc.tiling = new Vector2(1f, tileV[layers]); sc.speed = new Vector2(0f, scrollV[layers]);
             layers++;
+        }
+        // T18: foam band at the lip: a bright churning strip over the top 16 m of every cataract, fading out downwards (vertex alpha)
+        {
+            var v = new List<Vector3>(); var uv = new List<Vector2>(); var c = new List<Color>(); var t = new List<int>();
+            Color ct = Color.white, cb = new Color(1f, 1f, 1f, 0f);
+            foreach (var (za, zb) in cats)
+            {
+                int q = v.Count; float u0 = za / 60f, u1 = zb / 60f;
+                v.AddRange(new[] { new Vector3(VfTrenchX1 - 3.2f, top - 16f, zb), new Vector3(VfTrenchX1 - 3.2f, top - 16f, za), new Vector3(VfTrenchX1 - 0.2f, top + 0.6f, za), new Vector3(VfTrenchX1 - 0.2f, top + 0.6f, zb) });
+                uv.AddRange(new[] { new Vector2(u1, 0), new Vector2(u0, 0), new Vector2(u0, 1), new Vector2(u1, 1) });
+                c.AddRange(new[] { cb, cb, ct, ct });
+                t.AddRange(new[] { q, q + 2, q + 1, q, q + 3, q + 2 });
+            }
+            var mesh = new Mesh { name = "VfLipFoam" }; mesh.SetVertices(v); mesh.SetUVs(0, uv); mesh.SetColors(c); mesh.SetTriangles(t, 0); mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            var go = new GameObject("Lip Foam Band"); go.transform.SetParent(root);
+            go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, "VfLipFoam");
+            var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = foamMat; r.shadowCastingMode = ShadowCastingMode.Off;
+            var sc = go.AddComponent<ScrollUV>(); sc.tiling = new Vector2(1f, 1.5f); sc.speed = new Vector2(0f, 0.9f);
         }
         Box("Lip Foam", root, new Vector3(VfTrenchX1 + 2f, VfLipY + 0.4f, (z0 + z1) / 2f), Quaternion.identity, new Vector3(6f, 1.0f, z1 - z0), foam, false);
         Box("Plunge Foam", root, new Vector3(VfTrenchX1 - 16f, bot + 0.3f, (z0 + z1) / 2f), Quaternion.identity, new Vector3(28f, 0.6f, z1 - z0), foam, false);
@@ -2855,7 +2913,9 @@ public static class BuildScene
         }
         // the smoke that thunders: a column rising well above the plateau, visible from the whole circuit
         Mist("Spray Column", new Vector3(VfTrenchX1 - 30f, VfLipY + 25f, 10f), new Vector3(40f, 20f, z1 - z0 - 80f), 10f, new Vector2(18f, 24f), new Vector2(50f, 95f), new Vector2(8f, 13f), -0.8f, 0.45f, 300, 1.2f);
-        Mist("Plunge Mist", new Vector3(VfTrenchX1 - 20f, bot + 6f, 10f), new Vector3(30f, 6f, z1 - z0), 6f, new Vector2(8f, 12f), new Vector2(25f, 40f), new Vector2(2f, 4f), -1f, 0.35f, 90, 0.8f);
+        // T18: denser spray cloud boiling up from the plunge pool (was 6/s, max 90) + a faster rising burst right at the curtain foot
+        Mist("Plunge Mist", new Vector3(VfTrenchX1 - 20f, bot + 6f, 10f), new Vector3(30f, 6f, z1 - z0), 16f, new Vector2(8f, 12f), new Vector2(30f, 52f), new Vector2(3f, 7f), -1f, 0.45f, 220, 0.8f);
+        Mist("Plunge Burst", new Vector3(VfTrenchX1 - 7f, bot + 3f, 10f), new Vector3(8f, 3f, z1 - z0 - 20f), 28f, new Vector2(4f, 6f), new Vector2(12f, 22f), new Vector2(7f, 13f), -1.5f, 0.5f, 190, 0.6f);
         // falling white water off the lip (motion on the curtain)
         Mist("Cascade Spray", new Vector3(VfTrenchX1 - 4f, VfLipY - 10f, 10f), new Vector3(4f, 8f, z1 - z0 - 20f), 34f, new Vector2(3.5f, 5f), new Vector2(7f, 13f), new Vector2(-26f, -20f), -1.5f, 0.3f, 200, 0.8f);
         // low drift over the rim and the rainforest strip
@@ -2884,7 +2944,7 @@ public static class BuildScene
             go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, "VfRainbow");
             var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = VfFx("VfRainbowMat", new Color(1.2f, 1.2f, 1.2f, 1f), null); mr.shadowCastingMode = ShadowCastingMode.Off;
         }
-        log.AppendLine($"falls: cascade {z1 - z0:F0} m wide x {top - bot:F0} m ({cats.Count} cataracts, {layers} layers), spray column + cascade spray + rim drift particles (max 550), rainbow 7 bands r {140:F0} m");
+        log.AppendLine($"falls: cascade {z1 - z0:F0} m wide x {top - bot:F0} m ({cats.Count} cataracts, {layers} layers), spray column + cascade spray + plunge burst + rim drift particles (max ~1000), scrolling streak curtains + lip foam band, rainbow 7 bands r {140:F0} m");
     }
 
     static void VfDress(List<Vector3> center, List<Vector3> tan, List<float> arc, float L,
@@ -3619,8 +3679,10 @@ public static class BuildScene
         var mFynD = MbdMat("CtdFynbosDry", Palette.CapeTown.FynbosDry, null, 0.05f);
         var mProtea = MbdMat("CtdProtea", Palette.CapeTown.Protea, null, 0.2f);
         var mGranite = MbdMat("CtdGranite", Palette.CapeTown.Granite, null, 0.1f);
-        var mSand = MbdMat("CtdSandstone", Palette.CapeTown.Sandstone, null, 0.05f);
-        var mSandLit = MbdMat("CtdSandstoneLit", Color.Lerp(Palette.CapeTown.SandstoneLit, Palette.CapeTown.Granite, 0.55f), null, 0.05f);   // warm, so the mesa never reads flat gray in the haze
+        var mSand = MbdMat("CtdSandstone", Color.Lerp(Palette.CapeTown.Sandstone, Palette.CapeTown.SandstoneWarm, 0.6f), null, 0.05f);   // T18: warmed, the pure grey read neutral
+        var mPeakFyn = MbdMat("CtdPeakFynbos", Palette.CapeTown.PeakFynbos, null, 0.05f);
+        var mPeakSand = MbdMat("CtdPeakSandstone", Palette.CapeTown.SandstoneWarm, null, 0.05f);
+        var mSandLit = MbdMat("CtdSandstoneLit", Color.Lerp(Color.Lerp(Palette.CapeTown.SandstoneLit, Palette.CapeTown.Granite, 0.55f), Palette.CapeTown.SandstoneWarm, 0.5f), null, 0.05f);   // T18: + warm sandstone   // warm, so the mesa never reads flat gray in the haze
         var mGraaf = MbdMat("CtdGraafwater", Palette.CapeTown.Graafwater, null, 0.05f);
         var mCloud = MbdMat("CtdTablecloth", Palette.CapeTown.Tablecloth, null, 0f);
         mCloud.EnableKeyword("_EMISSION"); mCloud.SetColor("_EmissionColor", Palette.CapeTown.Tablecloth * 0.6f); mCloud.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
@@ -3856,10 +3918,15 @@ public static class BuildScene
             Piece("Table Mountain Graafwater Band", band, mGraaf, tm + new Vector3(0, 0, -10f), Quaternion.identity);
             Piece("Table Mountain Sandstone", cliff, mSandLit, tm + new Vector3(0, 0, -20f), Quaternion.identity);
             // Devil's Peak (east) and Lion's Head (west, a sharp peak), Signal Hill (flat-topped, low, north of Lion's Head)
+            // T18: fynbos-green bodies with warm sandstone crowns (the all-sandstone prisms read neutral grey in the sea haze)
             var devil = CtPrism(new[] { new Vector2(-500, 0), new Vector2(520, 0), new Vector2(60, 640), new Vector2(-40, 640) }, 600f, "CtDevilsPeak");
-            Piece("Devil's Peak", devil, mSand, tm + new Vector3(1850f, 0, 150f), Quaternion.Euler(0, -15f, 0));
+            Piece("Devil's Peak", devil, mPeakFyn, tm + new Vector3(1850f, 0, 150f), Quaternion.Euler(0, -15f, 0));
+            var devilCap = CtPrism(new[] { new Vector2(-236, 400), new Vector2(256, 400), new Vector2(64, 644), new Vector2(-44, 644) }, 620f, "CtDevilsPeakCap");
+            Piece("Devil's Peak Crown", devilCap, mPeakSand, tm + new Vector3(1850f, 0, 150f), Quaternion.Euler(0, -15f, 0));
             var lion = CtPrism(new[] { new Vector2(-430, 0), new Vector2(430, 0), new Vector2(160, 330), new Vector2(40, 480), new Vector2(-60, 470), new Vector2(-180, 300) }, 500f, "CtLionsHead");
-            Piece("Lion's Head", lion, mSand, new Vector3(-1350f, 0, -1500f), Quaternion.Euler(0, 35f, 0));
+            Piece("Lion's Head", lion, mPeakFyn, new Vector3(-1350f, 0, -1500f), Quaternion.Euler(0, 35f, 0));
+            var lionCap = CtPrism(new[] { new Vector2(-185, 296), new Vector2(165, 326), new Vector2(43, 484), new Vector2(-63, 474) }, 520f, "CtLionsHeadCap");
+            Piece("Lion's Head Crown", lionCap, mPeakSand, new Vector3(-1350f, 0, -1500f), Quaternion.Euler(0, 35f, 0));
             var signal = CtPrism(new[] { new Vector2(-700, 0), new Vector2(700, 0), new Vector2(450, 190), new Vector2(-520, 200) }, 420f, "CtSignalHill");
             Piece("Signal Hill", signal, mFyn, new Vector3(-1150f, 0, -900f), Quaternion.Euler(0, 55f, 0));
             // tablecloth: puffs along the plateau + a curtain pouring over the north edge

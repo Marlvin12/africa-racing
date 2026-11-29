@@ -105,6 +105,7 @@ public static class Palette
         public static readonly Color Basalt        = Hex("#3B3A3C"); // Jurassic basalt cliffs
         public static readonly Color BasaltWet     = Hex("#26282B"); // wet black where the spray reaches
         public static readonly Color Spray         = Hex("#E8EEF0"); // Mosi-oa-Tunya cloud, cascade
+        public static readonly Color WaterShadow   = Hex("#9DB9B5"); // [build T18] shadowed streaks in the falling curtain
         public static readonly Color River         = Hex("#5E7A6E"); // green-grey Zambezi
         public static readonly Color RiverTeal     = Hex("#3F7F7A"); // deeper teal in the gorge
         public static readonly Color Rainforest    = Hex("#2E5B2A"); // waterberry, ebony, figs
@@ -129,6 +130,8 @@ public static class Palette
         public static readonly Color Tar          = Hex("#2B2C2E"); // fresh coastal tar
         public static readonly Color Cobble       = Hex("#3B3430"); // Bo-Kaap cobble-ish street (darker, warm) [build]
         public static readonly Color Sandstone    = Hex("#8C8C88"); // grey Table Mountain Sandstone crag
+        public static readonly Color SandstoneWarm = Hex("#A88E70"); // [build T18] sandstone in late sun (peaks; the grey above reads neutral in haze)
+        public static readonly Color PeakFynbos   = Hex("#58703E"); // [build T18] fynbos slopes seen from afar (greener than Fynbos)
         public static readonly Color SandstoneLit = Hex("#A6A196"); // sunlit upper cliffs (warm) [build]
         public static readonly Color Graafwater   = Hex("#7A4A45"); // maroon mudstone band
         public static readonly Color Granite      = Hex("#B8A48C"); // Cape granite boulders, Chapman's base

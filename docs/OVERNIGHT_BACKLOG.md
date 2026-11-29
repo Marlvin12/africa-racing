@@ -28,6 +28,7 @@ Status legend: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 - [x] R2.5 — regression after juice pass + AI recalibration with nitro: all PASS, no recalibration needed (Savanna Med 42.7 s, Mbare Med 84.1 s); spark lens fix; skid +5 batches accepted; see log
 - [x] T16 — Victoria Falls "Zambezi Circuit" greybox (GDD §1; TERRAIN_RESEARCH Victoria Falls section) — DONE 05:18 (2.68 km, 14 corners, AI median 95.95 s; see log)
 - [x] T17 — Cape Town "Atlantic Circuit" greybox + light dressing (GDD §1; TERRAIN_RESEARCH §3) — DONE 05:45 (2.71 km, 18 corners, AI median 109.6 s — over the 95–105 band; see log)
+- [x] T18 — visual polish: Victoria Falls water (scrolling streak curtains, lip foam, denser plunge spray), Cape Town peaks tinted (fynbos + warm sandstone), Mbare boards readable + braking-cue boards + parasols/jacarandas over the walls — DONE 06:10 (see log)
 - [ ] R3 — Final QA + morning summary (start by 07:35)
 
 ## Orchestrator notes for R3
