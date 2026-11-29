@@ -6431,8 +6431,8 @@ public static class HDVisuals
         public bool smoothFromMap = true;
         public float normal = 1f, detailAlbedo = 1f, metallic = -1f, tileMul = 1f, lift = 1f;   // lift: albedo × (dark tar read as a flat black void under ACES)
     }
-    static Surf B(string mat, string set, float vTile, float smooth = 1f, float normal = 1f, float tileMul = 1f) =>
-        new Surf { mat = mat, set = set, mode = Mode.Base, vTile = vTile, smooth = smooth, normal = normal, tileMul = tileMul };
+    static Surf B(string mat, string set, float vTile, float smooth = 1f, float normal = 1f, float tileMul = 1f, float lift = 1f) =>
+        new Surf { mat = mat, set = set, mode = Mode.Base, vTile = vTile, smooth = smooth, normal = normal, tileMul = tileMul, lift = lift };
     static Surf D(string mat, string set, float uvMu, float uvMv, float normal = 1f, float albedo = 1f, float smooth = -1f) =>
         new Surf { mat = mat, set = set, mode = Mode.Detail, uvMetres = new Vector2(uvMu, uvMv), normal = normal, detailAlbedo = albedo, smooth = smooth };
     static Surf DF(string mat, string set, float tu, float tv, float normal = 1f, float albedo = 1f, float smooth = -1f, float metallic = -1f) =>
@@ -6467,8 +6467,8 @@ public static class HDVisuals
         }),
         ["vicfalls"] = ("Assets/Generated/VicFalls", new[]
         {
-            B("VfRoad", "asphalt_track", 12f, tileMul: 1.25f),
-            new Surf { mat = "VfRoadWet", set = "asphalt_track", mode = Mode.Base, vTile = 12f, tileMul = 1.25f, smoothFromMap = false, smooth = 0.72f, normal = 0.6f },
+            B("VfRoad", "asphalt_track", 12f, tileMul: 1.25f, lift: 2.7f),   // R-final: was a black void at 1.0
+            new Surf { mat = "VfRoadWet", set = "asphalt_track", mode = Mode.Base, vTile = 12f, tileMul = 1.25f, smoothFromMap = false, smooth = 0.72f, normal = 0.6f, lift = 2.7f },
             B("VfRunOff", "asphalt_street_worn", 8f),
             B("VfVerge", "sand_coastal", 8f),
             D("VfGround", "grass_dry", 26f, 26f, albedo: 0.8f),
@@ -6481,7 +6481,7 @@ public static class HDVisuals
         }),
         ["capetown"] = ("Assets/Generated/CapeTown", new[]
         {
-            B("CtRoad", "asphalt_track", 12f, tileMul: 1.25f),
+            B("CtRoad", "asphalt_track", 12f, tileMul: 1.25f, lift: 2.7f),   // R-final: was a black void at 1.0
             B("CtRunOff", "asphalt_street_worn", 8f),
             D("CtGround", "grass_dry", 26f, 26f, albedo: 0.7f),
             D("CtQuayGround", "concrete_precast", 16f, 16f),

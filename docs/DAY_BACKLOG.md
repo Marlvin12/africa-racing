@@ -25,4 +25,4 @@ Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 - [x] D9+D10 (13:30 DONE — Roads 5c4d892, HD f41ac5f; see log) — HD pass + road rebuild (owner priority, runs right after D6): native-res fullscreen, MSAA, PBR road/ground/walls, reflection probes, HDRI skies, clear-coat paint; road mesh fixes (no z-fighting/folds/gaps), proper markings/curbs
 - [x] D11-prep — Scenery art direction (docs/SCENERY_ART_DIRECTION.md; scores Mbare 3.7, Savanna 3.0, VicFalls 3.1, CapeTown 2.9; staged SceneryV2 scatter/terrain/landmark code compiles)
 - [ ] D11 — Scenery V2 build (terrain, skylines/landmarks, haze, clustered scatter, ground transitions) — NEXT SESSION / evening unless owner extends today
-- [ ] R-final (~14:15–15:00) — regression on all 4 tracks, rebuild macOS app, git clean check, morning-style summary for the owner at the top of docs/OVERNIGHT_LOG.md ("Day summary")
+- [x] R-final (DONE 14:25: all PASS, build OK 1.59 GB, Day summary at top of OVERNIGHT_LOG; boulder + CT MSAA spikes → Night 2) — regression on all 4 tracks, rebuild macOS app, git clean check, morning-style summary for the owner at the top of docs/OVERNIGHT_LOG.md ("Day summary")

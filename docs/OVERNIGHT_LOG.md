@@ -1,3 +1,99 @@
+# Day summary — 2026-11-29
+
+**How to play:** open `Builds/SunscarRun.app` (double-click in Finder, or `open Builds/SunscarRun.app`). 1920×1080 window; fullscreen from Settings.
+Controls (keyboard / pad): **W/↑** throttle (RT) · **S/↓** brake (LT) · **A/D, ←/→** steer (left stick) · **Space** handbrake (A) ·
+**Left Shift** nitro (X) · **E/Q** shift up/down (RB/LB) · **M** auto/manual (D-pad →) · **C** camera (View) · **F** reset car (Y) ·
+**Backspace (hold)** rewind 10 s, 3 per race (B) · **G** ghost on/off in Time Trial (D-pad ←) · **B (hold)** look back (R3) · **R** restart · **Esc** pause (Menu).
+Menus: arrows/WASD + Enter, Esc back. Everything rebinds in Settings → CONTROLS; Beginner/Standard/Pro assists in Settings → ASSISTS.
+Local progress was reset for you (0 credits, level 1, no records, no ghosts, default settings).
+
+## What was done today (08:30 → 14:45)
+- **D1 Phase 2/3 assets** (c87b3d1): Mbare walls/flats/terminus/stadium, Savanna baobabs + wildlife, Vic Falls palms, Cape Town pines + Bo-Kaap; Chiron + Civic EK9 in the garage.
+- **D2 UI overhaul** (50ffbea, 3b936e6, e151290): NFS-style 3D garage, glass HUD + circular speedo, loading/grid/countdown/podium, settings, credits, menu music, 51/51 menu sounds.
+- **D3 world audio** (2334484): 3D engines on the nearest AI, wind/road/curb layers, crowd/ambience per track, 6 volume sliders.
+- **R-D review + FIX-RD** (2986808, 0946261): frosty car glass fixed, keycaps legible, minimap texture freed, test hooks dev-only.
+- **D4 camera feel** (f357590): speed-based chase distance/FOV, look into corners, wall guard, speed blur + speed lines.
+- **D5 ghost + rewind** (27b2b55): Time Trial ghost (20 Hz), 10 s rewind ×3 per race with HUD chip and vignette.
+- **D6 controls & assists** (a20db0c): Input Actions with rebinding (kb/pad/wheel), steering curve, hold/toggle, rumble, assist presets, braking line.
+- **D7 quick wins** (5b68187): wrong-way warning, PB / lap-record toasts, rival callouts, AI name tags, podium confetti.
+- **D10 roads** (5c4d892): welded RoadGen road meshes on all 4 tracks, decal markings, ramped curbs, the pink curb band and Mbare road glitches fixed.
+- **D9 HD** (f41ac5f): 2K CC0 PBR road/ground/wall materials, HDRI skies, baked reflection probes, MSAA 2× + SMAA, 1080p window, glossy paint.
+- **Preps for later:** D8 drift mode (Staging/Drift, docs/QUICKWINS_DRIFT_PLAN.md), D11 Scenery V2 (docs/SCENERY_ART_DIRECTION.md, SceneryV2 code staged, N1 assets 47.8 MB CC-BY fetched).
+- **R-final** (this entry): regression + perf on all 4 tracks, VF/CT road lift, LFS rules, progress reset, macOS build.
+
+## R-final tests (Editor Play mode, 13:30–14:05, AC power, no SunscarRun.app running)
+| Check | Result | Numbers |
+|---|---|---|
+| Race3Laps Mbare [420,2,3] | PASS | 6/6 finished, 0 resets, player P4 261.3 s, AI median lap 84.99 |
+| Race3Laps Savanna [400,2,4] | PASS | P3 132.4 s, AI 42.97, 0 resets |
+| Race3Laps Victoria Falls [520,2,4] | PASS | P2 295.0 s, AI 96.52, 0 resets |
+| Race3Laps Cape Town [560,2,4] | PASS | P5 339.8 s, AI 109.93 (still above the 95–105 band), 0 resets |
+| MenuFlow (fresh Play mode) | PASS | nav, pause menu, all 4 tracks load, garage car → race |
+| UISound | PASS | 51 steps, 0 silent |
+| TimeTrial Mbare | PASS | lap2 84.79, stored best 84.49 survives reload |
+| Ghost (VerifyFeel) | PASS | 39.7 KB file, p95 err 0.40 m, 0 colliders, toggle hides, reload loads |
+| Rewind / RewindRace | PASS / PASS | 0 pos/vel error; −5.01 s, uses 3→2, race finishes |
+| Restart3 · Hud · Cameras | PASS ×3 | POS 4/6 ×3; 0 gear/RPM mismatches; one camera active |
+| RideHeight (fresh Mbare) | PASS | hub err 0.3 mm (fails only when run after a race: cars moving = test order) |
+| VerifyAudio AudioLayers, EmittersPlay, VoiceNearest, CurbDrive, CrowdPass, SurfaceHist | PASS ×6 | fresh Mbare / Savanna |
+| VerifyControls InputMap, RebindPersist, SteerCurve, AssistPresets | PASS ×4 | |
+| VerifyHD Settings, Paint | PASS ×2 | 1920×1080, MSAA 2, 4096 shadows × 4 |
+| Quick wins WrongWay, NameTags, LapToasts | PASS ×3 | LapToasts passed first time this run |
+| Console | 0 new errors | cursor 635 → 654 |
+| macOS build + 15 s smoke | PASS | see Build below |
+
+## Perf (PerfRace, Editor Game view 843×465, 300 frames, autopilot)
+| Track | p95 ms | mean ms | max ms | batches mean | tris mean (M) | ≤ 16.7 ms |
+|---|---|---|---|---|---|---|
+| Mbare | 12.1 | 11.3 | 16.5 | 1,820 | 5.56 | ✔ |
+| Savanna | 7.7 | 5.8 | 9.2 | 961 | 1.77 | ✔ |
+| Victoria Falls | 6.3 | 5.3 | 7.3 | 1,030 | 2.38 | ✔ |
+| Cape Town | 13.5 | 7.2 | 30.5 | 1,455 | 2.35 | ✔ (spiky) |
+
+**Cape Town spikes, characterised** (900-frame runs with one change each): the spikes (20–32 ms) come in two places — the first ~100 frames
+after the start (pack on the grid) and x ≈ 95–165 m on the main straight; mean is fine (7 ms). They vanish with **MSAA off** (p95 6.9, max 8.5)
+and the straight cluster vanishes with the AI cars hidden. NOT the cause: decals (off → same), shadow distance ×0.5 (same), camera opaque
+texture off (same), depth texture off (fewer, not gone), realtime probes (there are none; 25 baked). So it is MSAA 2× resolve/fill cost with
+the cars in view on that track — no ≤ 20-line fix; not applied. Options for tonight: MSAA off on Cape Town only (SMAA stays), or check in the
+player build at 1080p first (Editor numbers include Editor overhead). PerfRace still reports pass=false only on the old 1.5 M tris budget.
+
+## Fixes in R-final
+- Victoria Falls / Cape Town roads were a near-black void: road base colour lifted ×2.7 (linear) on VfRoad, VfRoadWet, CtRoad, and the
+  same `lift` added to HDVisuals so a rebuild keeps it (Screenshots/RF_road_{CapeTown,VictoriaFalls}.png: dark grey asphalt now, still darker than Mbare).
+- `.gitattributes`: `*.jpg`, `*.jpeg`, `*.hdr` now go to Git LFS (`*.exr` already did). History NOT rewritten.
+- Removed the stray tracked `Scripts/UI/RaceHUD.cs.orig` (patch backup from D7).
+- Local progress reset: PlayerPrefs `sunscar.*` deleted (credits/records/xp/level/car/paint/menu/settings → defaults on first launch), `sunscar.bindings` kept as "" (= default bindings); ghost_*.bin deleted from ~/Library/Application Support/Sunscar Run/Sunscar Run.
+
+## Known issues
+- **Floating boulder by the Mbare grid — NOT fixed.** It is part of the merged scatter mesh `MbdMusikaStraightScatter` (Dressing/Musika Straight/Scatter,
+  rocks placed by BuildScene's "scatter behind the walls" loop at the road's height, ~55–70 m ahead of the grid on the right). The rock models'
+  pivots are probably not at their base; fixing it needs an Mbare rebuild (`kb.min.y` offset in that loop) — queued for Night 2 (N2 terrain pass rebuilds Mbare anyway).
+- Cape Town MSAA spikes (above). Cape Town AI ~110 s laps (target 95–105).
+- Roads on VF/CT still darker than they should be; Scenery V2 haze/lighting pass should retune.
+- D7: confetti UI GC 560–750 B/frame on the podium; far name-tag overlap; callouts use codes, not names.
+- D2 not built: HUD-layout/scale settings, pause DoF.
+- Cloud Save: the anonymous Unity Gaming Services player still holds test progress (55k+ credits, records). RaceRecords merges cloud by MAX credits / best time,
+  so on the next online launch those test values may come back. To get a clean slate, sign in as a new player (or clear the Cloud Save slot in the UGS dashboard).
+
+## Licence notes
+- Ripped/game-extracted cars (5, Sketchfab-labelled CC BY) are excluded: they stay in SketchfabStaging/, not in Assets/ or the build.
+- Real car brands (Porsche, BMW, Nissan, Bugatti, Honda…) = prototype only; de-badge/rename or license before any sale (docs/CREDITS.md).
+- All other models CC0/CC-BY, credited in docs/CREDITS.md. 194 MB of 2K CC0 textures/HDRIs (Art/Textures) were committed today; the 20 png (83 MB)
+  are in LFS, the 20 jpg + 4 hdr (111 MB) are plain git objects. History not rewritten; new jpg/hdr files go to LFS from now on.
+
+## Queued tonight
+docs/NIGHT2_BACKLOG.md — **Scenery V2** (owner: "run it overnight right after the final build"): N2 terrain + haze + ground transitions on all
+4 tracks, skylines/landmarks, clustered scatter, black-grass fix, target ≥ 7/10 per track (now Mbare 3.7, Savanna 3.0, VF 3.1, CT 2.9).
+Also worth folding in: Mbare floating rock, CT MSAA spikes, VF/CT road tone.
+
+## Build
+`BuildPlayer.Mac` → **Succeeded**, 5 scenes (MainMenu, Savanna, Mbare, Victoria Falls, Cape Town), 0 errors / 2 warnings, 774 s
+(shader variants for the HD materials), **1.59 GB** (was 220 MB this morning: the 2K textures are imported uncompressed-ish; worth a
+texture-compression pass before sharing). Smoke: launched 15 s, Player.log 0 exceptions/errors, signed in anonymously, quit cleanly.
+Build-time churn (URP/volume/font/ProjectSettings) dropped with git checkout; git status clean after the commit.
+
+---
+
 # Overnight log — Sunscar Run (2026-11-29, owner asleep until 08:00 CST)
 
 Owner's ask: plan the game from docs/GDD_SunscarRun.md with agents, then build autonomously, with checker agents, until 8am CST.
@@ -121,3 +217,5 @@ Owner's ask: plan the game from docs/GDD_SunscarRun.md with agents, then build a
 - 13:27 — Heartbeat: D9+D10 still running (roads committed 5c4d892; HD stage in progress). Disk 11Gi free.
 - 13:30 — D10 DONE (5c4d892 "Roads: …") — RoadGen on all 4 tracks: one chunked welded road mesh per track, paint submesh (exact 3 m dashes on Mbare; edge lines only on VF/CT, CT left line yellow; none on Savanna), 3.5 cm ramped curbs (no open step), 0.6 % crown, run-off opened/clamped so walls only move inward (Savanna lap-574 fold fixed: 18 fold fixes); VF wet / CT cobble = alt slot + own colliders with the old grips. Zebra (symmetric, 9 × 0.5 m), start lines, grid boxes, 18 patches (kept inside one lane), 30 manholes (off the dash) are URP Screen Space decals (Decal feature added to PC_Renderer, 250 m). All "point" textures upscaled + trilinear/aniso (pink curb mip band gone). Skid lift 0.012. Mbare inner-fold check sign fixed and now throws. RoadGen.Validate OK all 4 (min forward ratio 0.26–0.31, min lateral gap 0.10 m, loop closed, V whole period). Flat layers within 2 cm of the road: none (VF/CT ground planes moved to 0.008 = 2.2 cm under the road edge; Mbare jacaranda petal planes are behind the walls). Mbare wheel jitter over an autopilot lap: 0.87 mm RMS, max step 1.7 mm (autopilot hit no curbs). Race3Laps 0 resets on all: Mbare P3 260.4 s AI 85.0, Savanna P4 133.2 s AI 42.8, VF P2 294.8 s AI 96.6, CT P5 340.3 s AI 110.3. Shots Screenshots/ROAD_{before,after,hd}_{sf,0064_patch,0397_kink,1034_zebra,1408_kink,1537_kink,1827_kink,curb50}.png (looked: no band, even dashes, symmetric zebra).
 - 13:30 — D9 DONE (f41ac5f "HD: …") — HDVisuals inside BuildScene, runs after every track build (HDEnabled): ImportAll → Assets/SunscarRun/Art/Textures/<set> + Art/Textures/HDRI (194 MB, CC0, docs/CREDITS.md), ProjectSettings (1920×1080 resizable, native fullscreen, 4096 shadows × 4 cascades, aniso forced), per-track PBR swap (palette-preserving tint; tint cap 4 → 40 because asphalt_track's mean is 0.018; Mbare road ×1.7 / run-off ×1.4 lift so the tar is not a black void), Skybox/Panoramic HDRIs (VF exposure 0.45 → 0.9, was grey-dark), sun pitch = HDRI, ambient/reflections from sky, 20/11/25/25 baked probes, CarPaint finish patch (smoothness 0.88). Sun direction checked toward the sun (RotationSign stays 1). **AA: MSAA 2× + SMAA Low, not 4×** — 4× gave Cape Town p95 18.5–21.7 ms (mean 7.6) in the Editor; 4096→2048 shadows changed nothing; MSAA 1× 4.7 ms, 2× 13.8 ms. VerifyHD Settings/Scene ×4/Paint PASS. PerfRace p95 at the Editor Game view 1689×1023 (no SunscarRun.app, before → after): Mbare 9.0 → 9.5, Savanna 3.6 → 4.5, VF 3.3 → 4.3, CT 5.6 → 13.8 ms (CT has frame spikes with MSAA; re-check in the R-final player build). Regression after HD: Race3Laps Mbare [420,2,3] PASS P3 0 resets AI 85.0, RideHeight, Hud, Cameras, MenuFlow (fresh MainMenu start) PASS. Console: 0 game errors (only Pipeline transport errors from CLI disconnects + one failed capture of mine). Shots Screenshots/HD_{mbare,savanna,vicfalls,capetown,garage,car_closeup,sun_mbare}.png (looked: cracked asphalt visible, crisp kerbs, sky reflections on paint). Known: roads still read dark on VF/CT (palette tar); a large boulder prop beside the Mbare grid looks like it floats (pre-existing scenery, not checked); plains_sunset HDRI imported but unused.
+- 13:57 — Heartbeat: R-final running (regression, fixes, progress reset, app build, Day summary). Disk 15Gi free.
+- 14:25 — R-final DONE — all regressions PASS on all 4 tracks; perf p95 6.3–13.5 ms; CT spikes = MSAA 2× (not fixed); VF/CT road lift ×2.7; jpg/hdr → LFS; progress reset; macOS build 1.59 GB OK. See "Day summary" at the top.
