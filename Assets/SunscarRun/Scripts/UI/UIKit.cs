@@ -2,7 +2,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// Runtime uGUI builders shared by the HUD and the menus: a 1920x1080 overlay canvas, palette plates, TMP labels,
+// Runtime uGUI builders shared by the HUD and the menus: a 1920x1080 overlay canvas, glass plates, TMP labels,
 // plain rects and a procedural circle sprite. Every colour comes from Palette.
 public static class UIKit
 {
@@ -20,10 +20,11 @@ public static class UIKit
         return canvasGo.transform;
     }
 
-    /// <summary>Shadow-violet plate at 72 % (GAME_DESIGN_PLAN §6.6), anchored and pivoted at <paramref name="anchor"/>.</summary>
+    /// <summary>Smoked-glass plate (#0E1116 at 72 %, 6 px corners, 1 px top highlight — UI_POLISH_PLAN §2), anchored and
+    /// pivoted at <paramref name="anchor"/>. Replaced the T11 Shadow-violet plate (D2).</summary>
     public static RectTransform Plate(Transform parent, Vector2 anchor, Vector2 pos, Vector2 size)
     {
-        var img = Rect(parent, "Plate", anchor, pos, size, Palette.WithAlpha(Palette.Shadow, 0.72f));
+        var img = UIShapes.Glass(parent, "Plate", anchor, pos, size, 0.72f);
         return img.rectTransform;
     }
 
@@ -53,9 +54,13 @@ public static class UIKit
         else { rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero; }
         rt.anchoredPosition = pos;
         var t = go.GetComponent<TextMeshProUGUI>();
-        t.text = text; t.fontSize = size; t.alignment = align; t.color = color; t.fontStyle = style;
+        // D2: Barlow Condensed Bold Italic for bold labels, Barlow Medium for body copy; glass gives contrast, so no outline.
+        UITheme.Ensure();
+        bool bold = (style & FontStyles.Bold) != 0;
+        t.font = bold ? UITheme.HeadingFont : UITheme.TextFont;
+        t.text = text; t.fontSize = size; t.alignment = align; t.color = color; t.fontStyle = style & ~FontStyles.Bold;
         t.textWrappingMode = TextWrappingModes.NoWrap;
-        t.outlineWidth = 0.15f; t.outlineColor = Palette.Shadow;
+        t.outlineWidth = 0f;
         t.raycastTarget = false;
         return t;
     }

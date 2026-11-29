@@ -94,6 +94,28 @@ Modified copies (AgentScripts/Staging/Phase23/prep_phase23.py, see SketchfabStag
 Imported but not placed yet (kept on disk, credited because they ship in the project): kombi_danfo_bus — "Lagos Danfo Bus" by arcoma330 (https://sketchfab.com/3d-models/lagos-danfo-bus-41b71827dcc94339b627fb79d9a7adb7); road_concrete_barrier_scan — "concrete road barrier photoscanned" by widthRider (https://sketchfab.com/3d-models/concrete-road-barrier-photoscanned-a09622c043724a1b92e7920b22edb6bf); race_tire_stack_old — "Old, dirty, stacked tires, PBR textures [free]" by ZiemniaQ (https://sketchfab.com/3d-models/old-dirty-stacked-tires-pbr-textures-free-f9d64bd1fdde49fe8571f83f59114663); road_barricade_set — "Barricade Set (low poly, game ready)" by TampaJoey (https://sketchfab.com/3d-models/barricade-set-low-poly-game-ready-209e7dc032de483cae12eb5c3e7f1bcf); veg_dry_grass — "Dry grass" by Pixel-bit (https://sketchfab.com/3d-models/dry-grass-d1484537470441b999d37077aeb9b47a); veg_grass_pack — "Grass Pack LP" by juhyt80 (https://sketchfab.com/3d-models/grass-pack-lp-3352f9d646ec4f25b8aeb28e4232814a); rock_cliff — "Rockcliff" by bumstrum (https://sketchfab.com/3d-models/rockcliff-3e3b2d1cfda0493da4e1ec150f046c41); building_european_pack — "European Buildings Asset Pack 1" by EddyNL (https://sketchfab.com/3d-models/european-buildings-asset-pack-1-b35bb99dac624919b40fb3fdf59b438a); animal_hippo — "Hippopotamus" by planeta-elefante (https://sketchfab.com/3d-models/hippopotamus-c5c2aefc123241dfa5a77f8a3a345796). The danfo is not placed because its glb imports with a null material (renders pink); the grass packs render black (alpha) and were swapped for small bushes.
 
 
+## In the game (D2 UI + sound: garage hall, fonts, icons, input prompts, UI sounds, garage engine samples)
+
+| Asset (in Assets/SunscarRun/) | Title | Author | Licence | Source |
+|---|---|---|---|---|
+| Art/Environment/Garage/garage_warehouse_hall.glb | Warehouse FBX Model Free | Nicholas01 | CC BY 4.0 | https://sketchfab.com/3d-models/warehouse-fbx-model-free-daa7fd3ff88945298d00045ca40a4c03 |
+| Art/Environment/Garage/garage_prop_carlift.glb | Carlift | roughdominator | CC BY 4.0 | https://sketchfab.com/3d-models/carlift-2dfad5340895423b8ec58fc392e4af32 |
+| Art/Environment/Garage/garage_prop_tire_rack.glb | Tire Rack | roughdominator | CC BY 4.0 | https://sketchfab.com/3d-models/tire-rack-3e4fdc69fe5f428082242a32a343c28a |
+| Art/Environment/Garage/garage_prop_toolbox.glb | Toolbox | roughdominator | CC BY 4.0 | https://sketchfab.com/3d-models/toolbox-7cbe6ce8acc4422dbdd2c00ae5f6d370 |
+| Resources/UI/Fonts/Barlow*.ttf (+ TMP SDF assets) | Barlow, Barlow Condensed | Jeremy Tribby / The Barlow Project Authors | SIL OFL 1.1 (OFL-Barlow.txt shipped beside them) | https://github.com/jpt/barlow |
+| Resources/UI/Icons/icon_*.png | Tabler Icons (outline, rasterised white) | Paweł Kuna | MIT (LICENSE-tabler-icons-MIT.txt) | https://github.com/tabler/tabler-icons |
+| Resources/UI/Input/{keyboard,xbox,playstation}/*.png | Input Prompts 1.5A | Kenney | CC0 1.0 | https://kenney.nl/assets/input-prompts |
+| Resources/UI/Sfx/ui_*.wav, sting_*.wav | derived from Interface Sounds, UI Audio, Impact Sounds, Music Jingles | Kenney | CC0 1.0 | https://kenney.nl/assets (per UIStaging/CREDITS.txt mapping) |
+| Resources/UI/Sfx/ui_tile_slide.wav, ui_whoosh_short.wav | Swishes Sound Pack | artisticdude | CC0 1.0 | https://opengameart.org/content/swishes-sound-pack |
+| Resources/UI/Sfx/ui_whoosh.wav (+ sting_logo layer) | Air whoosh | pyranostudios | CC0 1.0 | https://opengameart.org/content/air-whoosh |
+| Resources/UI/Engine/oga_domasx2_loop_2_0.wav | racing car engine sound loops | domasx2 | CC0 1.0 | https://opengameart.org/content/racing-car-engine-sound-loops |
+| Resources/UI/Engine/oga_looneybits_engine_start_up_01.wav | Car engine start 01 | looneybits | CC0 1.0 | https://opengameart.org/content/car-engine-start-01 |
+| Resources/UI/Engine/oga_ggbotnet_car_*.ogg | Car Sound Effects Pack (Low Quality) | ggbotnet | CC0 1.0 | https://opengameart.org/content/car-sound-effects-pack-low-quality |
+| (code) Audio/MenuMusic.cs | Menu music: procedural mbira-style loop (Karplus–Strong) | made for Sunscar Run | — | — |
+
+Alternative garage room (not imported, stays in UIStaging): "Empty old Garage room" by NEYCER, CC BY 4.0 —
+https://sketchfab.com/3d-models/empty-old-garage-room-778f5663b0c244508342bdc0f7a1db38
+
 ## Excluded assets (not integrated)
 
 Orchestrator decision 2026-11-29: cars that look ripped from commercial games are not integrated, even though Sketchfab labels them CC BY. They stay only in SketchfabStaging/ (not in Assets/, not in any scene or build).

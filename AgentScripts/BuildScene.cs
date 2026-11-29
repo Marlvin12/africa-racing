@@ -1290,27 +1290,9 @@ public static class BuildScene
         BeginTrack(Gen + "/Menu");
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-        // ground + plinth + turntable
-        var floorMat = Mat("MenuFloor", Palette.Mbare.Asphalt, null, Vector2.one, 0.25f);
-        var plinthMat = Mat("MenuPlinth", Palette.Mbare.Concrete, null, Vector2.one, 0.2f);
-        var ringMat = Mat("MenuRing", Palette.Accent, null, Vector2.one, 0.4f, true);
-        var backMat = Mat("MenuBackdrop", Palette.Shadow, null, Vector2.one, 0.05f);
-        GameObject Prim(PrimitiveType t, string n, Vector3 pos, Vector3 scale, Material m, Transform parent = null)
-        {
-            var go = GameObject.CreatePrimitive(t); go.name = n;
-            Object.DestroyImmediate(go.GetComponent<Collider>());
-            if (parent) go.transform.SetParent(parent, false);
-            go.transform.localPosition = pos; go.transform.localScale = scale;
-            go.GetComponent<MeshRenderer>().sharedMaterial = m;
-            return go;
-        }
-        Prim(PrimitiveType.Plane, "Floor", Vector3.zero, new Vector3(12, 1, 12), floorMat);
-        Prim(PrimitiveType.Cylinder, "Plinth", new Vector3(0, 0.12f, 0), new Vector3(7.2f, 0.12f, 7.2f), plinthMat);
-        Prim(PrimitiveType.Cylinder, "Plinth Ring", new Vector3(0, 0.03f, 0), new Vector3(7.6f, 0.03f, 7.6f), ringMat);
-        var wall = Prim(PrimitiveType.Cube, "Backdrop Wall", new Vector3(0, 4f, 9f), new Vector3(40f, 8f, 0.5f), backMat);
-        wall.transform.rotation = Quaternion.Euler(0, -20f, 0);
+        MenuGarage();   // D2: NFS-style warehouse garage hall replaces the floor / plinth / backdrop wall
         var turntable = new GameObject("Turntable").transform;
-        turntable.position = new Vector3(0, 0.24f, 0);
+        turntable.position = new Vector3(0, 0.065f, 0);   // on the GaragePlatform pad (MainMenu builds it at runtime)
 
         // the car: visual only (no physics), oriented + scaled like BuildCar
         // Built at the origin (BuildVisual works in world space), then parented onto the turntable top.
@@ -1334,37 +1316,67 @@ public static class BuildScene
         }
         log.AppendLine("garage roster: " + string.Join(", ", menuIds));
 
-        // lights: warm key, violet-ish fill from the sky ambient, a rim from behind
-        var keyGo = new GameObject("Key Light (warm)");
-        var key = keyGo.AddComponent<Light>(); key.type = LightType.Directional; key.color = Palette.Mbare.SunLight; key.intensity = 1.6f;
-        key.shadows = LightShadows.Soft; key.shadowStrength = 0.8f;
-        keyGo.transform.rotation = Quaternion.Euler(28f, -130f, 0f);
-        var rimGo = new GameObject("Rim Light");
-        var rim = rimGo.AddComponent<Light>(); rim.type = LightType.Spot; rim.color = Palette.SunLight; rim.intensity = 60f; rim.range = 25f; rim.spotAngle = 60f;
-        rimGo.transform.position = new Vector3(2f, 5f, 7f); rimGo.transform.LookAt(new Vector3(0, 0.8f, 0));
+        // lights (D2, plan §5.2): cool overhead key spots + cold rim spots behind the car + a warm practical, dim trilight
+        var keyGo = new GameObject("Key Light (sun, soft)");
+        var key = keyGo.AddComponent<Light>(); key.type = LightType.Directional; key.color = Palette.Mbare.SunLight; key.intensity = 0.35f;
+        key.shadows = LightShadows.None;
+        keyGo.transform.rotation = Quaternion.Euler(50f, -130f, 0f);
+        Light Spot(string n, Vector3 pos, Vector3 at, Color c, float intensity, float angle, float range, bool shadows)
+        {
+            var go = new GameObject(n); var l = go.AddComponent<Light>();
+            l.type = LightType.Spot; l.color = c; l.intensity = intensity; l.spotAngle = angle; l.innerSpotAngle = angle * 0.55f; l.range = range;
+            l.shadows = shadows ? LightShadows.Soft : LightShadows.None;
+            go.transform.position = pos; go.transform.LookAt(at);
+            return l;
+        }
+        var tube = Palette.Hex("#EAF2FF");
+        Spot("Key Spot A", new Vector3(0f, 4.6f, -1.2f), new Vector3(0f, 0f, 0.2f), tube, 55f, 70f, 9f, true);
+        Spot("Key Spot B", new Vector3(-2.6f, 4.6f, 1.6f), new Vector3(0f, 0.4f, 0f), tube, 30f, 65f, 9f, false);
+        Spot("Key Spot C", new Vector3(2.6f, 4.6f, 1.6f), new Vector3(0f, 0.4f, 0f), tube, 30f, 65f, 9f, false);
+        var rimCol = Palette.Hex("#CFE1EA");
+        Spot("Rim Spot L", new Vector3(-3.2f, 2.6f, 5.2f), new Vector3(0f, 0.7f, 0f), rimCol, 45f, 40f, 12f, false);
+        Spot("Rim Spot R", new Vector3(3.4f, 2.6f, 5.0f), new Vector3(0f, 0.7f, 0f), rimCol, 45f, 40f, 12f, false);
+        var warm = new GameObject("Warm Practical").AddComponent<Light>();
+        warm.type = LightType.Point; warm.color = Palette.Accent; warm.intensity = 6f; warm.range = 9f; warm.shadows = LightShadows.None;
+        warm.transform.position = new Vector3(-6.2f, 2.4f, 6.5f);
+        var neonLight = new GameObject("Neon Fill").AddComponent<Light>();
+        neonLight.type = LightType.Point; neonLight.color = Palette.Mbare.Jacaranda; neonLight.intensity = 8f; neonLight.range = 12f; neonLight.shadows = LightShadows.None;
+        neonLight.transform.position = new Vector3(0f, 3.2f, 16.5f);
+        var probe = new GameObject("Reflection Probe").AddComponent<ReflectionProbe>();
+        probe.transform.position = new Vector3(0f, 1.5f, 0f);
+        probe.mode = ReflectionProbeMode.Realtime; probe.refreshMode = ReflectionProbeRefreshMode.OnAwake;
+        probe.size = new Vector3(16f, 6f, 30f); probe.boxProjection = true; probe.resolution = 128;
         RenderSettings.skybox = null;
         RenderSettings.sun = key;
         RenderSettings.ambientMode = AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = Palette.SkyTop * 0.7f;
-        RenderSettings.ambientEquatorColor = Palette.Mountain * 0.6f;
-        RenderSettings.ambientGroundColor = Palette.Shadow;
+        RenderSettings.ambientSkyColor = Palette.Hex("#3A4250");
+        RenderSettings.ambientEquatorColor = Palette.Hex("#2A2F38");
+        RenderSettings.ambientGroundColor = Palette.Hex("#15171C");
         RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared;
-        RenderSettings.fogColor = Palette.Shadow; RenderSettings.fogDensity = 0.02f;
+        RenderSettings.fogColor = Palette.Hex("#0E1116"); RenderSettings.fogDensity = 0.012f;
 
         // camera: the car sits right of the menu column (MainMenu slides it to centre on the title screen)
         var camGo = new GameObject("Main Camera"); camGo.tag = "MainCamera";
         var cam = camGo.AddComponent<Camera>();
-        cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Palette.Shadow;
-        cam.fieldOfView = 34f; cam.nearClipPlane = 0.1f; cam.farClipPlane = 200f;
+        cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Palette.Hex("#0E1116");
+        cam.fieldOfView = 38f; cam.nearClipPlane = 0.1f; cam.farClipPlane = 200f;
         camGo.AddComponent<AudioListener>();
         var camData = cam.GetUniversalAdditionalCameraData();
         camData.renderPostProcessing = true; camData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
         var look = new Vector3(0, 0.75f, 0);
-        camGo.transform.position = new Vector3(-6.2f, 2.3f, -10.4f);
+        camGo.transform.position = new Vector3(-3.9f, 1.65f, -6.6f);   // inside the hall (x -8..8), front three-quarter
         camGo.transform.LookAt(look);
-        camGo.transform.position -= camGo.transform.right * 3.0f;   // shift so the car lands right of centre
+        camGo.transform.position -= camGo.transform.right * 1.9f;   // shift so the car lands right of centre
         var volume = new GameObject("Global Volume").AddComponent<Volume>();
         volume.isGlobal = true; volume.sharedProfile = PostProfile();
+        {   // garage grade (plan §5.2): bloom catches the platform outline + neon, a touch more vignette
+            var prof = volume.sharedProfile;
+            if (prof.TryGet<Bloom>(out var bl)) { bl.intensity.value = 0.6f; bl.threshold.value = 1.0f; }
+            if (prof.TryGet<Vignette>(out var vg)) { vg.intensity.value = 0.28f; vg.color.value = Palette.Hex("#07080B"); }
+            if (prof.TryGet<WhiteBalance>(out var wbal)) wbal.temperature.value = -4f;
+            var grain = prof.Add<FilmGrain>(true); grain.intensity.value = 0.15f; AssetDatabase.AddObjectToAsset(grain, prof);
+            EditorUtility.SetDirty(prof);
+        }
 
         // event system (Input System only) + menu
         new GameObject("EventSystem", typeof(UnityEngine.EventSystems.EventSystem), typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));
@@ -1384,6 +1396,67 @@ public static class BuildScene
         log.AppendLine("build scenes (ordered): " + string.Join(", ", list.Select(x => x.path)));
         log.AppendLine("saved " + MenuScenePath);
         return log.ToString();
+    }
+
+    // D2 garage hall (plan §5.1): "Warehouse FBX Model Free" by Nicholas01 (CC BY 4.0) + roughdominator props (CC BY 4.0),
+    // placed so the car pad sits 18 m from the far (+z) end; the Sunscar wall graphic + jacaranda neon are primitives.
+    const string GarageArt = "Assets/SunscarRun/Art/Environment/Garage/";
+    static void MenuGarage()
+    {
+        var root = new GameObject("Garage").transform;
+        GameObject Place(string glb, Vector3 pos, float yaw, Transform parent)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(GarageArt + glb + ".glb");
+            if (!prefab) { log.AppendLine("garage: missing " + glb); return null; }
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+            go.transform.SetParent(parent, true);
+            var holder = new GameObject(glb).transform; holder.SetParent(parent, false);
+            holder.position = pos; holder.rotation = Quaternion.Euler(0f, yaw, 0f);
+            go.transform.SetParent(holder, false);
+            foreach (var r in go.GetComponentsInChildren<Renderer>()) { r.gameObject.isStatic = true; }
+            return go;
+        }
+        Place("garage_warehouse_hall", new Vector3(8f, 0f, 18f), 0f, root);
+        Place("garage_prop_carlift", new Vector3(-4.6f, 0f, 8.5f), 90f, root);
+        Place("garage_prop_tire_rack", new Vector3(7.4f, 0f, 3.5f), 0f, root);
+        Place("garage_prop_tire_rack", new Vector3(7.4f, 0f, 6.3f), 0f, root);
+        Place("garage_prop_toolbox", new Vector3(6.6f, 0f, 9.6f), -90f, root);
+        // jacaranda neon strip along the back wall (emissive x4 HDR) + amber under-strip
+        var neon = Mat("GarageNeon", Palette.Mbare.Jacaranda, null, Vector2.one, 0.2f, true);
+        neon.SetColor("_EmissionColor", Palette.Mbare.Jacaranda * 4f);
+        var amberNeon = Mat("GarageAmber", Palette.Accent, null, Vector2.one, 0.2f, true);
+        amberNeon.SetColor("_EmissionColor", Palette.Accent * 2.5f);
+        GameObject Bar(string n, Vector3 pos, Vector3 scale, Material m)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube); go.name = n;
+            Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.transform.SetParent(root, false); go.transform.localPosition = pos; go.transform.localScale = scale;
+            var r = go.GetComponent<MeshRenderer>(); r.sharedMaterial = m; r.shadowCastingMode = ShadowCastingMode.Off;
+            go.isStatic = true;
+            return go;
+        }
+        Bar("Neon Back", new Vector3(0f, 3.4f, 17.85f), new Vector3(12f, 0.08f, 0.08f), neon);
+        Bar("Neon Back Low", new Vector3(0f, 0.35f, 17.85f), new Vector3(12f, 0.05f, 0.05f), amberNeon);
+        Bar("Neon Left", new Vector3(-7.9f, 3.0f, 6f), new Vector3(0.06f, 0.06f, 10f), neon);
+        // Sunscar wall graphic: flag-colour slash + logo type on the back wall (the NFS graffiti wall equivalent)
+        Color[] flag = { Palette.ZimGreen, Palette.ZimYellow, Palette.ZimRed, Palette.ZimBlack };
+        for (int i = 0; i < 4; i++)
+        {
+            var m = Mat("GarageFlag" + i, flag[i], null, Vector2.one, 0.3f);
+            var slash = Bar("Flag Slash " + i, new Vector3(-1.2f + i * 0.55f, 1.9f, 17.9f), new Vector3(0.42f, 3.0f, 0.02f), m);
+            slash.transform.localRotation = Quaternion.Euler(0f, 0f, -18f);
+        }
+        var signGo = new GameObject("Sunscar Wall Logo");
+        signGo.transform.SetParent(root, false);
+        signGo.transform.localPosition = new Vector3(0.2f, 2.0f, 17.8f);
+        signGo.transform.localRotation = Quaternion.identity;
+        var sign = signGo.AddComponent<TMPro.TextMeshPro>();
+        sign.text = "<i>SUNSCAR RUN</i>"; sign.fontSize = 14f; sign.alignment = TMPro.TextAlignmentOptions.Center;
+        var font = AssetDatabase.LoadAssetAtPath<TMPro.TMP_FontAsset>("Assets/SunscarRun/Resources/UI/Fonts/BarlowCondensed-ExtraBoldItalic SDF.asset");
+        if (font) sign.font = font;
+        sign.color = Palette.White; sign.rectTransform.sizeDelta = new Vector2(12f, 3f);
+        // flip to face the camera (TMP faces -z by default; the wall faces -z towards the car) — keep identity
+        log.AppendLine("garage hall placed");
     }
 
     public static string OpenScene(string path)
