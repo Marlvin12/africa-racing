@@ -465,7 +465,7 @@ public static class BuildScene
 
         // Physics
         var rb = root.AddComponent<Rigidbody>();
-        rb.mass = 1300f; rb.linearDamping = 0f; rb.angularDamping = 1f;
+        rb.mass = 1300f; rb.linearDamping = 0f; rb.angularDamping = 0.3f;
         rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
         var col = root.AddComponent<BoxCollider>();
         float clearance = radius * 0.9f;
@@ -480,12 +480,36 @@ public static class BuildScene
         car.wheelRadius = radius;
         car.bodyVisual = body;
         car.wheelVisuals = pivots;
-        // Ray origins: hub raised by the expected static ride height (rest - sag)
-        float sag = rb.mass * 9.81f / 4f / car.springStrength;
-        car.wheelPoints = hubs.Select(h => root.transform.InverseTransformPoint(h) + Vector3.up * (car.restLength - sag)).ToArray();
-        car.topSpeed = 46f;       // a GT3 R deserves more pace than a rally car (~165 km/h)
-        car.engineForce = 12000f;
-        log.AppendLine($"wheel radius {radius:F2} m, sag {sag:F2} m");
+        car.topSpeed = 46f;       // ~165 km/h
+
+        // Built-in WheelColliders on their own objects (siblings of the visual pivots).
+        // Starting values for a ~1300 kg GT car: 0.15 m travel, ~2 Hz ride, tyre force near CoM height.
+        const float travel = 0.15f, spring = 50000f, damperRate = 4000f, target = 0.5f;
+        float sprung = rb.mass * 9.81f / 4f;
+        // Place each collider so the wheel settles exactly at the model's hub at rest.
+        float restDrop = travel * (1f - target) + sprung / spring;
+        var wcRoot = new GameObject("Wheel Colliders").transform;
+        wcRoot.SetParent(root.transform, false);
+        var wcs = new WheelCollider[4];
+        for (int i = 0; i < 4; i++)
+        {
+            var go = new GameObject("WheelCollider " + ids[i]);
+            go.transform.SetParent(wcRoot, false);
+            go.transform.position = hubs[i] + Vector3.up * restDrop;
+            var wc = go.AddComponent<WheelCollider>();
+            wc.radius = radius;
+            wc.mass = 25f;
+            wc.wheelDampingRate = 0.5f;
+            wc.suspensionDistance = travel;
+            wc.forceAppPointDistance = 0.15f;
+            wc.suspensionSpring = new JointSpring { spring = spring, damper = damperRate, targetPosition = target };
+            wc.forwardFriction = new WheelFrictionCurve { extremumSlip = 0.4f, extremumValue = 1f, asymptoteSlip = 0.8f, asymptoteValue = 0.6f, stiffness = 1.4f };
+            wc.sidewaysFriction = new WheelFrictionCurve { extremumSlip = 0.2f, extremumValue = 1f, asymptoteSlip = 0.5f, asymptoteValue = 0.75f, stiffness = 1.3f };
+            wcs[i] = wc;
+        }
+        car.wheels = wcs;
+        car.centerOfMass = new Vector3(0f, 0.3f, 0.1f);
+        log.AppendLine($"wheel radius {radius:F2} m, rest drop {restDrop:F3} m, WheelColliders placed");
 
         // Dust from the rear
         var dustGo = new GameObject("Dust");

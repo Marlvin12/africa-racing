@@ -1,54 +1,49 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-// Arcade raycast-suspension car: four spring rays, per-wheel grip, AWD drive,
-// speed-sensitive steering and a handbrake drift. Input via the Input System.
+// GT car on Unity's built-in WheelCollider (PhysX vehicle wheels), set up the standard way:
+// explicit low centre of mass, tyre force near CoM height (forceAppPointDistance), anti-roll
+// bars per axle, speed² downforce, vehicle sub-steps, speed-sensitive steering, and
+// traction/stability assists. Public API is what RaceLoop / HUD / audio / camera read.
 [RequireComponent(typeof(Rigidbody))]
 public class CarController : MonoBehaviour
 {
-    [Header("Wheels (local positions)")]
-    public Transform[] wheelVisuals = new Transform[4]; // FL, FR, RL, RR
-    public Vector3[] wheelPoints =
-    {
-        new Vector3(-0.85f, -0.15f,  1.3f), new Vector3(0.85f, -0.15f,  1.3f),
-        new Vector3(-0.85f, -0.15f, -1.25f), new Vector3(0.85f, -0.15f, -1.25f),
-    };
-    public float wheelRadius = 0.38f;
+    [Header("Wheels: FL, FR, RL, RR")]
+    public WheelCollider[] wheels = new WheelCollider[4];
+    public Transform[] wheelVisuals = new Transform[4];   // hub pivots of the model's wheels
+    public float wheelRadius = 0.34f;
 
-    [Header("Suspension")]
-    public float restLength = 0.5f;
-    public float springStrength = 60000f; // race-car stiff: body must not bottom out
-    public float damper = 5200f;
+    [Header("Mass")]
+    public Vector3 centerOfMass = new Vector3(0f, 0.3f, 0.1f); // local, root is at ground level
 
     [Header("Drive")]
-    public float topSpeed = 38f;        // m/s (~137 km/h)
-    public float engineForce = 9500f;
-    public float brakeForce = 14000f;
+    public float topSpeed = 46f;            // m/s (~165 km/h)
+    public float motorTorque = 2600f;       // N·m total at the wheels
+    [Range(0f, 1f)] public float rearBias = 0.7f;
+    public float brakeTorque = 3200f;       // per wheel
+    public float handbrakeTorque = 5000f;   // rear wheels
     public float reverseSpeed = 14f;
-    public float rollingDrag = 1.2f;
-    public float downforce = 2f;
+    public float coastBrake = 120f;         // engine braking per wheel when off throttle
 
-    [Header("Steering & grip")]
-    public float maxSteerLow = 34f;
-    public float maxSteerHigh = 15f;
-    public float steerSpeed = 8f;
-    public float frontGrip = 1.0f;
-    public float rearGrip = 0.85f;
-    public float driftRearGrip = 0.28f;
-    [Tooltip("Max cornering force per tyre, in g")] public float maxTyreG = 1.6f;
+    [Header("Steering")]
+    public float maxSteerLow = 32f;
+    public float maxSteerHigh = 12f;
+    public float steerSpeed = 3.5f;         // full lock per second (input smoothing)
 
     [Header("Stability")]
-    [Tooltip("0 = tyre forces act at the contact patch (rolls the car), 1 = at the centre of mass (no roll)")]
-    [Range(0f, 1f)] public float rollCentre = 0.85f;
-    public float antiRoll = 40000f;     // N per metre of left/right compression difference
-    public float uprightTorque = 6f;    // self-righting, per unit tilt (scaled by mass)
-    public float rollDamping = 3f;      // kills roll/pitch wobble
+    public float antiRoll = 9000f;          // N per unit of travel difference, per axle
+    public float downforce = 2.2f;          // N per (m/s)²
+    [Tooltip("Rear sideways stiffness multiplier while the handbrake is held")]
+    public float driftRearStiffness = 0.45f;
+    [Tooltip("Traction control: cut drive when a wheel's forward slip exceeds this")]
+    public float tractionSlip = 0.35f;
 
     [Header("Feel")]
     public Transform bodyVisual;
     public ParticleSystem dust;
     public float maxDustRate = 70f;
 
+    // ---- public state ----
     public bool InputEnabled { get; set; }
     public float Speed => rb ? Vector3.Dot(rb.linearVelocity, transform.forward) : 0f;
     public float SpeedKmh => Mathf.Abs(Speed) * 3.6f;
@@ -56,22 +51,31 @@ public class CarController : MonoBehaviour
     public float Throttle { get; private set; }
     public bool Grounded { get; private set; }
     public bool Drifting { get; private set; }
+    public bool Flipped => Vector3.Dot(transform.up, Vector3.up) < 0.3f;
 
-    // External input override (scripted drivers, tests, future network input).
+    // External input override (tests, scripted drivers, future network input).
     public bool useExternalInput;
     public float externalThrottle, externalSteer;
     public bool externalHandbrake;
 
     Rigidbody rb;
     float steer;
-    float wheelSpin;
+    readonly float[] baseSideStiffness = new float[4];
+    readonly float[] baseFwdStiffness = new float[4];
     Surface lastSurface;
 
     void Awake()
     {
         rb = GetComponent<Rigidbody>();
-        rb.centerOfMass = new Vector3(0f, -0.45f, 0.05f);
+        rb.centerOfMass = centerOfMass;
         rb.interpolation = RigidbodyInterpolation.Interpolate;
+        for (int i = 0; i < 4; i++)
+        {
+            baseSideStiffness[i] = wheels[i].sidewaysFriction.stiffness;
+            baseFwdStiffness[i] = wheels[i].forwardFriction.stiffness;
+        }
+        // More sub-steps at low speed (below 5 m/s) keeps the wheels stable.
+        wheels[0].ConfigureVehicleSubsteps(5f, 12, 15);
     }
 
     void ReadInput(out float throttle, out float steerIn, out bool handbrake)
@@ -109,135 +113,113 @@ public class CarController : MonoBehaviour
         Throttle = throttle;
 
         float dt = Time.fixedDeltaTime;
+        float fwd = Speed;
         steer = Mathf.MoveTowards(steer, steerIn, steerSpeed * dt);
-        float fwdSpeed = Speed;
-        float maxSteer = Mathf.Lerp(maxSteerLow, maxSteerHigh, Speed01);
-        float steerAngle = steer * maxSteer;
+        float steerAngle = steer * Mathf.Lerp(maxSteerLow, maxSteerHigh, Speed01);
+        wheels[0].steerAngle = steerAngle;
+        wheels[1].steerAngle = steerAngle;
 
-        int groundedCount = 0;
-        float massPerWheel = rb.mass / 4f;
-        for (int k = 0; k < 4; k++) { comp[k] = 0f; contactOrigin[k] = transform.TransformPoint(wheelPoints[k]); }
-        Drifting = handbrake && Mathf.Abs(fwdSpeed) > 8f;
-        float speedCap = topSpeed;
+        Drifting = handbrake && Mathf.Abs(fwd) > 8f;
+
+        // Surfaces: grip scales tyre stiffness; off-road also caps speed and adds drag.
+        float speedCap = topSpeed, extraDrag = 0f;
+        int grounded = 0;
+        for (int i = 0; i < 4; i++)
+        {
+            var w = wheels[i];
+            float grip = 1f;
+            if (w.GetGroundHit(out var hit))
+            {
+                grounded++;
+                var s = hit.collider.GetComponentInParent<Surface>();
+                if (s)
+                {
+                    lastSurface = s; grip = s.grip;
+                    speedCap = Mathf.Min(speedCap, topSpeed * s.topSpeedFactor);
+                    extraDrag = Mathf.Max(extraDrag, s.extraDrag);
+                }
+            }
+            bool rear = i >= 2;
+            var side = w.sidewaysFriction;
+            side.stiffness = baseSideStiffness[i] * grip * (rear && handbrake ? driftRearStiffness : 1f);
+            w.sidewaysFriction = side;
+            var fwdF = w.forwardFriction;
+            fwdF.stiffness = baseFwdStiffness[i] * grip;
+            w.forwardFriction = fwdF;
+        }
+        Grounded = grounded > 0;
+
+        // Drive / brake
+        float driveTorque = 0f, brake = 0f;
+        if (throttle > 0.01f)
+        {
+            if (fwd < -1f) brake = brakeTorque * throttle;                 // rolling backwards: brake first
+            else driveTorque = throttle * motorTorque * Mathf.Clamp01(1f - Mathf.Pow(Mathf.Max(0f, fwd) / speedCap, 3f));
+        }
+        else if (throttle < -0.01f)
+        {
+            if (fwd > 1f) brake = brakeTorque * -throttle;                  // rolling forwards: brake
+            else if (fwd > -reverseSpeed) driveTorque = throttle * motorTorque * 0.6f;
+        }
+        else brake = coastBrake;
 
         for (int i = 0; i < 4; i++)
         {
-            bool front = i < 2;
-            Vector3 origin = transform.TransformPoint(wheelPoints[i]);
-            float rayLen = restLength + wheelRadius;
-            if (!Physics.Raycast(origin, -transform.up, out var hit, rayLen, ~0, QueryTriggerInteraction.Ignore))
-            {
-                PlaceWheel(i, origin - transform.up * restLength, front, steerAngle);
-                continue;
-            }
-            groundedCount++;
-            var surface = hit.collider.GetComponentInParent<Surface>();
-            if (surface) { lastSurface = surface; speedCap = Mathf.Min(speedCap, topSpeed * surface.topSpeedFactor); }
-            float surfaceGrip = surface ? surface.grip : 1f;
-
-            // Spring + damper
-            float compression = rayLen - hit.distance;
-            comp[i] = compression;
-            Vector3 pointVel = rb.GetPointVelocity(origin);
-            float springVel = Vector3.Dot(transform.up, pointVel);
-            float suspension = compression * springStrength - springVel * damper;
-            rb.AddForceAtPosition(transform.up * Mathf.Max(0f, suspension), origin);
-
-            // Wheel frame
-            Quaternion steerRot = front ? Quaternion.AngleAxis(steerAngle, transform.up) : Quaternion.identity;
-            Vector3 wheelFwd = steerRot * transform.forward;
-            Vector3 wheelRight = steerRot * transform.right;
-
-            // Lateral grip
-            float grip = (front ? frontGrip : (Drifting ? driftRearGrip : rearGrip)) * surfaceGrip;
-            float lateralVel = Vector3.Dot(wheelRight, pointVel);
-            Vector3 lateralForce = -wheelRight * lateralVel * grip * massPerWheel / dt;
-            float maxLateral = massPerWheel * maxTyreG * 9.81f * surfaceGrip * (Drifting && !front ? 0.6f : 1f);
-            Vector3 tyrePoint = TyreForcePoint(hit.point);
-            rb.AddForceAtPosition(Vector3.ClampMagnitude(lateralForce, maxLateral), tyrePoint);
-
-            // Drive / brake
-            float wheelFwdVel = Vector3.Dot(wheelFwd, pointVel);
-            float drive = 0f;
-            if (throttle > 0.01f)
-            {
-                float curve = 1f - Mathf.Pow(Mathf.Clamp01(fwdSpeed / speedCap), 2f);
-                drive = throttle * engineForce * Mathf.Max(0f, curve) / 4f;
-            }
-            else if (throttle < -0.01f)
-            {
-                if (fwdSpeed > 1f) drive = throttle * brakeForce / 4f;
-                else if (fwdSpeed > -reverseSpeed) drive = throttle * engineForce * 0.7f / 4f;
-            }
-            else
-            {
-                drive = -wheelFwdVel * rollingDrag * massPerWheel * 0.25f;
-            }
-            if (handbrake && !front) drive -= Mathf.Sign(wheelFwdVel) * brakeForce * 0.15f;
-            if (surface) drive -= wheelFwdVel * surface.extraDrag * massPerWheel * 0.25f;
-            rb.AddForceAtPosition(wheelFwd * drive, tyrePoint);
-
-            PlaceWheel(i, hit.point + transform.up * wheelRadius, front, steerAngle);
+            bool rear = i >= 2;
+            float share = (rear ? rearBias : 1f - rearBias) * 0.5f;
+            float t = driveTorque * share;
+            // Traction control: trim torque on a wheel that's spinning up
+            if (wheels[i].GetGroundHit(out var h) && Mathf.Abs(h.forwardSlip) > tractionSlip) t *= 0.5f;
+            wheels[i].motorTorque = t;
+            wheels[i].brakeTorque = brake + (rear && handbrake ? handbrakeTorque : 0f);
         }
 
-        // Anti-roll bars: resist one side compressing more than the other.
-        AntiRoll(0, 1); AntiRoll(2, 3);
+        // Anti-roll bars (front and rear axles)
+        AntiRoll(wheels[0], wheels[1]);
+        AntiRoll(wheels[2], wheels[3]);
 
-        Grounded = groundedCount > 0;
-        if (Grounded)
-            rb.AddForce(-transform.up * downforce * rb.linearVelocity.sqrMagnitude);
-        else
-            rb.AddTorque(-rb.angularVelocity * rb.mass * 0.5f); // settle in the air
+        // Aero: downforce grows with speed², plus off-road drag
+        float v2 = rb.linearVelocity.sqrMagnitude;
+        if (Grounded) rb.AddForce(-transform.up * downforce * v2);
+        if (extraDrag > 0f) rb.AddForce(-rb.linearVelocity * extraDrag * rb.mass * 0.25f);
 
-        // Self-righting: a gentle torque back toward upright, and damping on roll/pitch rate (not yaw).
-        Vector3 tiltAxis = Vector3.Cross(transform.up, Vector3.up);
-        rb.AddTorque(tiltAxis * uprightTorque * rb.mass, ForceMode.Force);
-        Vector3 av = rb.angularVelocity;
-        Vector3 rollPitch = av - Vector3.up * Vector3.Dot(av, Vector3.up);
-        rb.AddTorque(-rollPitch * rollDamping * rb.mass, ForceMode.Force);
+        // Airborne / tipped: settle toward upright (never fights normal driving)
+        float tilt = Vector3.Angle(transform.up, Vector3.up);
+        if (!Grounded || tilt > 35f)
+        {
+            Vector3 axis = Vector3.Cross(transform.up, Vector3.up);
+            rb.AddTorque(axis * rb.mass * 4f - rb.angularVelocity * rb.mass * 0.3f);
+        }
 
         UpdateDust();
     }
 
-    readonly float[] comp = new float[4];
-    readonly Vector3[] contactOrigin = new Vector3[4];
-
-    Vector3 TyreForcePoint(Vector3 contact)
+    void AntiRoll(WheelCollider left, WheelCollider right)
     {
-        float toCom = Vector3.Dot(rb.worldCenterOfMass - contact, transform.up);
-        return contact + transform.up * toCom * rollCentre;
-    }
-
-    void AntiRoll(int left, int right)
-    {
-        float diff = comp[left] - comp[right];
-        if (Mathf.Approximately(diff, 0f)) return;
-        float f = diff * antiRoll;
-        if (comp[left] > 0f) rb.AddForceAtPosition(-transform.up * f, contactOrigin[left]);
-        if (comp[right] > 0f) rb.AddForceAtPosition(transform.up * f, contactOrigin[right]);
-    }
-
-    public bool Flipped => Vector3.Dot(transform.up, Vector3.up) < 0.3f;
-
-    void PlaceWheel(int i, Vector3 center, bool front, float steerAngle)
-    {
-        var w = wheelVisuals != null && i < wheelVisuals.Length ? wheelVisuals[i] : null;
-        if (!w) return;
-        w.position = center;
-        wheelSpin += Speed * Time.fixedDeltaTime / (2f * Mathf.PI * wheelRadius) * 360f / 4f;
-        // Pivots sit at each hub with the car's orientation: steer around up, spin around right.
-        w.rotation = transform.rotation * Quaternion.Euler(0f, front ? steerAngle : 0f, 0f)
-                     * Quaternion.Euler(wheelSpin, 0f, 0f);
+        float travelL = 1f, travelR = 1f;
+        bool gl = left.GetGroundHit(out var hl), gr = right.GetGroundHit(out var hr);
+        if (gl) travelL = (-left.transform.InverseTransformPoint(hl.point).y - left.radius) / left.suspensionDistance;
+        if (gr) travelR = (-right.transform.InverseTransformPoint(hr.point).y - right.radius) / right.suspensionDistance;
+        float force = (travelL - travelR) * antiRoll;
+        if (gl) rb.AddForceAtPosition(left.transform.up * -force, left.transform.position);
+        if (gr) rb.AddForceAtPosition(right.transform.up * force, right.transform.position);
     }
 
     void Update()
     {
+        // Wheel visuals follow the colliders' simulated pose (spin, steer, suspension).
+        for (int i = 0; i < 4; i++)
+        {
+            if (!wheelVisuals[i] || !wheels[i]) continue;
+            wheels[i].GetWorldPose(out var pos, out var rot);
+            wheelVisuals[i].SetPositionAndRotation(pos, rot);
+        }
         if (bodyVisual)
         {
-            // Lean into turns and squat under throttle: cheap, sells weight.
+            // A little visual lean sells weight without touching physics.
             float lateral = rb ? Vector3.Dot(rb.linearVelocity, transform.right) : 0f;
-            float roll = Mathf.Clamp(-lateral * 0.6f, -5f, 5f) + steer * Speed01 * -3f;
-            float pitch = -Throttle * 1.5f * (1f - Speed01);
+            float roll = Mathf.Clamp(-lateral * 0.3f, -2.5f, 2.5f);
+            float pitch = -Throttle * 0.8f * (1f - Speed01);
             bodyVisual.localRotation = Quaternion.Slerp(bodyVisual.localRotation,
                 Quaternion.Euler(pitch, 0f, roll), 1f - Mathf.Exp(-8f * Time.deltaTime));
         }
@@ -248,11 +230,10 @@ public class CarController : MonoBehaviour
         if (!dust) return;
         var em = dust.emission;
         bool dusty = Grounded && (lastSurface == null || lastSurface.kicksDust);
-        float rate = dusty ? Mathf.Lerp(0f, maxDustRate, Speed01) * (Drifting ? 2f : 1f) : 0f;
-        em.rateOverTime = rate;
+        em.rateOverTime = dusty ? Mathf.Lerp(0f, maxDustRate, Speed01) * (Drifting ? 2f : 1f) : 0f;
     }
 
-    // Put the car back on the track (used by reset-to-checkpoint and race start).
+    // Put the car back on the track (reset-to-checkpoint, race start).
     public void Teleport(Vector3 position, Quaternion rotation)
     {
         rb.linearVelocity = Vector3.zero;
@@ -260,6 +241,7 @@ public class CarController : MonoBehaviour
         rb.position = position;
         rb.rotation = rotation;
         transform.SetPositionAndRotation(position, rotation);
+        foreach (var w in wheels) { w.motorTorque = 0f; w.brakeTorque = brakeTorque; }
         steer = 0f;
     }
 }
