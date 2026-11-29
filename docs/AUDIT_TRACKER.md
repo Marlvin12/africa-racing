@@ -1,0 +1,383 @@
+# Sunscar Run: audit campaign tracker (all 131 below-7 items)
+
+Written 2026-11-29 17:20 CST. **Owner order (17:14): "the plan is to fix everything, all 131 of the items, even if it takes 2 days".**
+Source of every row: `docs/ASSET_QUALITY_AUDIT.md` (158 inventoried, 147 rated, 131 < 7, 16 ≥ 7). This file is the single
+status board for the campaign. It replaces N3, N4, N5, R-N2 and R-N-final in `docs/NIGHT2_BACKLOG.md` (mapping in §5), so
+nothing is done twice.
+
+**Naming.** Rows are `A001`…`A131` (tracker IDs). The audit's own upgrade-path IDs (`A1`…`A50` in audit §8.2) are written
+as **§8.2-A1** etc. so the two never get confused. "Audit row" is the inventory ID (C2, E10, P39 …). Shot IDs (MB-01, SV-07,
+CAR-01 …) are the audit §9 final checklist.
+
+**Status values:** `TODO` · `IN-PROGRESS` (a builder has it) · `DONE` (a reviewer re-rated it ≥ 7 and cited the capture) ·
+`BLOCKED` (reason in the Notes log at the bottom; see §6). Only a reviewer sets `DONE`.
+
+**Asset column key.** `Assets:` = already imported under `Assets/SunscarRun/Art/…` (HD sets are in `Art/Textures/<set>`,
+HDRIs in `Art/Textures/HDRI`). `N1:` = staged, not imported, in `SketchfabStaging/scenery_v2/prepped/`. `N1b:` = staged,
+not imported, in `SketchfabStaging/realism/prepped/` (role table in `AgentScripts/Staging/Realism/RealismAssets.cs`).
+`F1`…`F8` = **needs a fetch or offline generation first** (list in §3). `none` = code or material only.
+
+**Effort** S ≤ 1 h, M 1–4 h, L > 4 h. **Impact** 1–5. Values come from audit §8.2 where it has them; rows the audit sent to
+§8.1 (covered by SAD/N-steps) carry a tracker estimate.
+
+---
+
+## 0. Summary
+
+| | |
+|---|---|
+| Items | 131 below 7 (A001–A131) · 16 OK (must not regress, §1.2) · 11 unrated (§1.3) |
+| Batches | **18 builder batches** (B01–B18) + **9 reviewer gates** (R1–R9) + 1 morning checkpoint build (CK1) + rework slots (RW1–RW4) + R-FINAL |
+| Order | B01 cars + boost FX → B02 track quick fixes (Savanna road, skies, gates, VF gantry + tyre walls) → B03 CT Table Mountain + coast → B04 VF falls + gorge → B05 Mbare + Savanna skylines → B06 CT waterfront landmarks → B07–B10 N4 realistic trees and houses (CT, VF, Mbare, Savanna) → B11–B14 ground and set dressing → B15–B18 cars, FX, garage/UI, final sweep |
+| Fetch / prep needs | F1 HDRIs (before B02), F2 water normals (before B03), F3 palm (before B08), F4 Bo-Kaap door/window parts (before B07), F5 FX flipbooks (before B16), F6 Civic replacement (before B15), F7 generated sponsor and poster art (F7a before B02, F7b before B13), F8 generated detail maps (before B01) |
+| Estimate | Best case (no rework) all batches + final gate by **Dec 1 ~05:25 CST**. Expected, with ~25 % first-pass fails reworked: **Dec 1 ~12:40 CST**. Hard stop Dec 1 23:59 (≈ 11 h of slack) |
+
+---
+
+## 1. Item table
+
+### 1.1 Below-7 items (131)
+
+Columns: **ID** · **Audit row** · **Item** · **Track/area** · **Score** (audit) · **Evidence capture** (audit) · **Upgrade path** ·
+**Assets needed** · **Eff** · **Imp** · **Batch** · **Status** · **New score** · **Proof capture** (planned shot → replaced by
+the reviewer's file name when DONE).
+
+| ID | Audit row | Item | Track/area | Score | Evidence capture | Upgrade path | Assets needed | Eff | Imp | Batch | Status | New score | Proof capture |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| A001 | C2 | Player GT3 R rear diffuser (purple) | Car | 3 | `N2_mbare_b`, `N2_savanna_b`, `N2_vicfalls_b`, `N2_capetown_b`, `RF_mbare_grid`, `D7_callout` | §8.2-A1: find the submesh that `CarPaint`/palette tint hits, set carbon black `#1A1A1A` sm 0.4 in the GT3R `CarModelProfile`; check all 8 cars in chase view | none | S | 5 | B01 | TODO | — | plan: CAR-01, MB-01 |
+| A002 | C12 | Car glass: menu windscreen frosted white | Car / Menu | 4 | `UI_mainmenu` | §8.2-A16: apply the FIXRD glass fix to the menu and garage car copies (`CarGlass.mat`); make sure the garage instance does not keep the old material | none | S | 3 | B01 | TODO | — | plan: UI-01 |
+| A003 | C3 | Player paint flat/chalky in race light | Car | 6 | `HD_car_closeup`, `HD_garage`, `N2_mbare_c` | §8.2-A15: clear-coat look (sm 0.9, 512 px flake detail map, darker base per swatch); optional Complex Lit `_ClearCoat` (HD §5) | F8 (flake map, generated) | S | 3 | B01 | TODO | — | plan: MB-02, UI-02 |
+| A004 | V5 | Nitro flames (two blobs) | Car FX | 3 | `T13_boost` | §8.2-A10: cone mesh + scrolling noise, blue-white core → orange tip, flicker 0.8–1.2 at 30 Hz, additive glow, exhaust-pop light flash | F8 (noise tex, generated) | M | 3 | B01 | TODO | — | plan: FX-01 |
+| A005 | C13 | Cockpit interior grey/untextured | Car | 4 | `UI_hud_cockpit` | §8.2-A18: carbon interior, tinted dash; keep the cockpit cam out of marketing shots | none | S | 1 | B01 | TODO | — | plan: CMP_B01_cockpit |
+| A006 | C14 | Ghost car material noisy over the road | Car FX | 6 | `D5_ghost` | (tracker) Fresnel rim + lower base alpha, depth prepass so it does not self-overdraw; keep the green | none | S | 2 | B01 | TODO | — | plan: CMP_B01_ghost |
+| A007 | T3 | Savanna road flat saturated red | Savanna | 3 | `N2_savanna_b/c`, `D4_blur_200kmh` | §8.2-A2: `Road` tint ≤ 35 % over `asphalt_track`, or laterite gravel-asphalt blend (`laterite_red` detail 0.3); aggregate visible at 10 m, value within ±15 % of Mbare tar | Assets: `asphalt_track`, `laterite_red` | S | 5 | B02 | TODO | — | plan: SV-01 |
+| A008 | T18 | Savanna barrier stripes (purple/yellow) + black wall | Savanna | 5 | `N2_savanna_b/c` | §8.2-A9: desaturated yellow/black or red/white sponsor scheme; black wall gets `concrete_precast` + stripe decal | Assets: `concrete_precast` | S | 2 | B02 | TODO | — | plan: SV-01 |
+| A009 | T11 | Kloofendal HDRI: European tree line on the horizon | Savanna (+Mbare) | 6 | `N2_savanna_a`, `N2_mbare_b` | §8.2-A4: Savanna to an open-horizon HDRI (F1) or `plains_sunset`; B05 ridges then hide what is left of the band | Assets: `plains_sunset` (imported, unused); F1 | S | 3 | B02 | TODO | — | plan: SKY-02, SV-07 |
+| A010 | T12 | VF misty HDRI flat white-grey | Victoria Falls | 4 | `N2_vicfalls_a/c` | §8.2-A5: warm low sun so the spray is backlit; keep the misty HDRI only if the falls read against it; F1 alternative if not | Assets: `kloofendal_28d_misty`; F1 (optional) | S | 4 | B02 | TODO | — | plan: SKY-03, VF-08 |
+| A011 | T17 | Per-track haze washes VF white | All (VF worst) | 5 | `N2_mbare_a`, `N2_vicfalls_a` | §8.2-A5: VF haze density to ~50 % (0.0012 → ~0.0006); SAD §5.3 greyscale value-band check on all 4 | none | S | 4 | B02 | TODO | — | plan: VF-08, MB-11 |
+| A012 | T13 | Cape Town HDRI near-field cliffs/trees at giant scale | Cape Town | 3 | `N2_capetown_b/c` | §8.2-A3: swap to an open-horizon CC0 coastal HDRI; re-solve rotation, sun pitch, exposure in `HDVisuals.Skies` | **F1 (needs fetch)** | S | 4 | B02 | TODO | — | plan: SKY-04, CT-05 |
+| A013 | P4 | Checkpoint gates: cylinder + plank (all 4 tracks) | All | 3 | `N2_savanna_c`, `N2_vicfalls_a/c`, `HD_vicfalls` | §8.2-A6: hide the visual, keep the trigger (preferred); or thin truss + printed banner. No plank across the road | Assets: `StartGantry` truss parts; F7a banner | S–M | 4 | B02 | TODO | — | plan: SV-01, VF-01, CT-01, MB-03 |
+| A014 | P38 | VF start gantry: grey boxes + floating TMP | Victoria Falls | 3 | `HD_vicfalls` | §8.2-A7: reuse `race_starting_line` truss with pods (as Mbare), "ZAMBEZI CIRCUIT" printed on the banner texture | Assets: `StartGantry`; F7a banner | S | 3 | B02 | TODO | — | plan: VF-01 |
+| A015 | T19 | VF tyre walls: flat tyre print on a wall | Victoria Falls | 3 | `N2_vicfalls_b` | §8.2-A8: `race_tire_stack` model visuals over the collider ribbon (Mbare `Wall Models Tyres` path) | Assets: `TyreStacks` | S | 3 | B02 | TODO | — | plan: VF-06 |
+| A016 | E10 | Mbare floating blue boulder by the grid | Mbare | 2 | `HD_car_closeup`, `P23_mbare_terminus` | N5: locate it (N2's float check found none > 0.1 m, so it may be a blue tint + no contact shadow + scale); granite material, sink 25 %, dirt skirt, or delete | Assets: `Rocks` | S | 3 | B02 | TODO | — | plan: MB-01, MB-02 |
+| A017 | E21 | START truss ad panels plain colour | Mbare | 6 | `RF_mbare_grid` | §8.2-A26: fictional Sunscar sponsor panel textures | F7a (generated) | S | 2 | B02 | TODO | — | plan: MB-01 |
+| A018 | P39 | Table Mountain box with maroon band | Cape Town | 1 | `N2_capetown_a`, `T17_waterfront` | N3 / SAD §5.2, §5.9: N1 glb (non-uniform fit `(f, 0.27, f)`, city face −Z, sink skirt ≥ 0.3 h into haze or behind a foreground ridge) + slope/height rock shader (HD rock set tinted sandstone/grey) + procedural cliff bands on the front face; delete `CtPrism` box | N1: `landmark_table_mountain.glb` | L | 5 | B03 | TODO | — | plan: CT-05, CT-07 |
+| A019 | P40 | Tablecloth of 39 sphere puffs | Cape Town | 1 | `N2_capetown_a`, `T17_waterfront` | N3 / SAD §3.4: procedural tablecloth card sheet with scrolling noise spilling over the edge; delete the spheres | none (generated cloud tex) | M | 5 | B03 | TODO | — | plan: CT-05 |
+| A020 | P41 | Devil's Peak / Lion's Head / Signal Hill pyramids | Cape Town | 2 | `N2_capetown_a`, `T17_waterfront`, `N2_capetown_b` | N3 / SAD §3.4: sculpted noise-profile meshes (Lion's Head dome + ridge, Devil's Peak saw ridge), rock + fynbos slope shader; delete prisms | N1: `rock_desert_cliff6.glb` (cliff accents) | M | 4 | B03 | TODO | — | plan: CT-04, CT-07 |
+| A021 | P51 | Chapman's rock face (83 flat slabs) | Cape Town | 2 | `N2_capetown_c` | §8.2-A40: `rock_desert_cliff6` (granite-grey tint) + `rock_cliff_lowpoly` in overlapping strata 20–60 m, fynbos on the ledges | N1: `rock_desert_cliff6.glb`, `rock_cliff_lowpoly.glb` | M | 4 | B03 | TODO | — | plan: CT-06 |
+| A022 | P52 | CT granite boulders (spheres) | Cape Town | 4 | (no capture) | §8.2-A34/A25: `boulder_*` models, granite tint of the HD rock, sink 15–30 %, dirt skirt | Assets: `Rocks`, `basalt_dark_rock` | S | 2 | B03 | TODO | — | plan: CT-06 |
+| A023 | P53 | Atlantic sea: flat teal plane + quay planks | Cape Town | 3 | `T17_waterfront` | §8.2-A41: URP water material (2 scrolling normals, Fresnel to sky, shore depth tint, foam band at quay and rocks); quay planks → `concrete_precast` | F2 (water normals) or generated fallback | M | 4 | B03 | TODO | — | plan: CT-01, CT-06 |
+| A024 | P29 | Falls curtain: flat white panels with gaps | Victoria Falls | 3 | `T18_falls_after_wide`, `N2_vicfalls_a/c`, `HD_vicfalls` | N3 / SAD §3.3, §5.8: separate cascades between basalt buttresses, curved lip with foam, layered flow cards, plunge hidden in mist; reads as a 108 m drop | N1: `rock_cliff_lowpoly.glb`; generated flow tex | L | 5 | B04 | TODO | — | plan: VF-03, VF-04 |
+| A025 | P30 | Gorge walls: black box slabs | Victoria Falls | 2 | `T16_bridge` | N3 / SAD §5.8: extruded basalt profiles or `rock_cliff_lowpoly` modules (paint `#3E3A36`), green spray-fed rim | N1: `rock_cliff_lowpoly.glb`; Assets: `basalt_dark_rock` | M | 5 | B04 | TODO | — | plan: VF-02, VF-03 |
+| A026 | P31 | Zambezi river: flat teal ribbon | Victoria Falls | 3 | `T16_bridge` | §8.2-A42: B03 water shader with flow direction and a white-water band below the falls | F2 / B03 shader | S | 3 | B04 | TODO | — | plan: VF-03 |
+| A027 | P34 | Spray column / plunge mist barely visible | Victoria Falls | 4 | `N2_vicfalls_a/c` | N3 / SAD §5.8 + §8.2-A5: tall soft-particle spray column readable from every sector, backlit; plunge mist cards; keep the particle cap | none (generated soft tex) | M | 4 | B04 | TODO | — | plan: VF-04, VF-08 |
+| A028 | T10 | `basalt_dark_rock` reads as matte black slab | Victoria Falls | 3 | `T16_bridge` | Comes with A025: the texture on real cliff geometry with proper UVs or triplanar, lifted value | Assets: `basalt_dark_rock` | S | 3 | B04 | TODO | — | plan: VF-02 |
+| A029 | P32 | Zambezi Bridge flat dark green | Victoria Falls | 6 | `T16_bridge` | §8.2-A31: weathered painted steel (green-grey + rust-streak detail) + a rail pair on the deck | F8 (rust detail, generated) | S | 2 | B04 | TODO | — | plan: VF-02 |
+| A030 | P33 | Rainbow too saturated, hard edges | Victoria Falls | 5 | `HD_vicfalls`, `T16_bridge`, `N2_vicfalls_c` | §8.2-A32: half the saturation, radial fade at both ends and the inner edge, only on falls-facing sightlines | none | S | 2 | B04 | TODO | — | plan: VF-03 |
+| A031 | P37 | Basalt boulders on the rim (black ellipsoids) | Victoria Falls | 4 | `HD_vicfalls` | §8.2-A34: `boulder_*` models in basalt material, sunk, dirt skirt | Assets: `Rocks` | S | 2 | B04 | TODO | — | plan: VF-02 |
+| A032 | P8 | Harare Kopje: sphere hill + egg boulders | Mbare | 2 | `HD_car_closeup`, `N2_mbare_a/b`, `P23_mbare_robots` | N3 / SAD §5.2: noise-displaced dome mesh + `boulder_*` balancing stack (granite, §8.2-A25), trees on the slopes; framed from Kopje Corner | Assets: `Rocks`; N1: `rock_desert_cliff6.glb` (grey tint) | M | 4 | B05 | TODO | — | plan: MB-10, MB-11 |
+| A033 | E16 | CBD towers: flat beige boxes in haze | Mbare | 3 | `N2_mbare_a/b`, `SCENERY_mbare_tuckshops`, `T12b_kombirank` | N3 / SAD §3.1, §5.2: 3 depth layers, generated window/facade detail, rooftop kit (tanks, masts), varied heights | Assets: `Skyline` (urban pack); F8 facade tex | M | 4 | B05 | TODO | — | plan: MB-03, MB-11 |
+| A034 | P3 | Savanna "mountain" ring of 26 spheres | Savanna | 3 | `N2_savanna_a/b` | N3 / SAD §5.2: hide the spheres; 1–2 ridged escarpment meshes/cards at 1.1–1.3 km fogged 55 %; they also hide the HDRI horizon band (A009) | none (procedural); N1: `rock_desert_cliff6.glb` for near buttes | M | 4 | B05 | TODO | — | plan: SV-06, SV-07 |
+| A035 | P2 | Savanna kopjes (sphere colliders, E9 visuals) | Savanna | 4 | `N2_savanna_b` | Keep colliders; visible kopje = sunk boulder clusters + `rock_desert_cliff6` backs + candelabra + grass skirt; one kopje framed at the first braking zone (SAD §5.6) | Assets: `Rocks`; N1: `rock_desert_cliff6.glb` | M | 3 | B05 | TODO | — | plan: SV-02, SV-04 |
+| A036 | E9 | Low-poly rocks: flat grey, wrong value | Savanna / Mbare | 4 | `N2_savanna_b`, `P23_savanna_baobab` | §8.2-A25: re-material every `boulder_*` (basalt at VF, granite tint at Sv/Mb), sink 15–30 %, dirt skirt | Assets: `Rocks`, `basalt_dark_rock` | S | 3 | B05 | TODO | — | plan: SV-04 |
+| A037 | P45 | Kramat: box + green dome | Cape Town | 3 | `N2_capetown_a` | §8.2-A35: procedural shrine (white `plaster_stucco`, green dome with crescent finial, low wall), distant and respectful (TERRAIN_RESEARCH §3.8); `landmark_minaret_small` only as a distant silhouette | Assets: `plaster_stucco`; N1: `landmark_minaret_small.glb` | S | 1 | B06 | TODO | — | plan: CT-03 |
+| A038 | P46 | Clock tower: red box + cone (toy) | Cape Town | 3 | `T17_waterfront` | §8.2-A36: procedural Victorian tower (brick-tinted `concrete_precast`, white bands, 4 generated clock faces, pitched roof + finial; ArtRefs `va_waterfront_clocktower.jpg`) | F8 (clock face, generated) | M | 2 | B06 | TODO | — | plan: CT-01 |
+| A039 | P47 | Ferris wheel: flat colours, thick spokes | Cape Town | 5 | `T17_waterfront` | §8.2-A37: thinner spokes, real cabin shapes, 0.3 rpm rotation, white painted steel | none | S | 2 | B06 | TODO | — | plan: CT-01 |
+| A040 | P48 | Silo tower: box columns | Cape Town | 3 | `P23_capetown_bokaap` | §8.2-A38: 4×n bank of rounded cylinders + headhouse (Zeitz MOCAA silhouette), `concrete_precast` | Assets: `concrete_precast` | M | 3 | B06 | TODO | — | plan: CT-02 |
+| A041 | P49 | Harbour cranes: stick figures | Cape Town | 3 | `P23_capetown_bokaap` | §8.2-A38: procedural STS crane lattice (legs, boom, cabin), orange paint + grime | none | M | 3 | B06 | TODO | — | plan: CT-02 |
+| A042 | P50 | Boats: primitive hulls | Cape Town | 4 | (no capture) | §8.2-A39: the yacht model for all 8, varied scale + hull paint, 0.2 Hz bob | Assets: `Waterfront` (`boat_frickies_yacht`) | S | 2 | B06 | TODO | — | plan: CT-02 |
+| A043 | E37 | Yacht model | Cape Town | 5 | (no capture) | §8.2-A39: hull grime, mooring lines, bob; capture it | Assets: `Waterfront` | S | 2 | B06 | TODO | — | plan: CT-02 |
+| A044 | P42 | Primitive umbrella pines (≈ 250–300 lollipops) | Cape Town | 2 | `N2_capetown_b/c` | N4 / N1b: `cape_pine` role (stone_pine + umbrella_pine LOD1) for **every** pine, groups of 1–3 with a hero, drop the 30-model cap, Sv2Scatter clusters | N1b: `tree_pine_kcisa(+_lod1).glb`, `tree_umbrella_pine_lod1.glb` | M | 5 | B07 | TODO | — | plan: CT-04, CT-08 |
+| A045 | E7 | `tree_umbrella_pine` speckled grey-white crowns | Cape Town | 3 | `N2_capetown_b` | N4 / N1b: alpha-clip MASK + padded RGB + mip-preserving coverage (same class as the black grass); new LOD1; also fix the dark spiky Phase-3 tree cards N2 saw at CT | N1b: `tree_umbrella_pine_lod1.glb`; Assets: `TreeUmbrellaPine` | S | 4 | B07 | TODO | — | plan: CT-08 |
+| A046 | P43 | Fynbos/protea gumdrops (≈ 1,700) | Cape Town | 3 | `N2_capetown_a/b/c` | N4 / N1b: `cape_fynbos` role (lupine ×2, restio, protea ≤ 1 in 4), 1 per 8–10 m in clusters of 3–5, grass cards between | N1b: `veg_fynbos_lupine(+_lod1)`, `veg_fynbos_rosemary`, `veg_fynbos_bottlebrush(+_lod1)` | M | 4 | B07 | TODO | — | plan: CT-10, CT-06 |
+| A047 | P44 | Bo-Kaap terraces: pastel boxes | Cape Town | 2 | `N2_capetown_a`, `P23_capetown_bokaap` | N4 / N1b: `bokaap_terrace` role (plaster_house, 6 BoKaap pastels) in rows up the slope, ≤ 2 storeys. No CC-BY terrace exists: if CT-09 fails, build the hand-made kit (box + parapet + `plaster_stucco` pastel + door/window meshes) | N1b: `bld_favela_house.glb`; **F4** (door/window/parapet parts) | M–L | 5 | B07 | TODO | — | plan: CT-03, CT-09 |
+| A048 | E36 | Mediterranean kit blocks (8 saturated 4–6-storey) | Cape Town | 3 | `N2_capetown_a`, `P23_capetown_bokaap` | Replace with the A047 terrace kit at ≤ 2 storeys (SAD §1.4); if kept as distant upper-slope fill, `plaster_stucco` + window detail, desaturated | as A047; Assets: `BoKaap` | S | 4 | B07 | TODO | — | plan: CT-03, CT-07 |
+| A049 | P25 | VF broadleaf waterberry/fig/ebony lollipops | Victoria Falls | 2 | `N2_vicfalls_b/c`, `HD_vicfalls` | N4 / N1b: `vf_canopy` (canopy_a/b, broadleaf_a; near band shadows on) + `vf_understorey` 2–3 per tree | N1b: `tree_canopy_a/_b(+_lod1)`, `tree_broadleaf_a(+_lod1)`, `veg_broadleaf_plants`, `veg_fern` | M | 5 | B08 | TODO | — | plan: VF-05 |
+| A050 | P26 | VF mopane woodland (745 sphere crowns) | Victoria Falls | 2 | `N2_vicfalls_a` | N4 / N1b: `vf_mopane` (woodland_tree ×2, broadleaf_b, thorn_acacia) in groves of 3–7 with gaps; `vf_mopane_shrub` below 3 m; far band tighter cull/impostors | N1b: `tree_woodland(+_lod1)`, `tree_broadleaf_b(+_lod1)`, `tree_acacia_lexram(+_lod1)`; N1: `tree_acacia_lowpoly`, `tree_acacia_african` | M | 5 | B08 | TODO | — | plan: VF-07, VF-08, VF-09 |
+| A051 | P27 | Primitive palms (plank fronds) | Victoria Falls | 3 | `HD_vicfalls`, `T18_falls_after_wide` | N4 / N1b: `vf_palm`, lift the 40-model cap; no primitive palm left | Assets: `TreePalm` (date); F3 | S | 3 | B08 | TODO | — | plan: VF-05 |
+| A052 | E5 | Coconut palms (wrong species for the Zambezi) | Victoria Falls | 4 | `HD_vicfalls`, `T18_falls_after_wide` | §8.2-A24: remove coconut palms at VF → date palm + F3 fan palm if found | F3 (optional) | S | 2 | B08 | TODO | — | plan: VF-05 |
+| A053 | E6 | `tree_date_palm` mixed with primitives | Victoria Falls | 5 | `HD_vicfalls` | Becomes the main VF palm: scale/tint/lean variety, small groups, understorey at the base | Assets: `TreePalm`; F3 | S | 2 | B08 | TODO | — | plan: VF-05 |
+| A054 | P28 | Flame lilies (low primitives) | Victoria Falls | 4 | (no capture) | Keep tiny (N1b says keep): cluster on the rainforest floor, better petal tint; or red-tinted `veg_broadleaf_plants`; capture at 5 m | N1b: `veg_broadleaf_plants` | S | 1 | B08 | TODO | — | plan: VF-05 |
+| A055 | P35 | Hotel colonnade (12 columns) | Victoria Falls | 4 | (no capture) | §8.2-A33: `plaster_stucco`, terracotta roof, lawn edge + `vf_lodge` rondavel cluster (4–6) | N1b: `bld_rondavel_hut(+_lod1)`; Assets: `plaster_stucco` | M | 2 | B08 | TODO | — | plan: VF-10 |
+| A056 | P36 | Border booths (boxes) | Victoria Falls | 3 | `T18_falls_after_wide` | §8.2-A33: `building_rusty_kiosk` repainted + striped boom gate; `vf_town_shop` trading_store by the post | Assets: `Kiosk`; N1b: `bld_trading_store.glb` | S | 2 | B08 | TODO | — | plan: VF-10 |
+| A057 | P6 | Flamboyants: orange mushroom lollipops | Mbare | 2 | `HD_car_closeup`, `N2_mbare_b`, `T13_sparks` | N4 / N1b: `mbare_flamboyant` (flamboyant_a/b, LeafFlamboyant paint), trunk ≥ 5 m from the wall | N1b: `tree_broadleaf_a/_b(+_lod1)` | S | 4 | B09 | TODO | — | plan: MB-05, MB-10 |
+| A058 | P7 | Jacaranda blossom-carpet discs (paint spills) | Mbare | 4 | `CARS_pack` | Replace the flat purple discs with soft-edged petal decals / scattered petal cards under each crown | F8 (petal tex, generated) | S | 2 | B09 | TODO | — | plan: MB-08 |
+| A059 | E1 | `tree_jacaranda` crowns thin and sparse | Mbare | 6 | `N2_mbare_b`, `SCENERY_mbare_tuckshops`, `D5_ghost` | Denser avenue (overlapping pairs, scale variety, purple-tinted broadleaf filler behind), with A058 carpet, rhythm with gaps | Assets: `TreeJacaranda`; N1b: `tree_broadleaf_a` | S | 3 | B09 | TODO | — | plan: MB-08, MB-12 |
+| A060 | P9 | Single-storey houses: coloured blocks | Mbare | 3 | `SCENERY_mbare_tuckshops` | N4 / N1b: `mbare_house` (tin_house ×2, plaster_house), street-facing ±4°, boundary walls, a yard tree per ~6 plots | N1b: `bld_slum_house.glb`, `bld_favela_house.glb` | M | 5 | B09 | TODO | — | plan: MB-09, MB-13 |
+| A061 | P10 | Tuckshops: yellow box + sign | Mbare | 4 | `SCENERY_mbare_tuckshops` | N4 / N1b: kiosk/township shop with HD plaster + corrugated + fictional painted signboard; `mbare_shop` (brick_shop, trading_store) at the rank | N1b: `bld_brick_shop.glb`, `bld_trading_store.glb`; Assets: `Kiosk` | S | 3 | B09 | TODO | — | plan: MB-07 |
+| A062 | E13 | `township_modules` read as low boxes | Mbare | 4 | `N2_mbare_a`, `SCENERY_mbare_tuckshops` | N4 / N1b: replace the module houses in Flats/ZESA with `mbare_house`; any module kept gets `plaster_stucco` + `corrugated_iron` + dirt gradient | N1b houses; Assets: `Township` | M | 4 | B09 | TODO | — | plan: MB-09, MB-11 |
+| A063 | T9 | `corrugated_iron` / `plaster_stucco` barely visible | Mbare (+CT) | 5 | (barely visible) | Put them on every Mbare roof and plaster surface (A060–A062), the flats (A078) and the Bo-Kaap kit (A047) | Assets: `corrugated_iron`, `plaster_stucco` | S | 2 | B09 | TODO | — | plan: MB-13 |
+| A064 | P1 | Primitive acacia (LOD1 of every model acacia + fallback) | Savanna (+CT, VF) | 3 | `N2_savanna_a`, `N2_capetown_a` | N4 / N1b: stop `extraLod1`; `savanna_acacia` role (thorn_acacia + acacia with their own LOD1s, 50/50), impostor cards beyond 250 m (SAD §5.13); no acacia left at CT | N1b: `tree_acacia_lexram(+_lod1)`; N1: `tree_acacia_lowpoly`, `tree_acacia_african` | M | 4 | B10 | TODO | — | plan: SV-07, SV-08 |
+| A065 | E2 | `tree_acacia` single and evenly spaced | Savanna / VF | 6 | `N2_savanna_a/c`, `D4_blur_200kmh` | §8.2-A50: Sv2Scatter Poisson clusters of 3/5/7 + lone acacias with density falloff (SAD §3.2), `avoidRepeat` with thorn_acacia | Assets: `TreeAcacia`; N1b as A064 | S | 3 | B10 | TODO | — | plan: SV-03, SV-07 |
+| A066 | E4 | `tree_candelabra` | Savanna | 6 | `N2_savanna_b` | §8.2-A50: cluster on the kopjes (with A035), scale variety; close capture | Assets: `TreeCandelabra` | S | 1 | B10 | TODO | — | plan: SV-04 |
+| A067 | E8 | `veg_bush_pack` small, sparse, same meshes | Savanna / Mbare | 5 | `N2_savanna_b/c`, `P23_mbare_terminus` | §8.2-A50 / SAD §5.4: Skirt-mode understorey rings, mixed with N1 grass clumps, `tree_acacia_african` understorey and termite mounds | Assets: `Bushes`; N1: `veg_grass_clump(_green)`, `tree_acacia_african`, `rock_termite_mound` | S | 3 | B10 | TODO | — | plan: SV-03, SV-06 |
+| A068 | E34 | Zebra/elephant/lion: idle loops only | Savanna / VF | 6 | `N2_savanna_a` | SAD §5.12: herds in clusters of 3+ at 120–400 m, grounded, desynced idles; boar groups (2–4) on the VF verge ≥ 20 m | Assets: `Wildlife`; N1: `animal_boar.glb` | S | 2 | B10 | TODO | — | plan: SV-05 |
+| A069 | P5 | Savanna ground: visible tiling, no grass | Savanna | 4 | `N2_savanna_a` | §8.1: `BakeMacro` overlay + grass-gold colour script (SAD §5.11) + grass-clump skirts | Assets: `grass_dry`; N1: grass clumps | S | 4 | B11 | TODO | — | plan: SV-07 |
+| A070 | P54 | Cape Town ground: golf-course green | Cape Town | 4 | `N2_capetown_a` | §8.1: fynbos grey-green tint (SAD §5.11) + macro overlay | Assets: `grass_dry` | S | 4 | B11 | TODO | — | plan: CT-07 |
+| A071 | T2 | `asphalt_track` uniform grey sheet (VF, CT) | VF / CT / Sv | 6 | `N2_vicfalls_b`, `N2_capetown_b` | ROADS P2.8: macro variation (second sample at 1/40 tiling); racing-line wear shader (ROADS P1.7, data already in RoadGen colour R) | Assets: `asphalt_track` | M | 4 | B11 | TODO | — | plan: VF-01, CT-01 |
+| A072 | T5 | `laterite_red` covers km of ground: a void | Mbare | 4 | `N2_mbare_a`, `P23_mbare_terminus` | §8.1: macro variation + desaturate (SAD §5.11), paving/grass patches; B12 roofscape fills the rest | Assets: `laterite_red` | S | 3 | B11 | TODO | — | plan: MB-11 |
+| A073 | T6 | `grass_dry` tiling + golf-course tint at CT/VF | Sv / VF / CT | 4 | `N2_capetown_a`, `N2_vicfalls_a` | §8.1: macro overlay; drop the CT/VF green tint to olive/khaki | Assets: `grass_dry` | S | 4 | B11 | TODO | — | plan: SV-07, VF-08, CT-07 |
+| A074 | T7 | `sand_coastal` VF verge: hard red patches | Victoria Falls | 5 | `N2_vicfalls_a` | Soft-falloff Kalahari patches, vertex-alpha or decal-strip blend at the border (ROADS P2.10) | Assets: `sand_coastal` | S | 2 | B11 | TODO | — | plan: VF-07 |
+| A075 | T8 | `concrete_precast` walls and quay | Mbare / CT | 5 | `N2_capetown_c`, `T17_waterfront` | Macro variation, dirt-gradient AO at the base, stain decals; check tiling scale | Assets: `concrete_precast` | S | 2 | B11 | TODO | — | plan: CT-01, CT-06 |
+| A076 | T20 | VF rim stone wall / CT brick wall: low-res `Tex()` brick | VF / CT | 5 | `N2_vicfalls_c`, `N2_capetown_c` | Replace the `Tex()` brick noise with an HD base at metre UVs (basalt for VF stone, concrete/plaster for CT) | Assets: `basalt_dark_rock`, `concrete_precast`, `plaster_stucco` | S | 2 | B11 | TODO | — | plan: VF-02, CT-06 |
+| A077 | P24 | Mbare ground: vast flat orange field | Mbare | 3 | `N2_mbare_a` | SAD §5.7 roofscape: plots, roofs, yard trees, lines; roofline/canopy over ≥ 60 % of the band above the walls (`RD_hud_mbare` framing) | N1b: houses, broadleaf; N1: `prop_clothesline.glb` | L | 5 | B12 | TODO | — | plan: MB-11 |
+| A078 | E15 | Flats: untextured pastel primer, no laundry/tanks | Mbare | 5 | `N2_mbare_c` | §8.2-A20 + N1b `mbare_flats` (panel_flats one per slot, flats_brick/jade), `plaster_stucco`, base dirt AO, clothesline + roof tanks, stagger ±8 m | N1b: `bld_panel_flats.glb`; N1: `prop_clothesline.glb`; Assets: `Flats` | M | 3 | B12 | TODO | — | plan: MB-04 |
+| A079 | P23 | Behind-wall scatter: ~900 uniform specks | Mbare | 4 | `P23_mbare_terminus`, `N2_mbare_a` | SAD §5.4: retire the 900-try loop; Sv2Scatter Poisson clusters (yard trees, bushes, grass) | N1b broadleaf; N1 grass clumps; Assets: `Bushes` | M | 3 | B12 | TODO | — | plan: MB-11 |
+| A080 | E18 | Troyes market hall standing in for Mbare Musika | Mbare | 4 | (no clear capture) | §8.2-A22: procedural steel portal-frame shed, `corrugated_iron` roof, open sides, concrete posts (ArtRefs `mbare_market_2010.jpg`) | Assets: `corrugated_iron`, `concrete_precast` | M | 3 | B12 | TODO | — | plan: MB-06 |
+| A081 | E29 | Market stalls/props sit on bare ground | Mbare / VF / CT | 6 | `SCENERY_mbare_market` | Paving/concrete footprint decals under stalls, dirt skirt, tarp shade | Assets: `MarketProps`, `MarketStall` | S | 2 | B12 | TODO | — | plan: MB-03, MB-06 |
+| A082 | P15 | Rank shelters, vendor umbrellas, parasols: flat cones | Mbare | 4 | `N2_mbare_a`, `SCENERY_mbare_tuckshops` | §8.2-A29: 8-segment canopy with sag and scalloped edge, striped fabric texture, slight sway; shelters → steel + corrugated | F8 (fabric tex, generated) | S | 2 | B12 | TODO | — | plan: MB-03, MB-07 |
+| A083 | E24 | Durawall/catch-fence panels repeat identically | Mbare | 6 | `N2_mbare_c`, `P23_mbare_robots` | Per-segment variation (UV offset, tint, 3–4 fictional graffiti decals), weathering | F8 (graffiti decals, generated, fictional) | S | 2 | B12 | TODO | — | plan: MB-04 |
+| A084 | P14 | Rufaro bowl (white cube ring) + flat netball court | Mbare | 3 | `N2_mbare_a` | §8.2-A28: `race_stadium_seats` modules around a bowl + the floodlights; painted court lines + perimeter fence | Assets: `Stadium`, `Fences` | M | 2 | B13 | TODO | — | plan: MB-05 |
+| A085 | E19 | `race_stadium_seats` (crowd is the weak part) | Mbare | 6 | `D7_callout` | Re-rate after A087; sun-fade/dirt tint, roof shadow | Assets: `Stadium` | S | 2 | B13 | TODO | — | plan: MB-14 |
+| A086 | E20 | `race_stadium_light` | Mbare | 6 | `D7_callout`, `RF_mbare_grid` | Grounded bases, lamp emissive, check from MB-05 | Assets: `Stadium` | S | 1 | B13 | TODO | — | plan: MB-05 |
+| A087 | E27 | Crowd: dark mannequin rows mid-stride | Mbare | 4 | `D7_callout` | §8.2-A23: MPB shirt colours per instance, flag-waver + phone-holder variant, per-person bob phase | Assets: `Crowd` | M | 3 | B13 | TODO | — | plan: MB-14, MB-01 |
+| A088 | V10 | Crowd bob in sync per row | Mbare | 4 | `D7_callout` | §8.2-A46 (with A087): per-person phase and amplitude | none | S | 2 | B13 | TODO | — | plan: MB-14 |
+| A089 | E28 | Vendors/passengers/workers PS2-style | Mbare | 5 | `SCENERY_mbare_market`, `P23_mbare_terminus` | §8.2-A49: keep ≥ 20 m from the racing line, vary scale and tint | Assets: `People`, `VendorsCasamance` | S | 1 | B13 | TODO | — | plan: MB-07 |
+| A090 | P11 | Billboards: cube posts + flat panel + TMP | Mbare | 5 | `HD_car_closeup` | §8.2-A27: `road_billboard_pack` frame + generated fictional poster art (sun-faded, weathered edge) | N1: `road_billboard_pack.glb`; **F7b** posters | M | 3 | B13 | TODO | — | plan: MB-10 |
+| A091 | P12 | Braking-distance boards 100/50 | Mbare (+all tracks) | 5 | `SCENERY_mbare_tuckshops`, `UI_results` | §8.2-A27: printed 150/100/50 art on proper post frames, on all 4 tracks (SAD §5.10) | F7b | S | 2 | B13 | TODO | — | plan: MB-04 |
+| A092 | P13 | MBARE MUSIKA banner gantry (cubes + TMP) | Mbare | 5 | (no recent capture) | §8.2-A27: truss + printed banner texture, no TMP | Assets: `StartGantry` parts; F7b | S | 2 | B13 | TODO | — | plan: MB-06 |
+| A093 | P16 | Flag-stripe mural panels: flat | Mbare | 5 | `P23_mbare_robots` | `plaster_stucco` detail under the paint, peel/weathering mask, varied widths | Assets: `plaster_stucco` | S | 1 | B13 | TODO | — | plan: MB-04 |
+| A094 | P17 | Flags: rigid cube | Mbare | 4 | (no clear capture) | §8.2-A30: cloth quad strip + vertex-wave shader, Zimbabwe flag texture | F7b (flag tex) | S | 2 | B13 | TODO | — | plan: MB-01 |
+| A095 | C15 | Kombi/traffic liveries: flat colour, no signwriting | Mbare | 5 | `T12b_kombirank`, `P23_mbare_terminus` | §8.2-A19: generated route boards + signwriting (fictional "MBARE–CHITUNGWIZA"), roof-rack grime, sill dirt gradient | F7b | M | 2 | B14 | TODO | — | plan: MB-07 |
+| A096 | E30 | `kombi_toyota_hiace` low poly + primitive racks | Mbare | 5 | `T12b_kombirank`, `CARS_pack` | Grime pass (§8.2-A48), racks with real luggage (market props, bags, tarp), parked under shelters | Assets: `Kombi`, `MarketProps` | S | 2 | B14 | TODO | — | plan: MB-07 |
+| A097 | E31 | Town buses stacked nose to tail in the open | Mbare | 5 | `P23_mbare_terminus`, `N2_mbare_a`, `D5_ghost` | SAD §1.1: angled bays under shelters, staggered, grime | Assets: `TownBus` | S | 2 | B14 | TODO | — | plan: MB-07 |
+| A098 | P20 | Kombi roof racks/luggage: cubes | Mbare | 5 | `T12b_kombirank` | Replace the cubes with market props/boxes/bags + tarp (with A096) | Assets: `MarketProps` | S | 1 | B14 | TODO | — | plan: MB-07 |
+| A099 | E32 | Hilux, LCT truck, CB750, generic cars | Mbare | 5 | (no clear capture) | §8.2-A48 dust/grime pass, parked in context; capture | F8 (grime gradient, generated) | S | 1 | B14 | TODO | — | plan: MB-07 |
+| A100 | E14 | Kiosks (90s / rusty) | Mbare / CT | 5 | (no clear capture) | §8.2-A48 grime + fictional signage; capture | Assets: `Kiosk`; F7b | S | 1 | B14 | TODO | — | plan: MB-07 |
+| A101 | E17 | Fuel station: neon pink/cyan stripes | Mbare | 5 | `P23_mbare_robots` | §8.2-A21: fictional Zimbabwean brand colours, no neon | F7b (brand panel) | S | 1 | B14 | TODO | — | plan: MB-04 |
+| A102 | E26 | Traffic lights / signs | Mbare | 6 | `N2_mbare_a` | Grime, grounded pole bases, emissive light cycle; capture | Assets: `Robots` | S | 1 | B14 | TODO | — | plan: MB-04 |
+| A103 | E23 | `race_tire_stack` | Mbare | 6 | (no clear capture) | Vary rotation/stack height, scuffs, no identical rows; capture | Assets: `TyreStacks` | S | 1 | B14 | TODO | — | plan: MB-04 |
+| A104 | P21 | Tyre-stack red/white tops (cylinders) | Mbare | 6 | — | With A103: use the model's tops, drop the primitive cylinders if the model shows | Assets: `TyreStacks` | S | 1 | B14 | TODO | — | plan: MB-04 |
+| A105 | P22 | ZESA catenary wires | Mbare | 6 | `N2_mbare_c` | Sag 0.6–1.0 m (SAD §5.10), thinner anti-aliased lines, insulators; capture | none | S | 1 | B14 | TODO | — | plan: MB-07, MB-09 |
+| A106 | C4 | AI BMW M4 GT3 | Car | 6 | `D7_callout`, `CARS_pack` | CarPaint finish on AI cars (as A003), livery and slot check, close capture | none | S | 2 | B15 | TODO | — | plan: CAR-02 |
+| A107 | C5 | AI Porsche 930 Turbo | Car | 6 | (no clear capture) | As A106 | none | S | 2 | B15 | TODO | — | plan: CAR-03 |
+| A108 | C6 | AI Nissan R34 GT-R: dark, low specular | Car | 6 | `CARS_pack` | As A106 + lift albedo/specular | none | S | 2 | B15 | TODO | — | plan: CAR-04 |
+| A109 | C7 | AI BMW E36 M3 | Car | 6 | `D7_callout` | As A106 | none | S | 2 | B15 | TODO | — | plan: CAR-05 |
+| A110 | C8 | AI Koenigsegg One:1: body lit from inside | Car | 6 | `HD_car_closeup` | Check emissive, flipped normals, double-sided glass; fix | none | S | 2 | B15 | TODO | — | plan: CAR-06 |
+| A111 | C9 | Garage Bugatti Chiron | Car | 6 | `D4_blur_200kmh` | As A106; close capture | none | S | 1 | B15 | TODO | — | plan: CAR-07 |
+| A112 | C10 | Honda Civic EK9: stylized low-poly in a realistic roster | Car | 4 | `P23_garage_newcar` | §8.2-A17: realistic CC-BY Civic (rip check) **or** relabel as a "retro" class **or** drop from the roster. Owner choice if no clean model | **F6** | M | 2 | B15 | TODO | — | plan: CAR-08 |
+| A113 | V1 | Dust: soft orange smudges | FX | 4 | `D4_blur_200kmh`, `N2_savanna_b/c` | §8.2-A11: soft-particle flipbook tinted per surface, larger and longer at speed, raised to the car's rear, grit roost | **F5** (CC0 flipbook or generated 4×4) | M | 3 | B16 | TODO | — | plan: FX-03, SV-06 |
+| A114 | V2 | Tyre smoke: default puffs | FX | 5 | `T13_skids` | §8.2-A13: same flipbook, white-grey, lift + lateral spread on drift | F5 | S | 2 | B16 | TODO | — | plan: FX-03 |
+| A115 | V3 | Skidmarks | FX | 6 | `T13_skids` | Faded ends, width by slip, surface-dependent colour; capture | none | S | 1 | B16 | TODO | — | plan: FX-03 |
+| A116 | V4 | Sparks: long single streaks | FX | 5 | `T13_sparks` | §8.2-A12: burst of 20–40 short streaks + 3–5 bouncing embers (gravity, collision), keep the 1.5 m lens guard | F5 (spark tex) or generated | S | 2 | B16 | TODO | — | plan: FX-02 |
+| A117 | V6 | Speed lines barely visible | FX | 5 | `D4_blur_200kmh` | §8.2-A14: more opacity above 180 km/h, fade in from the screen edge only | none | S | 1 | B16 | TODO | — | plan: SV-06 |
+| A118 | V7 | Speed blur | FX | 6 | `D4_blur_200kmh` | Tune onset/strength together with A117; capture at 200 km/h | none | S | 1 | B16 | TODO | — | plan: SV-06 |
+| A119 | V8 | Podium confetti (+ GC 560–750 B/frame) | FX | 5 | (no capture) | N5: particle system instead of 140 moving uGUI Images (GC ≤ 64 B/frame), capture | none | S | 1 | B16 | TODO | — | plan: FX-04 |
+| A120 | E39 | Garage hall: dark, reads as a barn | Menu | 5 | `UI_mainmenu`, `HD_garage` | §8.2-A43: warm 4,000 K overhead strips, lifted ambient, cleaner wall material, 2–3 more props | Assets: `Garage` | M | 3 | B17 | TODO | — | plan: UI-01 |
+| A121 | E40 | Garage props: dark red silhouettes | Menu | 6 | `UI_mainmenu`, `HD_garage` | §8.2-A43 lighting; covered second car + workbench | Assets: `Garage` | S | 1 | B17 | TODO | — | plan: UI-01 |
+| A122 | G1 | Garage hall + lighting: purple-blue cast | Menu | 5 | `UI_mainmenu`, `HD_garage` | §8.2-A43 (with A120) | none | M | 3 | B17 | TODO | — | plan: UI-01, UI-02 |
+| A123 | G2 | Garage floor: cloudy "snow/ice" look | Menu | 4 | `UI_mainmenu`, `HD_garage` | §8.2-A43: `concrete_precast` polished (sm 0.6) + a real reflection probe | Assets: `concrete_precast` | S | 3 | B17 | TODO | — | plan: UI-01 |
+| A124 | G3 | Turntable glowing outline | Menu | 6 | `UI_mainmenu` | Thinner, softer glow that sits on the new floor | none | S | 1 | B17 | TODO | — | plan: UI-01 |
+| A125 | U7 | Pre-race card: dense key list over the car | UI | 5 | `RF_mbare_grid` | §8.2-A44: 3 key hints max (rest in pause), lower third | none | S | 2 | B17 | TODO | — | plan: UI-03 |
+| A126 | U13 | Splash, title, loading, pause, settings, credits | UI | 6 | `UI_splash`, `UI_loading`, `UI_pause` | Re-check each at 1920×1080 after HD; fix scaling/contrast | none | S | 1 | B17 | TODO | — | plan: CMP_B17_ui_{splash,loading,pause,settings,credits} |
+| A127 | T15 | Procedural `Tex()` textures (≤ 128 px noise) | All | 4 | `N2_savanna_b`, `N2_vicfalls_b` | §8.2-A47: after B01–B17, grep every remaining `Tex()` use on a non-signage surface and swap it for the nearest HD set + tint | Assets: HD sets | M | 3 | B18 | TODO | — | plan: all track shots |
+| A128 | T16 | ~420 generated flat materials (no normal/AO) | All | 4 | all primitive shots | §8.2-A47: every surviving primitive family gets an HD set + palette tint; list what is left | Assets: HD sets | M | 3 | B18 | TODO | — | plan: all track shots |
+| A129 | U6 | Minimap: thin line, no racer dots | UI | 6 | `N2_*_b` | Racer dots, outlined thicker line, player arrow | none | S | 1 | B18 | TODO | — | plan: UI-04 |
+| A130 | U12 | Callouts + name tags: far tags overlap | UI | 6 | `D7_callout`, `D7_nametags` | N5: declutter far tags (fade/stack), callouts use the board's 3-letter codes | none | S | 1 | B18 | TODO | — | plan: UI-04 |
+| A131 | U11 | Menu track previews show the old primitives | Menu | 4 | (shows current scenery) | §8.2-A45: re-capture the 4 TrackShots from the new hero viewpoints after every scenery batch is DONE | none | S | 3 | B18 | TODO | — | plan: UI-01 |
+
+### 1.2 OK items (16, score ≥ 7): must not regress
+
+Each gate re-captures the shots in the "Watch" column for the batches it reviews. A drop below 7 is a **blocker** (§4).
+
+| Audit row | Item | Score | Evidence | Watch shot | Batches that touch it |
+|---|---|---|---|---|---|
+| C1 | Player Porsche 911 GT3 R body (decals still say PORSCHE: trademark note in ASSET_LIST) | 7 | `HD_car_closeup` | MB-02, CAR-01 | B01, B15 |
+| E3 | `tree_baobab_a/b` | 7 | `P23_savanna_baobab`, `N2_savanna_a` | SV-03 | B10, B11 |
+| E22 | `road_concrete_barrier` (jersey) | 7 | `HD_car_closeup`, `D7_callout` | MB-01, MB-02 | B02, B13, B14 |
+| E25 | `road_utility_pole` (ZESA) | 7 | `N2_mbare_c`, `P23_mbare_robots` | MB-07 | B14 |
+| T1 | `asphalt_street_worn` (Mbare road) | 7 | `N2_mbare_b/c`, `HD_car_closeup` | MB-01, MB-03 | B11 |
+| T4 | `kerb_painted_concrete` (kerbs) | 7 | all `N2_*_b` | MB-04, SV-01 | B02, B11 |
+| U1 | Fonts Barlow / Barlow Condensed | 8 | `UI_mainmenu`, `UI_results` | UI-01, UI-05 | B17, B18 |
+| U2 | Tabler icons | 8 | `UI_mainmenu`, `HD_garage` | UI-01 | B17 |
+| U3 | Kenney input prompts (small at 1080p) | 7 | `UI_mainmenu`, `HD_garage` | UI-01, UI-03 | B17 |
+| U4 | Race HUD | 7 | `N2_*_b` | UI-04 | B18 |
+| U5 | Speedometer + gear + ABS/TCS/BOOST (labels tiny: UI-04 checks legibility) | 7 | `N2_*_b` | UI-04 | B18 |
+| U8 | Results / podium | 7 | `UI_results` | UI-05 | B16 (confetti), B18 |
+| U9 | Main menu tiles + wordmark | 7 | `UI_mainmenu` | UI-01 | B17, B18 |
+| U10 | Garage UI | 7 | `HD_garage` | UI-02 | B17 |
+| U14 | Sector split popup | 7 | `D4_blur_200kmh` | SV-06 | B16 |
+| G4 | Garage wall logo decal | 7 | `UI_mainmenu` | UI-01 | B17 |
+
+### 1.3 Unrated rows (11): housekeeping only
+
+Not part of the 131. Handled as riders in B18 (app size, N5) unless noted.
+
+| Audit row | Item | Action |
+|---|---|---|
+| C11 | Porsche 992 GT3 R (CC BY-NC-SA) | Keep out of every build; confirm in R-FINAL |
+| E11 | `rock_cliff` (not placed) | Use in B03/B04 if it helps, else remove from the build |
+| E12 | `veg_dry_grass`, `veg_grass_pack` (black grass) | Fixed glbs already copied by N2; B10/B11 check no black cards |
+| E33 | `kombi_danfo_bus` (null material, pink) | Fix or delete (B18) |
+| E35 | `animal_hippo` (not placed) | Place at the VF river in B04 if it reads, else delete (B18) |
+| E38 | `building_european_pack`, `road_concrete_barrier_scan`, `race_tire_stack_old`, `road_barricade_set` | Delete from the build (B18, app size) |
+| T14 | HDRI `plains_sunset` | Used by A009 if F1 has nothing better; else delete (B18) |
+| P18 | Flats primitive fallback | Not used; the laundry and tanks come back in A078 |
+| P19 | Primitive crowd fallback | Not used |
+| V9 | Falls spray and mist | = A027 |
+| V11 | Ghost | = A006 |
+
+---
+
+## 2. Batches
+
+Each batch is **one builder agent run, ~60–100 min, ≤ 12 items, one rebuild per touched track**. Builder brief: TECH_PLAN
+§6.1 plus the NIGHT2_BACKLOG rules (one Unity agent at a time, clean compile, 0 new console errors, Race3Laps on every
+touched track, perf p95 ≤ 16.7 ms with no `SunscarRun.app` running (never quit it; log "invalid" and re-measure), commit per
+batch (no push), log line in OVERNIGHT_LOG, disk guardian below 5 GB, CC0/CC-BY only, credits in docs/CREDITS.md).
+Builder steps per batch:
+
+1. Set the batch's rows to `IN-PROGRESS` here.
+2. Import any staged assets the batch needs (N1/N1b go into `Assets/SunscarRun/Art/Environment/...` per the SAD notes; copy their CREDITS lines).
+3. Make the changes in `AgentScripts/BuildScene.cs` (and helpers) so a rebuild keeps them. Rebuild each touched track once.
+4. Take the **planned proof shot** for every row at 1920×1080 as `Screenshots/CMP_<Bnn>_<shot>.png`, look at each one, and compare with the ArtRefs moodboard.
+5. Leave rows at `IN-PROGRESS`, write the capture file name into "Proof capture" with "(builder)", commit, log. The reviewer moves them to `DONE` or back to `TODO`.
+
+Visual priority = impact × how often it is on screen. The order below follows the owner's brief: quick high-visibility fixes →
+N3 landmarks/skylines → N4 realistic trees/houses (N1b) → scatter and set dressing → remaining props/VFX/UI.
+
+| Batch | Phase | Scope (one rebuild covers) | Items | # | Fetch first? | Notes |
+|---|---|---|---|---|---|---|
+| **B01** | Quick | Cars + boost FX (car prefabs, `CarModelProfile`, `CarGlass`, `CarPaint`, `NitroSystem`; no track rebuild, MainMenu + Mbare for shots) | A001 A002 A003 A004 A005 A006 | 6 | F8 (flake + noise maps, generated offline) | Diffuser first: it is in every chase frame |
+| **B02** | Quick | Track quick fixes, all 4 tracks rebuilt once (gate recipe is shared) | A007 A008 A009 A010 A011 A012 A013 A014 A015 A016 A017 | 11 | **F1** HDRIs, **F7a** banners | Longest quick batch (4 rebuilds); if it overruns, A016/A017 slide to B05. **Rider FIX-N1b:** PerfRace p95 on all 4 tracks at 1920×1080 on AC power (R-N1 measured on battery at 843×465) = the perf baseline before N4 |
+| **B03** | N3 | Cape Town: Table Mountain, tablecloth, peaks, Chapman's, boulders, sea | A018 A019 A020 A021 A022 A023 | 6 | **F2** water normals (generated fallback OK) | Imports N1 `landmark_table_mountain`, `rock_desert_cliff6`, `rock_cliff_lowpoly`. Builds the shared water shader used by B04. **Rider FIX-N1a:** find the Cape Town Race3Laps reset spot (worst drop 0.86 m) and the 2 props buried 0.44 m on the slope; target 0 resets |
+| **B04** | N3 | Victoria Falls: falls, gorge, river, spray, bridge, rainbow, rim boulders | A024 A025 A026 A027 A028 A029 A030 A031 | 8 | F2 (from B03) | Heaviest N3 batch: if it runs over 100 min, split A029–A031 into RW1 |
+| **B05** | N3 | Mbare + Savanna skylines and kopjes; `Sv2Landmarks.Audit` on all 4 tracks | A032 A033 A034 A035 A036 | 5 | none | Place N1 `landmark_water_tower` where a braking zone has no framed landmark |
+| **B06** | N3 | Cape Town waterfront + Bo-Kaap landmarks | A037 A038 A039 A040 A041 A042 A043 | 7 | F8 (clock face) | Kramat and minaret: distant and respectful only |
+| **B07** | N4 | Cape Town realistic pines, fynbos, Bo-Kaap houses (first N1b import) | A044 A045 A046 A047 A048 | 5 | **F4** Bo-Kaap door/window parts | First use of `RealismAssets.Place` + Sv2Scatter; owner's original complaint was a Cape Town frame |
+| **B08** | N4 | Victoria Falls realistic canopy, mopane, palms, understorey, lodge + border buildings | A049 A050 A051 A052 A053 A054 A055 A056 | 8 | **F3** palm (optional) | Perf: +≈ 0.75 M tris est. (N1b §4): measure p95 |
+| **B09** | N4 | Mbare realistic trees + houses + shops | A057 A058 A059 A060 A061 A062 A063 | 7 | F8 (petal tex) | Mbare has the tightest perf budget; yard trees at cull 0.015 |
+| **B10** | N4 | Savanna acacias (no primitive LOD1), clusters, bushes, wildlife | A064 A065 A066 A067 A068 | 5 | none | Run `PerfRace` on all 4 tracks here (end of N4) |
+| **B11** | Scatter | Ground and surfaces, all 4 tracks (macro overlay, colour scripts, asphalt variation, walls) | A069 A070 A071 A072 A073 A074 A075 A076 | 8 | none | SAD §5.11 colour pass; re-check barriers/kerbs stay the most saturated near-track elements |
+| **B12** | Scatter | Mbare roofscape, flats, behind-wall scatter, Musika shed, market | A077 A078 A079 A080 A081 A082 A083 | 7 | F8 (fabric, graffiti) | SAD §5.7 acceptance: roofline over ≥ 60 % of the band above the walls |
+| **B13** | Scatter | Mbare stadium, crowd, billboards, boards (all tracks), banner, murals, flags | A084 A085 A086 A087 A088 A089 A090 A091 A092 A093 A094 | 11 | **F7b** posters, boards, flag | A091 touches all 4 tracks (boards are a shared recipe) |
+| **B14** | Scatter | Mbare vehicles, kiosks, fuel station, roadside kit | A095 A096 A097 A098 A099 A100 A101 A102 A103 A104 A105 | 11 | F7b (signwriting, brand panel), F8 (grime) | Mostly S items: grime pass is one shared material helper |
+| **B15** | Remaining | Car roster (8 front three-quarter shots + AI pack) | A106 A107 A108 A109 A110 A111 A112 | 7 | **F6** Civic | A112 may need an owner decision (§6) |
+| **B16** | Remaining | Car FX: dust, smoke, skids, sparks, speed lines/blur, confetti | A113 A114 A115 A116 A117 A118 A119 | 7 | **F5** flipbooks | Measure GC for A119 (≤ 64 B/frame) |
+| **B17** | Remaining | Garage scene + menu/UI screens | A120 A121 A122 A123 A124 A125 A126 | 7 | none | Rider: N5 Cloud Save test credits (reset the cloud slot or change the merge) |
+| **B18** | Remaining | Final sweep: leftover `Tex()`/flat materials, minimap, name tags, menu previews | A127 A128 A129 A130 A131 | 5 | none | Riders (not in the 131): N5 app size < 600 MB (texture max sizes, HDRI 2K → 1K cubemap, delete §1.3 unused imports), Cape Town MSAA spikes |
+
+**Count check:** 6+11+6+8+5+7+5+8+7+5+8+7+11+11+7+7+7+5 = **131**.
+
+---
+
+## 3. Fetch and prep needs (prep agents, no Unity, run in parallel ahead of the builders)
+
+Rules: CC0 or CC BY only, check the model/asset page licence before downloading, no NC/ND, no ripped or game-extracted
+assets, rip-sign check like N1 (`fetch_meta.py`), credits file next to the files, total campaign fetch ≤ 150 MB (disk is
+9.7 GB free at 17:15; stop below 6 GB). Generated textures are made offline (Python/PIL), contain **fictional brands only**,
+and go to `HDStaging/campaign/<name>/`. Models go to `SketchfabStaging/campaign/`, HDRIs to `HDStaging/hdri/`.
+
+| ID | Needed by | Deadline (start of batch) | What | Fallback if nothing clean exists |
+|---|---|---|---|---|
+| **F1** | B02 (A009, A010, A012) | Nov 29 ~19:00 | 2–3 CC0 Poly Haven HDRIs, 2K: (a) Cape Town: open coastal/clear sky, **no near-field cliffs, trees or buildings** in the lower band; (b) Savanna/Mbare: open highveld or veld horizon with no European tree line/buildings; (c) optional VF: warm low-sun hazy morning. Render a lat-long preview of each and check the band below 10° elevation; measure sun elevation like HD §3 (`MANIFEST.json`) | (a) raise the horizon cut so the band sits behind the B03 mountain; (b) `plains_sunset` (staged) or hide the band with B05 ridges; (c) keep the misty HDRI + warm sun |
+| **F7a** | B02 (A013, A014, A017) | Nov 29 ~19:00 | Generated banner textures: 2–3 fictional Sunscar sponsor panels for the START truss, "ZAMBEZI CIRCUIT" gantry banner, optional gate banner; 2048×512, sun-faded print | Plain Sunscar wordmark panels |
+| **F8** | B01, B04, B05, B06, B09, B12, B14 | flake + flame noise before B01 (~17:30, or the builder generates them), the rest before the batch that uses each | Generated detail maps: 512 px flake normal (A003), flame noise (A004), rust-streak detail (A029), CBD facade/window atlas (A033), 4 clock faces (A038), jacaranda petal decal (A058), striped fabric (A082), 3–4 fictional graffiti decals (A083), 256 px grime gradient (A099) | The builder generates them in BuildScene `Tex()` style at ≥ 512 px |
+| **F2** | B03 (A023), B04 (A026) | Nov 29 ~21:10 | Two tileable water normal maps (1K, CC0, e.g. Poly Haven/ambientCG) + a foam mask | Generated scrolling noise normals |
+| **F4** | B07 (A047, A048) | Nov 30 ~04:30 | CC-BY/CC0 door, sash-window and parapet/moulding meshes (or a modular facade kit) ≤ 1k tris each to dress `plaster_house` and a procedural terrace kit; optional CC0 cobblestone set for CtCobble | Procedural door/window insets (box + frame + glass) on the terrace kit |
+| **F3** | B08 (A051–A053) | Nov 30 ~06:00 | A CC-BY African fan palm (Hyphaene/ilala, Borassus) or a second date-palm variant, ≤ 8k tris, alpha-clip fronds | Date palm only, with scale/lean/tint variety |
+| **F7b** | B13, B14 (A090–A092, A094, A095, A100, A101) | Nov 30 ~16:15 | Generated: 6–8 fictional billboard posters (sun-faded, weathered edge), 150/100/50 boards, MBARE MUSIKA banner, Zimbabwe flag texture (public-domain design), kombi route boards + signwriting, a fictional fuel brand panel, kiosk signs | Simpler flat-colour fictional art at the same sizes |
+| **F6** | B15 (A112) | Nov 30 ~19:55 | A realistic CC-BY Honda Civic (or comparable compact) car model with a clean page (no RR3/NFS/Forza rip signs), ≤ 60k tris, prepped like Phase23 cars | Owner decision: relabel "retro" or drop the car (§6) |
+| **F5** | B16 (A113, A114, A116) | Nov 30 ~21:25 | CC0 smoke/dust flipbook and spark textures (e.g. Kenney Particle Pack, CC0) | Generated 4×4 soft-noise flipbook |
+
+Suggested prep-agent runs: **P-A now** (F1 + F7a + F8), **P-B tonight** (F2 + F4 + F3), **P-C Nov 30 morning** (F7b + F6 + F5).
+
+---
+
+## 4. Reviewer gate (after every 2 batches)
+
+Gates: **R1** after B01+B02, **R2** B03+B04, **R3** B05+B06, **R4** B07+B08, **R5** B09+B10, **R6** B11+B12, **R7** B13+B14,
+**R8** B15+B16, **R9** B17+B18 + the full audit §9 checklist (all 65 shots, ~90 min). Reviewer brief: TECH_PLAN §6.4. The
+reviewer is the one Unity agent while it runs. It does not edit code.
+
+1. Check out the latest batch commit. Clean compile, 0 new console errors.
+2. For every row of the two batches, take the planned shot **at 1920×1080** (HUD on for chase shots, off for hero/wide; `Verify.RaceShot` / `Verify.ShotCam`) as `Screenshots/RV_<Rn>_<shot>.png`. A builder `CMP_` shot may be reused only if it was taken after the final commit from the planned viewpoint.
+3. Open every file. Rate each row 1–10 with the audit rubric ("Does this look great in a modern racing game at 1080p?").
+4. **`DONE` only when the new score is ≥ 7 and the row cites the capture file.** Below 7 → back to `TODO` with a one-line reason in the Notes log; it goes into the next batch of the same track if one is still ahead (keeping it ≤ 12 items), otherwise into a rework batch RW1–RW4.
+5. "Never" items (audit §9) seen in any shot fail the row they belong to, even if the rest scores ≥ 7.
+6. **Regression check on the OK items (§1.2):** re-shoot their "Watch" shots for the touched areas. Any OK item below 7 is a **blocker**: the next batch does not start until a ≤ 30 min fix slot or a revert brings it back, and R-gate re-checks it.
+7. Also a blocker: Race3Laps fails on a touched track, a new console error, or a **valid** perf p95 > 16.7 ms (invalid when `SunscarRun.app` is running: log it and re-measure at the next gate).
+8. Update this file (status, new score, proof capture), commit, and add one log line: `Rn: x DONE, y back to TODO, z BLOCKED, regressions none/…, p95 per track`.
+
+---
+
+## 5. Mapping of the Night-2 steps (nothing done twice)
+
+| Night-2 step | Where it lives now |
+|---|---|
+| N3 skylines + landmarks | **B03, B04, B05, B06** (+ the N3+ sky items A009–A012 and the VF gantry A014 in B02) |
+| N3+ audit additions | Skies → B02; VF gantry → B02; Chapman's A021 + sea A023 → B03; Zambezi water A026, bridge A029, rainbow A030 → B04; clock tower, silo, cranes, Ferris wheel, kramat A037–A041 → B06 |
+| N4 trees + houses (owner priority) | **B07** (CT), **B08** (VF), **B09** (Mbare), **B10** (Savanna), using the N1b staged models |
+| N4 scatter + set dressing | **B11, B12, B13, B14** (Bo-Kaap up a slope + fynbos sit in B07, Savanna woodland in B10) |
+| N4+ audit additions | VF tyre walls A015 → B02; boulders A022/A031/A036 → B03/B04/B05; Musika hall A080 + flats A078 → B12; billboards/boards/banner A090–A092, Rufaro A084, crowd A087/A088 → B13; VF palms A051–A053 → B08; kombi signwriting A095 → B14 |
+| N5 polish | Diffuser/windscreen/paint/nitro → B01; Savanna road, barrier, gates, floating boulder → B02; FX + confetti GC → B16; garage, pre-race card, Cloud Save rider → B17; name tags/callout codes, app size, MSAA spikes, unused imports → B18. **D8 Drift mode** is not an audit item: only after the campaign if time remains |
+| R-N1 (done 17:20, a60c630) | Rated tracks, not rows (means Mb 3.8 / Sv 3.3 / VF 3.6 / CT 3.8), so the audit row scores stand. Its follow-ups ride along: **FIX-N1b** (AC perf at 1920×1080) in B02, **FIX-N1a** (CT reset + buried props) in B03. R-N1 also tinted the Mbare ground (`Cfg.groundTint`): B11/B12 start from that |
+| R-N2 review | Replaced by gates R1–R9 |
+| R-N-final (was "by 07:30") | Replaced by **CK1** (Nov 30 ~08:30–09:15: Race3Laps ×4, reset test progress, macOS app build, Night 2 summary with before/after scores) and **R-FINAL** at the end of the campaign (same plus the 65-shot list). CK1 is after R4 on purpose so the morning build already has the CT + VF trees; if the owner needs a build by 07:30, run CK1 right after R3 (~04:50) instead |
+| R-N-final+ (TrackShots, 65-shot checklist) | A131 in B18; the full checklist in R9 |
+
+---
+
+## 6. BLOCKED handling
+
+A row is `BLOCKED` only when it cannot reach 7 without something the campaign does not have. The reviewer writes the reason in
+the Notes log. Then, in this order:
+
+1. **Procedural build.** Most gaps already have a procedural fallback in SAD §7 (tablecloth, ridges, cascades, fynbos, Bo-Kaap kit, roof kit, cranes). Queue it in the next rework slot.
+2. **A clean stand-in** that scores ≥ 7 even if it is not species-exact (the N1b approach: stone pine for umbrella pine, tinted broadleaf for flamboyant, boar for warthog). Note it in the row.
+3. **Commission note.** If 1 and 2 cannot reach 7, add the item to a "Commission list" at the bottom of this file (what, in-game size, tri budget, reference image in `ArtRefs/`, licence needed: CC BY or owned) for the owner to decide, and keep the best version in the game.
+4. **Owner decisions** (for example A112 Civic: keep realistic, relabel retro, or drop) are asked once in the log and the row stays `BLOCKED` until answered; work continues on other rows.
+
+**Never** use NC/ND, ripped or game-extracted assets, real brands or real-world trademarks, or third-party imagery (the
+N1 Table Mountain satellite texture was removed for this reason), whatever the deadline.
+
+---
+
+## 7. Timeline (one Unity agent at a time; ~1.5 h per batch incl. checks; reviewer ~40 min)
+
+R-N1 ended 17:20 (a60c630), so B01 starts ~17:30. Prep agents (no Unity) run in parallel. Times are CST.
+
+| Slot | Start → end | Work |
+|---|---|---|
+| — | Nov 29 17:30 | R-N1 done (17:20); start P-A prep (F1, F7a, F8) in parallel with B01 |
+| B01 | 17:30 → 19:00 | Cars + boost FX |
+| B02 | 19:00 → 20:30 | Track quick fixes, all 4 tracks |
+| R1 | 20:30 → 21:10 | Gate |
+| B03 | 21:10 → 22:40 | CT mountain + coast (P-B prep: F2, F4, F3) |
+| B04 | 22:40 → Nov 30 00:10 | VF falls + gorge |
+| R2 | 00:10 → 00:50 | Gate |
+| B05 | 00:50 → 02:20 | Mbare + Savanna skylines |
+| B06 | 02:20 → 03:50 | CT waterfront landmarks |
+| R3 | 03:50 → 04:30 | Gate |
+| B07 | 04:30 → 06:00 | CT trees + Bo-Kaap |
+| B08 | 06:00 → 07:30 | VF trees + buildings |
+| R4 | 07:30 → 08:10 | Gate |
+| CK1 | 08:10 → 08:55 | Morning checkpoint build for the owner (P-C prep: F7b, F6, F5) |
+| B09 | 08:55 → 10:25 | Mbare trees + houses |
+| B10 | 10:25 → 11:55 | Savanna trees + perf on all 4 |
+| R5 | 11:55 → 12:35 | Gate (all four N4 tracks done) |
+| B11 | 12:35 → 14:05 | Ground + surfaces, all 4 |
+| B12 | 14:05 → 15:35 | Mbare roofscape + market |
+| R6 | 15:35 → 16:15 | Gate |
+| B13 | 16:15 → 17:45 | Mbare stadium, crowd, signage |
+| B14 | 17:45 → 19:15 | Mbare vehicles + roadside |
+| R7 | 19:15 → 19:55 | Gate |
+| B15 | 19:55 → 21:25 | Car roster |
+| B16 | 21:25 → 22:55 | Car FX |
+| R8 | 22:55 → 23:35 | Gate |
+| B17 | 23:35 → Dec 1 01:05 | Garage + menu/UI |
+| B18 | 01:05 → 02:35 | Final sweep + TrackShots |
+| R9 | 02:35 → 04:05 | Gate + full 65-shot checklist |
+| RW1–RW4 | 04:05 → ~11:25 | Rework of rows sent back to `TODO` (assumes ~25 % first-pass fails ≈ 30 rows in 4 batches + 2 gates) |
+| R-FINAL | ~11:25 → ~12:40 | Full regression on 4 tracks, reset progress, macOS build, campaign summary at the top of OVERNIGHT_LOG |
+
+**Estimated finish: Dec 1 ~12:40 CST** (best case ~05:25 Dec 1 with no rework). Slack to the Dec 1 23:59 hard stop is
+~11 h (≈ 7 more batch slots) for overruns: B02, B04 and B12 are the batches most likely to run long. If the campaign falls
+more than 2 slots behind, the order of what slips is: B18 riders → A126/A129/A130 (impact 1) → low-impact Mbare roadside
+rows; impact ≥ 4 rows never slip.
+
+---
+
+## 8. Notes log (reviewers and builders append here)
+
+- 2026-11-29 17:30 — Tracker created. All 131 rows `TODO`. Baseline scores are the audit's (17:00); R-N1 (17:20) re-rated tracks only, so they stand. FIX-N1a → B03 rider, FIX-N1b → B02 rider.

@@ -13,6 +13,8 @@ captures at 1920×1080 for every visual change and the builder must LOOK at them
 
 Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 
+**17:14 owner order — fix all 131 below-7 audit items (through Dec 1): the campaign in [docs/AUDIT_TRACKER.md](AUDIT_TRACKER.md) now carries N3, N4, N5, R-N2 and R-N-final as batches B01–B18 + gates R1–R9 (see "## Campaign" at the bottom). Statuses below are kept as history; the tracker is the live board.**
+
 - [x] N1 (done 13:1x: 13 models, 47.8 MB, CC-BY; swaps + grass fix in SCENERY_ART_DIRECTION.md) — Asset fetch for scenery gaps (doc's asset-gap list: woodland tree, termite mound, grass clump, cliffs,
       Table Mountain, water tower, minaret, laundry line, billboard, power pylon, warthog; ~60–90 MB) — download +
       inspect + prep (no Unity), verify licences on the model pages, credits
@@ -64,3 +66,24 @@ already in N2–N5 or SCENERY_ART_DIRECTION §5 are not repeated here. N1b owns 
       any "never" item fails the shot: a primitive silhouette, a lollipop tree, a block house, a floating or sunk prop, black or speckled foliage,
       a straight horizon, an identical evenly spaced row, a purple diffuser, an HDRI near-field object, z-fighting, floating text, a pink material. Pass also needs
       3 value bands, grounded objects, a landmark in frame, sharp textures and p95 ≤ 16.7 ms logged.
+
+## Campaign (owner 17:14: "fix everything, all 131 of the items, even if it takes 2 days")
+
+Live board: **[docs/AUDIT_TRACKER.md](AUDIT_TRACKER.md)** — one row per below-7 item (A001–A131) with track, score, evidence,
+upgrade path, staged assets, effort, impact, batch, status (TODO / IN-PROGRESS / DONE / BLOCKED), new score and proof capture;
+the 16 items ≥ 7 are listed as OK and must not regress. A row is DONE only when a reviewer re-rates it ≥ 7 with a cited
+1920×1080 capture. Same rules as above (one Unity agent at a time, CC0/CC-BY only, never ripped assets).
+
+- [ ] B01 cars + boost FX (diffuser, windscreen, paint, nitro, cockpit, ghost) · [ ] B02 track quick fixes (Savanna road + barrier, skies/HDRIs, VF haze, checkpoint gates, VF gantry + tyre walls, Mbare boulder, START ads; rider FIX-N1b) · [ ] R1
+- [ ] B03 CT Table Mountain/tablecloth/peaks/Chapman's/sea (rider FIX-N1a) · [ ] B04 VF falls/gorge/river/spray/bridge/rainbow · [ ] R2   ← N3
+- [ ] B05 Mbare + Savanna skylines/kopjes · [ ] B06 CT waterfront landmarks · [ ] R3   ← N3
+- [ ] B07 CT pines/fynbos/Bo-Kaap · [ ] B08 VF canopy/mopane/palms/buildings · [ ] R4 · [ ] CK1 morning checkpoint build (replaces R-N-final)   ← N4
+- [ ] B09 Mbare trees/houses/shops · [ ] B10 Savanna acacias/bushes/wildlife · [ ] R5   ← N4
+- [ ] B11 ground + surfaces (all 4) · [ ] B12 Mbare roofscape/flats/market · [ ] R6   ← N4 scatter
+- [ ] B13 Mbare stadium/crowd/signage · [ ] B14 Mbare vehicles/roadside · [ ] R7   ← N4 set dressing
+- [ ] B15 car roster · [ ] B16 car FX · [ ] R8   ← N5
+- [ ] B17 garage + menu/UI · [ ] B18 final sweep + TrackShots (riders: app size, MSAA, unused imports) · [ ] R9 (full 65-shot checklist)   ← N5
+- [ ] RW1–RW4 rework · [ ] R-FINAL (regression, macOS build, campaign summary)
+
+Prep agents (no Unity, in parallel): F1 HDRIs + F7a banners + F8 detail maps (now, before B02) · F2 water + F4 Bo-Kaap parts + F3 palm (tonight) ·
+F7b posters/signwriting + F6 Civic + F5 FX flipbooks (Nov 30 morning). Estimate: Dec 1 ~12:40 CST (best case ~05:25), hard stop Dec 1 23:59.
