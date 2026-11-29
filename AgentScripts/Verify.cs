@@ -437,6 +437,7 @@ public static class Verify
         var resets = racers.ToDictionary(r => r, r => r.Laps.Resets);
         int samples = 0, permFails = 0, monoFails = 0, resetSkips = 0; float worstDrop = 0f; string monoAt = "";
         int lapEvents = 0; var aiLapTimes = new List<float>();
+        var resetLog = new List<string>(); var lastPos = new Dictionary<Racer, Vector3>();
         void OnRacerLap(Racer r, int n, float t) { lapEvents++; if (!r.isPlayer && n >= 2) aiLapTimes.Add(t); }
         rm.RacerLap += OnRacerLap;
         try
@@ -456,11 +457,18 @@ public static class Verify
                     for (int i = 0; i < pos.Length; i++) if (pos[i] != i + 1) { permFails++; break; }
                     foreach (var r in racers)
                     {
-                        if (r.Laps.Resets != resets[r]) { resets[r] = r.Laps.Resets; resetSkips++; last[r] = r.Progress; continue; }
+                        if (r.Laps.Resets != resets[r])
+                        {   // FIX-N1a: where/why each reset happened (car, arc metre before the reset, position, AI reason)
+                            resets[r] = r.Laps.Resets; resetSkips++;
+                            var ai = r.GetComponent<AIDriver>(); float L = line ? line.Length : 1f;
+                            var lp = lastPos.TryGetValue(r, out var q) ? q : r.transform.position;
+                            resetLog.Add($"{r.driverName}@{Time.time - t0:F1}s arc {Mathf.Repeat(last[r], L):F0}m ({lp.x:F0},{lp.y:F1},{lp.z:F0}) {(ai ? ai.LastRecovery : "player")}");
+                            last[r] = r.Progress; continue;
+                        }
                         float drop = last[r] - r.Progress;
                         if (drop > worstDrop) worstDrop = drop;
                         if (drop > 2f) { monoFails++; if (monoAt == "") monoAt = $"{r.driverName}@{Time.time - t0:F1}s {last[r]:F1}->{r.Progress:F1}"; }
-                        last[r] = r.Progress;
+                        last[r] = r.Progress; lastPos[r] = r.transform.position;
                     }
                 }
                 await Task.Delay(10);
@@ -490,7 +498,7 @@ public static class Verify
             .Add("monoFails", monoFails).Add("worstDropM", worstDrop).Add("monoAt", monoAt).Add("resetSkips", resetSkips)
             .Add("lapEvents", lapEvents).Add("tableOk", tableOk).Add("table", string.Join(" / ", tableRows))
             .Add("playerKmh3sAfterFinish", playerSpeedAfter).Add("playerBrainDriving", playerDrivenAfter).Add("totalResets", totalResets)
-            .Add("track", rm.track ? rm.track.trackId : "?").Add("aiMedianFlyingLap", Median(aiLapTimes)).Add("aiFlyingLaps", aiLapTimes.Count)
+            .Add("resetsAt", string.Join(" / ", resetLog)).Add("track", rm.track ? rm.track.trackId : "?").Add("aiMedianFlyingLap", Median(aiLapTimes)).Add("aiFlyingLaps", aiLapTimes.Count)
             .Add("standingsText", Object.FindFirstObjectByType<RaceHUD>().StandingsText().Replace("\n", " | "))
             .Raw("racers", "[" + string.Join(",", rows) + "]");
         return Result("Race3Laps", pass, m);

@@ -4386,6 +4386,15 @@ public static class BuildScene
             return o;
         }
         var hw = Smooth(x => x.width / 2f); var curb = Smooth(x => x.curb); var runL = Smooth(x => x.runL); var runR = Smooth(x => x.runR);
+        // FIX-N1a: the Harbour Bend → Bo-Kaap funnel (race arc ~460–540 m) narrows from ±10 to ±7.8 m walls right into the
+        // R29 left-hander; a lap-1 pack tangle there left an AI 'stuck' against the stone walls (1 reset per race). Keep 2.5 m
+        // more run-off on both sides through the corner (cosine ramp in/out), so the street proper still starts narrow.
+        for (int i = 0; i < n; i++)
+        {
+            float d = Mathf.Repeat(arc[i] - arc[0], L);
+            float w = d < 440f || d > 580f ? 0f : d < 470f ? 0.5f - 0.5f * Mathf.Cos(Mathf.PI * (d - 440f) / 30f) : d <= 540f ? 1f : 0.5f + 0.5f * Mathf.Cos(Mathf.PI * (d - 540f) / 40f);
+            runL[i] += 2.5f * w; runR[i] += 2.5f * w;
+        }
         string SecName(int i) => CtSectors[sector[i]].name;
         float minX = center.Min(p => p.x), maxX = center.Max(p => p.x), minZ = center.Min(p => p.z), maxZ = center.Max(p => p.z);
         log.AppendLine($"CapeTown track length {L:F0} m ({L / 1000f:F3} km), {CtCtrl.Length} control points x{CtScale}, {n} samples, bbox x {minX:F0}..{maxX:F0} z {minZ:F0}..{maxZ:F0}, S/F at arc {arc[0]:F1} ({center[0].x:F1},{center[0].z:F1})");
@@ -7366,7 +7375,7 @@ public static class SceneryV2
     // (quantised, ~mm error at these extents) roughly halves each asset; 16-bit indices where the vertex count allows.
     public static Mesh Pack(Mesh m)
     {
-        if (m.vertexCount <= 65000 && m.indexFormat == IndexFormat.UInt32) { var t = Enumerable.Range(0, m.subMeshCount).Select(i => m.GetTriangles(i)).ToArray(); m.indexFormat = IndexFormat.UInt16; for (int i = 0; i < t.Length; i++) m.SetTriangles(t[i], i); }
+        if (m.vertexCount <= 65000 && m.indexFormat == IndexFormat.UInt32) { var t = Enumerable.Range(0, m.subMeshCount).Select(i => m.GetTriangles(i)).ToArray(); m.indexFormat = IndexFormat.UInt16; m.subMeshCount = t.Length; for (int i = 0; i < t.Length; i++) m.SetTriangles(t[i], i); }   // FIX-N1a: keep every submesh (the format switch left 1)
         MeshUtility.SetMeshCompression(m, ModelImporterMeshCompression.Medium);
         return m;
     }
@@ -7607,8 +7616,12 @@ public static class SceneryV2
         int moved = 0; float maxUp = 0, maxDown = 0;
         foreach (var u in units)
         {
-            var b = u.b; float off = float.MaxValue;
-            foreach (var q in Foot(b, 0.8f)) off = Mathf.Min(off, D(q));
+            var b = u.b; float off8 = float.MaxValue, off6 = float.MaxValue;
+            foreach (var q in Foot(b, 0.8f)) off8 = Mathf.Min(off8, D(q));
+            foreach (var q in Foot(b, 0.6f)) off6 = Mathf.Min(off6, D(q));
+            // FIX-N1a: a wide prop on a slope seated at its lowest outer corner sank up to 0.44 m on the uphill side;
+            // cap the burial at the inner footprint to 0.2 m (the outer downhill corner may hover a little instead)
+            float off = Mathf.Max(off8, off6 - 0.2f);
             u.off = off;
             if (Mathf.Abs(off) > 0.005f) { u.t.position += Vector3.up * off; moved++; maxUp = Mathf.Max(maxUp, off); maxDown = Mathf.Min(maxDown, off); }
             if (b.min.y < 1.5f) foreach (var q in Foot(b, 0.6f)) contact[grid.Idx(q)] = true;
