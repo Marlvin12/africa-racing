@@ -12,7 +12,7 @@ public class SkidmarkManager : MonoBehaviour
 
     public int capacity = 2048;
     public float width = 0.28f;
-    public float lift = 0.02f;
+    public float lift = 0.012f;   // D10: 0.02 put skid quads exactly on the old marking tops (z-fight)
 
     Vector3[] verts;
     Color32[] colors;

@@ -49,6 +49,7 @@ public static class BuildScene
     // Sketchfab scenery models (SceneryAssets, docs/SCENERY_INTEGRATION_PLAN.md). true = primitive recipes only
     // (fallback); each placement also falls back to its primitive recipe when its glb is not imported.
     public static bool UsePrimitiveScenery = false;
+    public static bool HDEnabled = false;   // D9 HD pass in every track build (needs Art/Textures/<set> from HDVisuals.ImportAll)
     static bool UseModel(string key) => !UsePrimitiveScenery && SceneryAssets.Available(key);
 
     static void BeginTrack(string folder)
@@ -75,9 +76,11 @@ public static class BuildScene
         var center = SampleTrack(out var tangents, out float length);
         log.AppendLine($"track length {length:F0} m, {center.Count} samples");
 
-        var matRoad    = Mat("Road",    Palette.Road, Tex("RoadTex", 64, 64, (x, y) => Noise(x, y, Palette.Road, 0.12f, 6f, true)), new Vector2(1, 1), 0.15f);
-        var matSavanna = Mat("Savanna", Palette.Savanna, Tex("SavannaTex", 128, 128, (x, y) => Noise(x, y, Palette.Savanna, 0.14f, 10f, false)), new Vector2(120, 120), 0.05f);
-        var matCurb    = Mat("Curb",    Color.white, Tex("CurbTex", 2, 2, (x, y) => y == 0 ? Palette.Road : Palette.CarSecondary, point: true), Vector2.one, 0.2f);
+        var matRoad    = Mat("Road",    Palette.Road, Tex("RoadTex", 64, 64, (x, y) => Noise(x, y, Palette.Road, 0.12f, 6f, true)), new Vector2(1f / 16f, 1f / 16f), 0.15f);   // RoadGen metre UVs
+        var savTex     = Tex("SavannaTex", 128, 128, (x, y) => Noise(x, y, Palette.Savanna, 0.14f, 10f, false));
+        var matSavanna = Mat("Savanna", Palette.Savanna, savTex, new Vector2(120, 120), 0.05f);
+        var matSavVerge = Mat("SavannaVerge", Palette.Savanna, savTex, new Vector2(1f / 15f, 1f / 15f), 0.05f);   // same 15 m tile as the ground plane
+        var matCurb    = Mat("Curb",    Color.white, Tex("CurbTex", 2, 2, (x, y) => y == 0 ? Palette.Road : Palette.CarSecondary, point: true), new Vector2(1f, 1f / 8f), 0.2f);
         var matBarrier = Mat("Barrier", Color.white, Tex("BarrierTex", 2, 2, (x, y) => y == 0 ? Palette.Accent : Palette.Shadow, point: true), Vector2.one, 0.25f);
         var matPole    = Mat("Pole",    Palette.CarSecondary, null, Vector2.one, 0.3f);
         var matBanner  = Mat("Banner",  Palette.Accent, null, Vector2.one, 0.3f, emissive: true);
@@ -100,22 +103,26 @@ public static class BuildScene
         var gs = ground.AddComponent<Surface>(); gs.grip = 0.85f; gs.topSpeedFactor = 0.7f; gs.extraDrag = 0.3f;
         gs.skidColor = Palette.WithAlpha(Palette.Bark, 0.45f);
 
-        // Road
-        var road = Ribbon("Road", center, tangents, -RoadWidth / 2, RoadWidth / 2, 0.03f, 0.03f, RoadWidth, matRoad, trackRoot, true);
-        var rs = road.AddComponent<Surface>(); rs.grip = 1f; rs.topSpeedFactor = 1f;
-        rs.skidColor = Palette.WithAlpha(Palette.SkidLaterite, 0.6f);   // darkened laterite
-
-        // Curbs both sides (striped every 4 m)
-        foreach (int side in new[] { -1, 1 })
+        // Road + curbs + savanna strip: D10 RoadGen (one welded mesh; ramped curbs; walls from the clamped faces — fixes the lap-574 m fold)
+        EnsureDecalFeature();
         {
-            float a = side * RoadWidth / 2, b = side * (RoadWidth / 2 + CurbWidth);
-            var curb = Ribbon(side < 0 ? "Curb L" : "Curb R", center, tangents, Mathf.Min(a, b), Mathf.Max(a, b), 0.06f, 0.06f, 8f, matCurb, trackRoot, true);
-            var cs = curb.AddComponent<Surface>(); cs.grip = 0.9f; cs.topSpeedFactor = 0.95f; cs.kicksDust = false;
+            int n = center.Count;
+            float[] Fill(float v) => Enumerable.Repeat(v, n).ToArray();
+            var rg = RoadSurface("Sv", center, Fill(RoadWidth / 2), Fill(CurbWidth), Fill(RunOff - 0.3f), Fill(RunOff - 0.3f), Fill(0.6f), Fill(0.6f),
+                (i, side) => true, null, false, trackRoot, new[] { matRoad, matLine, matCurb, matSavVerge, matSavVerge }, (go, reg) =>
+                {
+                    var su = go.AddComponent<Surface>();
+                    if (reg == RoadGen.Region.Road) { su.grip = 1f; su.topSpeedFactor = 1f; su.skidColor = Palette.WithAlpha(Palette.SkidLaterite, 0.6f); }
+                    else if (reg == RoadGen.Region.CurbL || reg == RoadGen.Region.CurbR) { su.grip = 0.9f; su.topSpeedFactor = 0.95f; su.kicksDust = false; }
+                    else { su.grip = 0.85f; su.topSpeedFactor = 0.7f; su.extraDrag = 0.3f; su.skidColor = Palette.WithAlpha(Palette.Bark, 0.45f); }
+                }, dashes: false, edgeLines: false);
+            // Barriers (striped walls) beyond the run-off, centred 0.3 m behind the (clamped) face
+            foreach (int side in new[] { -1, 1 })
+            {
+                var face = side < 0 ? rg.faceL : rg.faceR;
+                WallV(side < 0 ? "Barrier L" : "Barrier R", center, tangents, 0, n, i => side * (face[i] + 0.3f), 1.1f, 0.6f, 6f, matBarrier, trackRoot);
+            }
         }
-
-        // Barriers (striped walls) beyond the run-off
-        foreach (int side in new[] { -1, 1 })
-            Wall(side < 0 ? "Barrier L" : "Barrier R", center, tangents, side * (RoadWidth / 2 + CurbWidth + RunOff), 1.1f, 0.6f, matBarrier, trackRoot);
 
         // ---------- checkpoints ----------
         var cps = new List<Checkpoint>();
@@ -129,13 +136,7 @@ public static class BuildScene
         }
         // Start line painted across the road
         {
-            var line = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            line.name = "Start Line";
-            Object.DestroyImmediate(line.GetComponent<Collider>());
-            line.transform.SetParent(cpRoot);
-            line.transform.SetPositionAndRotation(center[0] + Vector3.up * 0.04f, Quaternion.LookRotation(tangents[0]));
-            line.transform.localScale = new Vector3(RoadWidth, 0.02f, 1.2f);
-            line.GetComponent<Renderer>().sharedMaterial = matChecker;
+            RoadDecals.Flat("Start Line", cpRoot, center[0] + Vector3.up * 0.05f, tangents[0], new Vector2(RoadWidth, 1.2f), StartLineDecal("Sv", Palette.CarSecondary, Palette.Shadow));
         }
 
         // ---------- scenery ----------
@@ -288,6 +289,7 @@ public static class BuildScene
         SetupRace(car, cps, racers, allCars, trackPath, trackCfg, PostProfile(), 1400f);
 
         EditorSceneManager.SaveScene(scene, ScenePath);
+        if (HDEnabled) log.AppendLine(HDVisuals.Track("savanna"));   // D9: HD materials / sky / probes after every rebuild
         EnsureBuildScenes(ScenePath);
         AssetDatabase.SaveAssets();
         log.AppendLine("saved " + ScenePath);
@@ -380,7 +382,7 @@ public static class BuildScene
         camGo.AddComponent<CinemachineBrain>();
         var camData = cam.GetUniversalAdditionalCameraData();
         camData.renderPostProcessing = true;
-        camData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+        camData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing; camData.antialiasingQuality = AntialiasingQuality.Low;   // D9: MSAA 4x + SMAA Low
         camGo.transform.SetPositionAndRotation(car.transform.TransformPoint(0, 2.5f, -7f), car.transform.rotation);
 
         camGo.GetComponent<CinemachineBrain>().DefaultBlend = new CinemachineBlendDefinition(CinemachineBlendDefinition.Styles.Cut, 0f);
@@ -1437,7 +1439,7 @@ public static class BuildScene
         cam.fieldOfView = 38f; cam.nearClipPlane = 0.1f; cam.farClipPlane = 200f;
         camGo.AddComponent<AudioListener>();
         var camData = cam.GetUniversalAdditionalCameraData();
-        camData.renderPostProcessing = true; camData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+        camData.renderPostProcessing = true; camData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing; camData.antialiasingQuality = AntialiasingQuality.Low;   // D9: MSAA 4x + SMAA Low
         var look = new Vector3(0, 0.75f, 0);
         camGo.transform.position = new Vector3(-3.9f, 1.65f, -6.6f);   // inside the hall (x -8..8), front three-quarter
         camGo.transform.LookAt(look);
@@ -1570,15 +1572,81 @@ public static class BuildScene
 
     static Texture2D Tex(string name, int w, int h, System.Func<int, int, Color> f, bool point = false)
     {
-        var t = new Texture2D(w, h, TextureFormat.RGBA32, true) { name = name };
-        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) t.SetPixel(x, y, f(x, y));
+        // D10 (ROADS_PLAN G1): "point" textures (2×2 curb stripes, 8×2 checker, 4×4 jersey…) are no longer point-filtered —
+        // their 1×1 mip was the pink average and point filtering switched mips with a hard band. They are upscaled by
+        // nearest-neighbour to ≥ 64 px and filtered bilinear + aniso with mipmaps: crisp stripes, no band.
+        int up = point ? Mathf.Max(1, Mathf.CeilToInt(64f / Mathf.Min(w, h))) : 1;
+        var t = new Texture2D(w * up, h * up, TextureFormat.RGBA32, true) { name = name };
+        for (int y = 0; y < h * up; y++) for (int x = 0; x < w * up; x++) t.SetPixel(x, y, f(x / up, y / up));
         t.wrapMode = TextureWrapMode.Repeat;
-        t.filterMode = point ? FilterMode.Point : FilterMode.Bilinear;
+        t.filterMode = point ? FilterMode.Trilinear : FilterMode.Bilinear;
+        t.anisoLevel = point ? 8 : t.anisoLevel;
         t.Apply(true);
         string path = $"{gen}/{name}.asset";
         AssetDatabase.DeleteAsset(path);
         AssetDatabase.CreateAsset(t, path);
         return t;
+    }
+
+    // ---------- D10 road helpers (docs/ROADS_PLAN.md) ----------
+    // URP Decal renderer feature on the PC renderer (Screen Space technique, 250 m draw distance, no decal layers).
+    static void EnsureDecalFeature()
+    {
+        var data = AssetDatabase.LoadAssetAtPath<UniversalRendererData>("Assets/Settings/PC_Renderer.asset");
+        if (!data) { log.AppendLine("decal feature: PC_Renderer not found"); return; }
+        var feat = data.rendererFeatures.OfType<DecalRendererFeature>().FirstOrDefault();
+        if (!feat)
+        {
+            feat = ScriptableObject.CreateInstance<DecalRendererFeature>(); feat.name = "Decal";
+            AssetDatabase.AddObjectToAsset(feat, data);
+            data.rendererFeatures.Add(feat);
+            var so = new SerializedObject(data); so.Update();
+            var maps = so.FindProperty("m_RendererFeatureMap");
+            maps.arraySize = data.rendererFeatures.Count;
+            AssetDatabase.TryGetGUIDAndLocalFileIdentifier(feat, out string _, out long lid);
+            maps.GetArrayElementAtIndex(maps.arraySize - 1).longValue = lid;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+        var fs = new SerializedObject(feat); fs.Update();
+        var tech = fs.FindProperty("m_Settings.technique");
+        int ss = System.Array.IndexOf(tech.enumNames, "ScreenSpace"); if (ss >= 0) tech.enumValueIndex = ss;
+        fs.FindProperty("m_Settings.maxDrawDistance").floatValue = 250f;
+        fs.FindProperty("m_Settings.decalLayers").boolValue = false;
+        fs.ApplyModifiedPropertiesWithoutUndo();
+        feat.SetActive(true);
+        EditorUtility.SetDirty(feat); EditorUtility.SetDirty(data); AssetDatabase.SaveAssets();
+    }
+
+    static Material StartLineDecal(string prefix, Color a, Color b) =>
+        DecalMat(prefix + "StartLineDecal", Tex(prefix + "StartLineTex", 128, 32, (x, y) => ((x / 16 + y / 16) % 2 == 0) ? a : b));
+    static Material PlainDecal(string name, Color c) => DecalMat(name, Tex(name + "Tex", 4, 4, (x, y) => c));
+
+    static Material DecalMat(string name, Texture2D tex)
+    {
+        var m = new Material(Shader.Find("Shader Graphs/Decal")) { name = name };
+        m.SetTexture("Base_Map", tex);
+        m.enableInstancing = true;
+        return Save(m, name);
+    }
+
+    // Soft-edged alpha texture for decals (patch / manhole); f returns colour, alpha from the radial / box falloff.
+    static Texture2D DecalTex(string name, int w, int h, System.Func<float, float, Color> f)
+        => Tex(name, w, h, (x, y) => f((x + 0.5f) / w, (y + 0.5f) / h));
+
+    static RoadGen.Output RoadSurface(string prefix, List<Vector3> center, float[] hw, float[] curb, float[] runL, float[] runR,
+        float[] thL, float[] thR, System.Func<int, int, bool> verge, System.Func<int, bool> alt, bool paintL, Transform parent,
+        Material[] mats, System.Action<GameObject, RoadGen.Region> onCollider, float dashFirst = 20f, bool dashes = true, bool edgeLines = true)
+    {
+        var rg = RoadGen.Build(new RoadGen.Input
+        {
+            centre = center, hw = hw, curb = curb, runL = runL, runR = runR, thL = thL, thR = thR, verge = verge, alt = alt,
+            paintLSeparate = paintL, crown = 0.006f, runOffDrop = 0f, dashFirst = dashFirst, dashes = dashes, edgeLines = edgeLines,
+        });
+        log.AppendLine(rg.report);
+        string bad = RoadGen.Validate(rg);
+        if (bad.Length > 0) throw new System.Exception(prefix + " RoadGen: " + bad);
+        RoadGen.Instantiate(rg, parent, mats, (m, nm) => SaveMesh(m, prefix + nm), onCollider);
+        return rg;
     }
 
     // Subtle palette-tinted value noise (10–15% variation); optional tyre streaks along v.
@@ -1804,7 +1872,8 @@ public static class BuildScene
         }
         float minX = center.Min(p => p.x), maxX = center.Max(p => p.x), minZ = center.Min(p => p.z), maxZ = center.Max(p => p.z);
         log.AppendLine($"Mbare track length {L:F0} m ({L / 1000f:F3} km, spec 2.182), {n} samples, bbox x {minX:F0}..{maxX:F0} z {minZ:F0}..{maxZ:F0}, S/F at arc {arc[0]:F1} ({center[0].x:F1},{center[0].z:F1})");
-        float WallFace(int i, int side) => hw[i] + curb[i] + (side < 0 ? runL[i] : runR[i]);
+        float[] rgFaceL = null, rgFaceR = null;   // D10: RoadGen's opened / clamped wall faces (only ever ≤ the table values)
+        float WallFace(int i, int side) => rgFaceL != null ? (side < 0 ? rgFaceL[i] : rgFaceR[i]) : hw[i] + curb[i] + (side < 0 ? runL[i] : runR[i]);
         float Thick(int i, int side) => (MbWall)(side < 0 ? (int)MbSectors[sector[i]].wallL : (int)MbSectors[sector[i]].wallR) == MbWall.Tyre ? MbTyreThick : MbWallThick;
 
         // ---------- self-overlap: facing wall faces of non-adjacent parts (> 60 m apart along the loop) ----------
@@ -1835,20 +1904,21 @@ public static class BuildScene
                 float cr = Vector3.Cross(b - a, c - a).y;
                 float kap = 2f * Mathf.Abs(cr) / Mathf.Max(1e-4f, ab * bc * ca);
                 if (kap < 1e-4f) continue;
-                int inside = cr > 0 ? -1 : 1;   // cross.y > 0 = turning left (left side is inside)
+                int inside = cr > 0 ? 1 : -1;   // D10 sign fix: in Unity's axes Cross(b-a, c-a).y > 0 = turning RIGHT (right side is inside)
                 float m = 1f / kap - (WallFace(i, inside) + Thick(i, inside));
                 if (m < worstFold) worstFold = m;
                 if (m < 0.5f) folds++;
             }
             log.AppendLine($"inside-wall fold check: {folds} samples with < 0.5 m to the local centre of curvature (worst margin {worstFold:F1} m)");
+            if (worstFold < 0f) throw new System.Exception($"Mbare inner wall folds (margin {worstFold:F1} m)");
         }
 
         // ---------- materials (§2.5; nothing is gray) ----------
         Color ash = Palette.Mbare.Asphalt;
-        var matRoad   = Mat("MbRoad", ash, Tex("MbRoadTex", 64, 64, (x, y) => Noise(x, y, ash, 0.10f, 6f, true)), Vector2.one, 0.18f);
+        var matRoad   = Mat("MbRoad", ash, Tex("MbRoadTex", 64, 64, (x, y) => Noise(x, y, ash, 0.10f, 6f, true)), new Vector2(1f / 12f, 1f / 12f), 0.18f);   // RoadGen UVs are metres
         Color runC = Color.Lerp(ash, Palette.Mbare.AsphaltPatch, 0.35f);
-        var matRunOff = Mat("MbRunOff", runC, Tex("MbRunOffTex", 64, 64, (x, y) => Noise(x, y, runC, 0.12f, 5f, false)), Vector2.one, 0.12f);
-        var matVerge  = Mat("MbVerge", Palette.Mbare.Earth, Tex("MbVergeTex", 64, 64, (x, y) => Noise(x, y, Palette.Mbare.Earth, 0.16f, 4f, false)), Vector2.one, 0.04f);
+        var matRunOff = Mat("MbRunOff", runC, Tex("MbRunOffTex", 64, 64, (x, y) => Noise(x, y, runC, 0.12f, 5f, false)), new Vector2(1f / 8f, 1f / 8f), 0.12f);
+        var matVerge  = Mat("MbVerge", Palette.Mbare.Earth, Tex("MbVergeTex", 64, 64, (x, y) => Noise(x, y, Palette.Mbare.Earth, 0.16f, 4f, false)), new Vector2(1f / 8f, 1f / 8f), 0.04f);
         var groundTex = Tex("MbGroundTex", 128, 128, (x, y) =>
         {
             float g = Mathf.PerlinNoise(x / 22f + 11.3f, y / 22f + 4.1f);
@@ -1856,7 +1926,7 @@ public static class BuildScene
             return Noise(x, y, b, 0.12f, 7f, false);
         });
         var matGround = Mat("MbGround", Color.white, groundTex, new Vector2(60, 60), 0.03f);
-        var matCurb   = Mat("MbCurb", Color.white, Tex("MbCurbTex", 2, 2, (x, y) => y == 0 ? Palette.Mbare.CurbRed : Palette.Mbare.LanePaint, point: true), Vector2.one, 0.2f);
+        var matCurb   = Mat("MbCurb", Color.white, Tex("MbCurbTex", 2, 2, (x, y) => y == 0 ? Palette.Mbare.CurbRed : Palette.Mbare.LanePaint, point: true), new Vector2(1f, 0.5f), 0.2f);   // 1 m stripes on metre V
         Color[] flag = { Palette.ZimGreen, Palette.ZimYellow, Palette.ZimRed, Palette.ZimBlack };
         var matJersey = Mat("MbJersey", Color.white, Tex("MbJerseyTex", 4, 4, (x, y) => x < 2 ? Palette.Mbare.Concrete : flag[y], point: true), Vector2.one, 0.2f);
         var matStripe = Mat("MbStripedWall", Color.white, Tex("MbStripeTex", 2, 2, (x, y) => y == 0 ? Palette.Mbare.LanePaint : Palette.Mbare.CurbRed, point: true), Vector2.one, 0.2f);
@@ -1902,30 +1972,21 @@ public static class BuildScene
         var gcol = ground.AddComponent<BoxCollider>(); gcol.center = new Vector3(0, -0.5f, 0); gcol.size = new Vector3(1600, 1, 1600);
         var gs = ground.AddComponent<Surface>(); gs.grip = 0.6f; gs.topSpeedFactor = 0.5f; gs.extraDrag = 0.6f; gs.kicksDust = true;
 
-        // ---------- road, curbs, run-off / verge (§2.3 surfaces) ----------
-        var road = RibbonV("Road", center, tangents, 0, n, i => -hw[i], i => hw[i], 0.03f, 12f, matRoad, trackRoot, true);
-        { var r = road.AddComponent<Surface>(); r.grip = 1f; r.topSpeedFactor = 1f; r.extraDrag = 0f; r.kicksDust = false; }
-        foreach (int side in new[] { -1, 1 })
+        // ---------- road, curbs, run-off / verge (§2.3 surfaces): D10 RoadGen — one welded mesh, paint in its own submesh ----------
+        EnsureDecalFeature();
         {
-            string sn = side < 0 ? "L" : "R";
-            var cg = side < 0
-                ? RibbonV("Curb L", center, tangents, 0, n, i => -(hw[i] + curb[i]), i => -hw[i], 0.06f, 2f, matCurb, trackRoot, true)
-                : RibbonV("Curb R", center, tangents, 0, n, i => hw[i], i => hw[i] + curb[i], 0.06f, 2f, matCurb, trackRoot, true);
-            { var c = cg.AddComponent<Surface>(); c.grip = 0.92f; c.topSpeedFactor = 0.97f; c.kicksDust = false; }
-            int ri = 0;
-            foreach (var run in Runs(n, i => (int)MbSectors[sector[i]].run))
-            {
-                bool verge = MbSectors[sector[run.start]].run == MbRun.Verge;
-                System.Func<int, float> a = i => side * (hw[i] + curb[i]);
-                System.Func<int, float> b = i => side * WallFace(i, side);
-                var go = side < 0
-                    ? RibbonV($"{(verge ? "Verge" : "RunOff")} {sn}{ri}", center, tangents, run.start, run.count, b, a, 0.04f, 8f, verge ? matVerge : matRunOff, trackRoot, true)
-                    : RibbonV($"{(verge ? "Verge" : "RunOff")} {sn}{ri}", center, tangents, run.start, run.count, a, b, 0.04f, 8f, verge ? matVerge : matRunOff, trackRoot, true);
-                var su = go.AddComponent<Surface>();
-                if (verge) { su.grip = 0.70f; su.topSpeedFactor = 0.75f; su.extraDrag = 0.4f; su.kicksDust = true; su.skidColor = Palette.WithAlpha(Palette.SkidLaterite, 0.6f); }
-                else { su.grip = 0.95f; su.topSpeedFactor = 1f; su.extraDrag = 0f; su.kicksDust = false; }
-                ri++;
-            }
+            var rgMats = new[] { matRoad, matLine, matCurb, matRunOff, matVerge };
+            var rg = RoadSurface("Mb", center, hw, curb, runL, runR,
+                Enumerable.Range(0, n).Select(i => Thick(i, -1)).ToArray(), Enumerable.Range(0, n).Select(i => Thick(i, 1)).ToArray(),
+                (i, side) => MbSectors[sector[i]].run == MbRun.Verge, null, false, trackRoot, rgMats, (go, reg) =>
+                {
+                    var su = go.AddComponent<Surface>();
+                    if (reg == RoadGen.Region.Road) { su.grip = 1f; su.topSpeedFactor = 1f; su.extraDrag = 0f; su.kicksDust = false; }
+                    else if (reg == RoadGen.Region.CurbL || reg == RoadGen.Region.CurbR) { su.grip = 0.92f; su.topSpeedFactor = 0.97f; su.kicksDust = false; }
+                    else if (reg == RoadGen.Region.VergeL || reg == RoadGen.Region.VergeR) { su.grip = 0.70f; su.topSpeedFactor = 0.75f; su.extraDrag = 0.4f; su.kicksDust = true; su.skidColor = Palette.WithAlpha(Palette.SkidLaterite, 0.6f); }
+                    else { su.grip = 0.95f; su.topSpeedFactor = 1f; su.extraDrag = 0f; su.kicksDust = false; }
+                });
+            rgFaceL = rg.faceL; rgFaceR = rg.faceR;
         }
 
         // ---------- walls: jersey (flag blocks), striped concrete, 1.8 m durawall, tyre walls at hairpin outsides ----------
@@ -1952,54 +2013,39 @@ public static class BuildScene
         log.AppendLine("walls: " + string.Join(", ", wallStats.Select(kv => $"{kv.Key} {kv.Value:F0} m")));
 
         // ---------- road markings (§2.3): edge lines, faded centre dashes, zebra, manholes, patches ----------
+        // edge lines + centre dashes are RoadGen's paint submesh (exact 3 m dashes); one-offs below are URP decals
         var marks = new GameObject("Road Markings").transform;
-        RibbonV("Edge Line L", center, tangents, 0, n, i => -(hw[i] - 0.3f), i => -(hw[i] - 0.5f), 0.042f, 4f, matLine, marks, false);
-        RibbonV("Edge Line R", center, tangents, 0, n, i => hw[i] - 0.5f, i => hw[i] - 0.3f, 0.042f, 4f, matLine, marks, false);
-        {
-            var verts = new List<Vector3>(); var tris = new List<int>();
-            for (int i = 0; i < n; i++)
-            {
-                float s0 = arc[i] - MbStartArc; if (s0 < 0) s0 += L;
-                if (s0 < 20f || (s0 % 9f) >= 3f) continue;       // 3 m dash / 6 m gap; none on the grid box
-                int j = (i + 1) % n;
-                Vector3 ri = Vector3.Cross(Vector3.up, tangents[i]).normalized, rj = Vector3.Cross(Vector3.up, tangents[j]).normalized;
-                int b = verts.Count;
-                verts.Add(center[i] - ri * 0.075f + Vector3.up * 0.042f); verts.Add(center[i] + ri * 0.075f + Vector3.up * 0.042f);
-                verts.Add(center[j] - rj * 0.075f + Vector3.up * 0.042f); verts.Add(center[j] + rj * 0.075f + Vector3.up * 0.042f);
-                tris.AddRange(new[] { b, b + 2, b + 1, b + 1, b + 2, b + 3 });
-            }
-            var mesh = new Mesh { name = "CentreDashes", indexFormat = IndexFormat.UInt32 };
-            mesh.SetVertices(verts); mesh.SetTriangles(tris, 0); mesh.RecalculateNormals(); mesh.RecalculateBounds();
-            var go = new GameObject("Centre Dashes"); go.transform.SetParent(marks);
-            go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, "MbCentreDashes");
-            var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = matDash; mr.shadowCastingMode = ShadowCastingMode.Off;
-        }
         int IndexAtArc(float s) { int best = 0; float bd = float.MaxValue; for (int i = 0; i < n; i++) { float d = Mathf.Abs(arc[i] - s); d = Mathf.Min(d, L - d); if (d < bd) { bd = d; best = i; } } return best; }
         {
             int zi = IndexAtArc(1185f);
-            Vector3 t = tangents[zi], r = Vector3.Cross(Vector3.up, t).normalized;
-            var rot = Quaternion.LookRotation(t);
-            int stripes = Mathf.FloorToInt((hw[zi] * 2f - 1f) / 1f);
-            for (int k = 0; k < stripes; k++)
-            {
-                float lat = -hw[zi] + 0.75f + k * 1f;
-                Box("Zebra", marks, center[zi] + r * lat + Vector3.up * 0.045f, rot, new Vector3(0.5f, 0.01f, 3f), matLine, false);
-            }
-            log.AppendLine($"zebra crossing at arc {arc[zi]:F0}: {stripes} stripes");
+            int stripes = Mathf.FloorToInt((hw[zi] * 2f - 0.6f) / 1f);   // 0.5 m stripes on a 1 m pitch, symmetric margins (G8)
+            var zTex = Tex("MbZebraTex", 32 * stripes, 8, (x, y) => { float f = ((x % 32) + 0.5f) / 32f; return f > 0.25f && f < 0.75f ? Palette.Mbare.LanePaint : new Color(1, 1, 1, 0); });
+            RoadDecals.Flat("Zebra", marks, center[zi] + Vector3.up * 0.05f, tangents[zi], new Vector2(stripes * 1f, 3f), DecalMat("MbZebraDecal", zTex));
+            log.AppendLine($"zebra crossing at arc {arc[zi]:F0}: {stripes} stripes (decal, {stripes * 1f:F1} m of {hw[zi] * 2f:F1} m)");
         }
         {
             var rng = new System.Random(1907);   // Harari township, 1907
             int holes = 0, patches = 0;
+            var manholeDecal = DecalMat("MbManholeDecal", DecalTex("MbManholeTex", 64, 64, (u, v) =>
+            {
+                float d = Vector2.Distance(new Vector2(u, v), new Vector2(0.5f, 0.5f)) * 2f;
+                Color c = Palette.Mbare.Tyre; if (d > 0.82f && d < 0.92f) c = Color.Lerp(c, Palette.Shadow, 0.5f);
+                if (((int)(u * 10) + (int)(v * 10)) % 2 == 0 && d < 0.7f) c = Color.Lerp(c, Palette.Shadow, 0.25f);
+                c.a = Mathf.Clamp01((1f - d) * 20f); return c;
+            }));
+            var patchDecal = DecalMat("MbPatchDecal", DecalTex("MbPatchTex", 64, 64, (u, v) =>
+            {
+                Color c = Palette.Mbare.AsphaltPatch * (0.92f + 0.16f * Mathf.PerlinNoise(u * 9f, v * 9f)); 
+                float e = Mathf.Min(Mathf.Min(u, 1 - u), Mathf.Min(v, 1 - v));
+                c.a = Mathf.Clamp01(e * 14f) * (0.85f + 0.15f * Mathf.PerlinNoise(u * 23f + 3f, v * 23f)); return c;
+            }));
             for (float s = 40f; s < L; s += 60f + (float)rng.NextDouble() * 30f)
             {
                 int i = IndexAtArc(WrapL(MbStartArc + s, L));
                 Vector3 r = Vector3.Cross(Vector3.up, tangents[i]).normalized;
                 float lat = ((float)rng.NextDouble() * 2f - 1f) * (hw[i] - 1.5f);
-                var m = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                m.name = "Manhole"; Object.DestroyImmediate(m.GetComponent<Collider>());
-                m.transform.SetParent(marks); m.transform.position = center[i] + r * lat + Vector3.up * 0.04f;
-                m.transform.localScale = new Vector3(0.7f, 0.006f, 0.7f);
-                m.GetComponent<Renderer>().sharedMaterial = matManhole; m.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+                if (Mathf.Abs(lat) < 0.6f) lat = (lat < 0 ? -1f : 1f) * 0.6f;   // G6: keep the 0.7 m disc off the centre dash
+                RoadDecals.Flat("Manhole", marks, center[i] + r * lat + Vector3.up * 0.05f, tangents[i], new Vector2(0.75f, 0.75f), manholeDecal, (float)rng.NextDouble() * 90f);
                 holes++;
                 if (rng.NextDouble() < 0.5)
                 {
@@ -2007,8 +2053,12 @@ public static class BuildScene
                     Vector3 pr = Vector3.Cross(Vector3.up, tangents[pi]).normalized;
                     float sz = 2f + (float)rng.NextDouble() * 2f;
                     float pl = ((float)rng.NextDouble() * 2f - 1f) * (hw[pi] - sz * 0.5f - 0.6f);
-                    Box("Repair Patch", marks, center[pi] + pr * pl + Vector3.up * 0.035f, Quaternion.LookRotation(tangents[pi]) * Quaternion.Euler(0, (float)rng.NextDouble() * 20f - 10f, 0),
-                        new Vector3(sz, 0.01f, sz * (0.8f + (float)rng.NextDouble() * 0.6f)), matPatch, false);
+                    // G6: a patch stays inside one lane (clear of the centre dash and the edge line), small yaw
+                    float laneIn = 0.25f, laneOut = hw[pi] - 0.65f, wMax = laneOut - laneIn;
+                    float pw = Mathf.Min(sz, wMax - 0.3f), side = pl < 0 ? -1f : 1f;
+                    pl = side * (laneIn + wMax * 0.5f + Mathf.Clamp(Mathf.Abs(pl) - (laneIn + wMax * 0.5f), -(wMax - pw) * 0.5f + 0.15f, (wMax - pw) * 0.5f - 0.15f));
+                    float pyaw = (float)rng.NextDouble() * 6f - 3f;
+                    RoadDecals.Flat("Repair Patch", marks, center[pi] + pr * pl + Vector3.up * 0.05f, tangents[pi], new Vector2(pw, sz * (0.8f + (float)rng.NextDouble() * 0.6f)), patchDecal, pyaw);
                     patches++;
                 }
             }
@@ -2031,7 +2081,8 @@ public static class BuildScene
         {
             var rot = Quaternion.LookRotation(tangents[0]);
             Vector3 r = Vector3.Cross(Vector3.up, tangents[0]).normalized;
-            Box("Start Line", cpRoot, center[0] + Vector3.up * 0.045f, rot, new Vector3(hw[0] * 2f, 0.01f, 1.2f), matChecker, false);
+            RoadDecals.Flat("Start Line", cpRoot, center[0] + Vector3.up * 0.05f, tangents[0], new Vector2(hw[0] * 2f, 1.2f),
+                DecalMat("MbStartLineDecal", Tex("MbStartLineTex", 8 * 16, 2 * 16, (x, y) => ((x / 16 + y / 16) % 2 == 0) ? Palette.Mbare.LanePaint : Palette.ZimBlack)));
             float pl = WallFace(0, -1) + MbWallThick + 2.2f, pr = WallFace(0, 1) + MbWallThick + 2.2f;
             Vector3 g0 = center[0] + tangents[0] * 3f;
             var gantry = new GameObject("Start Gantry").transform; gantry.SetParent(cpRoot);
@@ -2078,6 +2129,7 @@ public static class BuildScene
         var allCars = new List<CarController>(); var racers = new List<Racer>();
         CarController car = null; int ai = 0;
         var gridMarks = new GameObject("Grid Boxes").transform;
+        var gridDecal = DecalMat("MbGridDecal", Tex("MbGridTex", 4, 4, (x, y) => Palette.Mbare.LanePaint));
         for (int slot = 0; slot < 6; slot++)
         {
             Vector3 sp = new Vector3(slots[slot].x, 0, slots[slot].y);
@@ -2087,8 +2139,8 @@ public static class BuildScene
             // white L-mark: bar across the front of the box + a short leg back along the outer side
             var rot = Quaternion.LookRotation(fwd); Vector3 rr = trackPath.RightAt(d);
             float outer = Mathf.Sign(Vector3.Dot(sp - trackPath.PointAt(d), rr));
-            Box("Grid Mark", gridMarks, pos + fwd * 3.0f + Vector3.up * 0.045f, rot, new Vector3(2.4f, 0.01f, 0.25f), matLine, false);
-            Box("Grid Mark", gridMarks, pos + fwd * 2.1f + rr * outer * 1.2f + Vector3.up * 0.045f, rot, new Vector3(0.25f, 0.01f, 1.8f), matLine, false);
+            RoadDecals.Flat("Grid Mark", gridMarks, pos + fwd * 3.0f + Vector3.up * 0.05f, fwd, new Vector2(2.4f, 0.25f), gridDecal);
+            RoadDecals.Flat("Grid Mark", gridMarks, pos + fwd * 2.1f + rr * outer * 1.2f + Vector3.up * 0.05f, fwd, new Vector2(0.25f, 1.8f), gridDecal);
             if (slot == playerSlot)
             {
                 car = BuildCar(pos, fwd, true, Palette.CarPrimary, $"Player Car ({PlayerCar.display})");
@@ -2157,6 +2209,7 @@ public static class BuildScene
         log.AppendLine($"TrackConfig {MbConfigPath}: aiPace {trackCfg.aiPace}, laps {trackCfg.laps}, par {trackCfg.parSeconds}");
 
         EditorSceneManager.SaveScene(scene, MbScenePath);
+        if (HDEnabled) log.AppendLine(HDVisuals.Track("mbare"));   // D9: HD materials / sky / probes after every rebuild
         EnsureBuildScenes(MbScenePath);
         AssetDatabase.SaveAssets();
         log.AppendLine("saved " + MbScenePath);
@@ -3419,7 +3472,8 @@ public static class BuildScene
         }
         float minX = center.Min(p => p.x), maxX = center.Max(p => p.x), minZ = center.Min(p => p.z), maxZ = center.Max(p => p.z);
         log.AppendLine($"VicFalls track length {L:F0} m ({L / 1000f:F3} km), {n} samples, bbox x {minX:F0}..{maxX:F0} z {minZ:F0}..{maxZ:F0}, S/F at arc {arc[0]:F1} ({center[0].x:F1},{center[0].z:F1})");
-        float WallFace(int i, int side) => hw[i] + curb[i] + (side < 0 ? runL[i] : runR[i]);
+        float[] rgFaceL = null, rgFaceR = null;   // D10: RoadGen's opened / clamped wall faces
+        float WallFace(int i, int side) => rgFaceL != null ? (side < 0 ? rgFaceL[i] : rgFaceR[i]) : hw[i] + curb[i] + (side < 0 ? runL[i] : runR[i]);
         VfWall WallType(int i, int side) => side < 0 ? VfSectors[sector[i]].wallL : VfSectors[sector[i]].wallR;
         float Thick(int i, int side) => WallType(i, side) == VfWall.Tyre ? VfTyreThick : VfWallThick;
         var rightV = tangents.Select(t => Vector3.Cross(Vector3.up, t).normalized).ToArray();
@@ -3457,11 +3511,11 @@ public static class BuildScene
 
         // ---------- materials (Palette.VicFalls; nothing is gray) ----------
         Color tar = Palette.VicFalls.Tar, wet = Palette.VicFalls.WetTar;
-        var matRoad = Mat("VfRoad", tar, Tex("VfRoadTex", 64, 64, (x, y) => Noise(x, y, tar, 0.10f, 6f, true)), Vector2.one, 0.2f);
-        var matWet  = Mat("VfRoadWet", wet, Tex("VfRoadWetTex", 64, 64, (x, y) => Noise(x, y, wet, 0.08f, 6f, true)), Vector2.one, 0.62f);
+        var matRoad = Mat("VfRoad", tar, Tex("VfRoadTex", 64, 64, (x, y) => Noise(x, y, tar, 0.10f, 6f, true)), new Vector2(1f / 12f, 1f / 12f), 0.2f);
+        var matWet  = Mat("VfRoadWet", wet, Tex("VfRoadWetTex", 64, 64, (x, y) => Noise(x, y, wet, 0.08f, 6f, true)), new Vector2(1f / 12f, 1f / 12f), 0.62f);
         Color runC = Color.Lerp(tar, Palette.VicFalls.KalahariSand, 0.2f);
-        var matRunOff = Mat("VfRunOff", runC, Tex("VfRunOffTex", 64, 64, (x, y) => Noise(x, y, runC, 0.12f, 5f, false)), Vector2.one, 0.15f);
-        var matVerge = Mat("VfVerge", Palette.VicFalls.KalahariSand, Tex("VfVergeTex", 64, 64, (x, y) => Noise(x, y, Palette.VicFalls.KalahariSand, 0.16f, 4f, false)), Vector2.one, 0.04f);
+        var matRunOff = Mat("VfRunOff", runC, Tex("VfRunOffTex", 64, 64, (x, y) => Noise(x, y, runC, 0.12f, 5f, false)), new Vector2(1f / 8f, 1f / 8f), 0.15f);
+        var matVerge = Mat("VfVerge", Palette.VicFalls.KalahariSand, Tex("VfVergeTex", 64, 64, (x, y) => Noise(x, y, Palette.VicFalls.KalahariSand, 0.16f, 4f, false)), new Vector2(1f / 8f, 1f / 8f), 0.04f);
         var groundTex = Tex("VfGroundTex", 128, 128, (x, y) =>
         {
             float g = Mathf.PerlinNoise(x / 20f + 5.3f, y / 20f + 9.1f);
@@ -3471,7 +3525,7 @@ public static class BuildScene
         var matGround = Mat("VfGround", Color.white, groundTex, Vector2.one, 0.03f);
         var forestTex = Tex("VfForestFloorTex", 64, 64, (x, y) => Noise(x, y, Color.Lerp(Palette.VicFalls.RainforestDeep, Palette.Bark, 0.35f), 0.18f, 5f, false));
         var matForestFloor = Mat("VfForestFloor", Color.white, forestTex, Vector2.one, 0.1f);
-        var matCurb = Mat("VfCurb", Color.white, Tex("VfCurbTex", 2, 2, (x, y) => y == 0 ? Palette.VicFalls.FlameLily : Palette.VicFalls.HotelWhite, point: true), Vector2.one, 0.2f);
+        var matCurb = Mat("VfCurb", Color.white, Tex("VfCurbTex", 2, 2, (x, y) => y == 0 ? Palette.VicFalls.FlameLily : Palette.VicFalls.HotelWhite, point: true), new Vector2(1f, 0.5f), 0.2f);
         var matStone = Mat("VfStoneWall", Color.white, Tex("VfStoneTex", 16, 8, (x, y) =>
         {
             int row = y / 2; bool joint = y % 2 == 1 || ((x + (row % 2) * 2) % 4 == 0);
@@ -3530,9 +3584,9 @@ public static class BuildScene
             G("Plateau South", -1000, VfTrenchX0, -1100, -VfOutletZ, 0f, matGround);
             G("Plateau West", -1000, VfOutletX0, -VfOutletZ, VfOutletZ, 0f, matGround);
             G("East Lip", VfTrenchX1, 1600, -1100, 1100, VfLipY, matForestFloor);
-            var ff = VfQuad("Rainforest Floor", gr, new Vector3(240f, 0.012f, VfOutletZ + 1f), new Vector3(VfTrenchX0, 0.012f, VfOutletZ + 1f), new Vector3(VfTrenchX0, 0.012f, 600f), new Vector3(240f, 0.012f, 600f), new Vector2(15f, 20f), matForestFloor);
+            var ff = VfQuad("Rainforest Floor", gr, new Vector3(240f, 0.008f, VfOutletZ + 1f), new Vector3(VfTrenchX0, 0.008f, VfOutletZ + 1f), new Vector3(VfTrenchX0, 0.008f, 600f), new Vector3(240f, 0.008f, 600f), new Vector2(15f, 20f), matForestFloor);
             var fm = ff.GetComponent<MeshFilter>().sharedMesh; if (fm.normals[0].y < 0) { fm.triangles = fm.triangles.Reverse().ToArray(); fm.RecalculateNormals(); }
-            var ff2 = VfQuad("Rim Floor South", gr, new Vector3(520f, 0.012f, -420f), new Vector3(VfTrenchX0, 0.012f, -420f), new Vector3(VfTrenchX0, 0.012f, -VfOutletZ - 1f), new Vector3(520f, 0.012f, -VfOutletZ - 1f), new Vector2(4f, 13f), matForestFloor);
+            var ff2 = VfQuad("Rim Floor South", gr, new Vector3(520f, 0.008f, -420f), new Vector3(VfTrenchX0, 0.008f, -420f), new Vector3(VfTrenchX0, 0.008f, -VfOutletZ - 1f), new Vector3(520f, 0.008f, -VfOutletZ - 1f), new Vector2(4f, 13f), matForestFloor);
             var fm2 = ff2.GetComponent<MeshFilter>().sharedMesh; if (fm2.normals[0].y < 0) { fm2.triangles = fm2.triangles.Reverse().ToArray(); fm2.RecalculateNormals(); }
         }
 
@@ -3556,34 +3610,21 @@ public static class BuildScene
             log.AppendLine($"gorges: trench x {VfTrenchX0:F0}..{VfTrenchX1:F0} (depth {D:F0} m, falls lip +{VfLipY:F0} m), outlet x {VfOutletX0:F0}..{VfTrenchX0:F0} |z| < {VfOutletZ:F0}");
         }
 
-        // ---------- road (dry tar / wet rainforest tar 0.95 grip), curbs, run-off / verge ----------
-        foreach (var run in Runs(n, i => VfSectors[sector[i]].wet ? 1 : 0))
+        // ---------- road (dry tar / wet rainforest tar 0.95 grip), curbs, run-off / verge: D10 RoadGen (wet = alt slot) ----------
+        EnsureDecalFeature();
         {
-            bool isWet = VfSectors[sector[run.start]].wet;
-            var road = RibbonV(isWet ? "Road (wet)" : "Road", center, tangents, run.start, run.count, i => -hw[i], i => hw[i], 0.03f, 12f, isWet ? matWet : matRoad, trackRoot, true);
-            var r = road.AddComponent<Surface>(); r.grip = isWet ? 0.95f : 1f; r.topSpeedFactor = 1f; r.extraDrag = 0f; r.kicksDust = false;
-        }
-        foreach (int side in new[] { -1, 1 })
-        {
-            string sn = side < 0 ? "L" : "R";
-            var cg = side < 0
-                ? RibbonV("Curb L", center, tangents, 0, n, i => -(hw[i] + curb[i]), i => -hw[i], 0.06f, 2f, matCurb, trackRoot, true)
-                : RibbonV("Curb R", center, tangents, 0, n, i => hw[i], i => hw[i] + curb[i], 0.06f, 2f, matCurb, trackRoot, true);
-            { var c = cg.AddComponent<Surface>(); c.grip = 0.92f; c.topSpeedFactor = 0.97f; c.kicksDust = false; }
-            int ri = 0;
-            foreach (var run in Runs(n, i => VfSectors[sector[i]].verge ? 1 : 0))
-            {
-                bool verge = VfSectors[sector[run.start]].verge;
-                System.Func<int, float> a = i => side * (hw[i] + curb[i]);
-                System.Func<int, float> b = i => side * WallFace(i, side);
-                var go = side < 0
-                    ? RibbonV($"{(verge ? "Verge" : "RunOff")} {sn}{ri}", center, tangents, run.start, run.count, b, a, 0.04f, 8f, verge ? matVerge : matRunOff, trackRoot, true)
-                    : RibbonV($"{(verge ? "Verge" : "RunOff")} {sn}{ri}", center, tangents, run.start, run.count, a, b, 0.04f, 8f, verge ? matVerge : matRunOff, trackRoot, true);
-                var su = go.AddComponent<Surface>();
-                if (verge) { su.grip = 0.70f; su.topSpeedFactor = 0.75f; su.extraDrag = 0.4f; su.kicksDust = true; su.skidColor = Palette.WithAlpha(Palette.SkidLaterite, 0.6f); }
-                else { su.grip = 0.95f; su.topSpeedFactor = 1f; su.extraDrag = 0f; su.kicksDust = false; }
-                ri++;
-            }
+            var rg = RoadSurface("Vf", center, hw, curb, runL, runR,
+                Enumerable.Range(0, n).Select(i => Thick(i, -1)).ToArray(), Enumerable.Range(0, n).Select(i => Thick(i, 1)).ToArray(),
+                (i, side) => VfSectors[sector[i]].verge, i => VfSectors[sector[i]].wet, false, trackRoot,
+                new[] { matRoad, matLine, matCurb, matRunOff, matVerge, matWet }, (go, reg) =>
+                {
+                    var su = go.AddComponent<Surface>();
+                    if (reg == RoadGen.Region.Road || reg == RoadGen.Region.RoadAlt) { su.grip = reg == RoadGen.Region.RoadAlt ? 0.95f : 1f; su.topSpeedFactor = 1f; su.extraDrag = 0f; su.kicksDust = false; }
+                    else if (reg == RoadGen.Region.CurbL || reg == RoadGen.Region.CurbR) { su.grip = 0.92f; su.topSpeedFactor = 0.97f; su.kicksDust = false; }
+                    else if (reg == RoadGen.Region.VergeL || reg == RoadGen.Region.VergeR) { su.grip = 0.70f; su.topSpeedFactor = 0.75f; su.extraDrag = 0.4f; su.kicksDust = true; su.skidColor = Palette.WithAlpha(Palette.SkidLaterite, 0.6f); }
+                    else { su.grip = 0.95f; su.topSpeedFactor = 1f; su.extraDrag = 0f; su.kicksDust = false; }
+                }, dashes: false);
+            rgFaceL = rg.faceL; rgFaceR = rg.faceR;
         }
         // walls: low rim stone wall, steel bridge railings, tyre walls at the esses and the hairpin outside
         var wallStats = new Dictionary<VfWall, float>();
@@ -3603,9 +3644,7 @@ public static class BuildScene
             }
         }
         log.AppendLine("walls: " + string.Join(", ", wallStats.Select(kv => $"{kv.Key} {kv.Value:F0} m")));
-        var marks = new GameObject("Road Markings").transform;
-        RibbonV("Edge Line L", center, tangents, 0, n, i => -(hw[i] - 0.3f), i => -(hw[i] - 0.5f), 0.042f, 4f, matLine, marks, false);
-        RibbonV("Edge Line R", center, tangents, 0, n, i => hw[i] - 0.5f, i => hw[i] - 0.3f, 0.042f, 4f, matLine, marks, false);
+        var marks = new GameObject("Road Markings").transform;   // edge lines are RoadGen's paint submesh
 
         // ---------- checkpoints (10; none on the bridge, where poles would hang over the gorge) ----------
         int IndexAtArc(float s) { int best = 0; float bd = float.MaxValue; for (int i = 0; i < n; i++) { float d = Mathf.Abs(arc[i] - s); d = Mathf.Min(d, L - d); if (d < bd) { bd = d; best = i; } } return best; }
@@ -3623,7 +3662,7 @@ public static class BuildScene
         {
             var rot = Quaternion.LookRotation(tangents[0]);
             Vector3 r = Vector3.Cross(Vector3.up, tangents[0]).normalized;
-            Box("Start Line", cpRoot, center[0] + Vector3.up * 0.045f, rot, new Vector3(hw[0] * 2f, 0.01f, 1.2f), matChecker, false);
+            RoadDecals.Flat("Start Line", cpRoot, center[0] + Vector3.up * 0.05f, tangents[0], new Vector2(hw[0] * 2f, 1.2f), StartLineDecal("Vf", Palette.VicFalls.HotelWhite, Palette.ZimBlack));
             float pl = WallFace(0, -1) + VfWallThick + 2.2f, pr = WallFace(0, 1) + VfWallThick + 2.2f;
             Vector3 g0 = center[0] + tangents[0] * 3f;
             var gantry = new GameObject("Start Gantry").transform; gantry.SetParent(cpRoot);
@@ -3655,6 +3694,7 @@ public static class BuildScene
         var allCars = new List<CarController>(); var racers = new List<Racer>();
         CarController car = null; int ai = 0;
         var gridMarks = new GameObject("Grid Boxes").transform;
+        var gridDecal = PlainDecal("VfGridDecal", Palette.VicFalls.HotelWhite);
         float sf = trackPath.Project(center[0]);
         for (int slot = 0; slot < 6; slot++)
         {
@@ -3663,8 +3703,8 @@ public static class BuildScene
             float lat = slot % 2 == 0 ? 3f : -3f;
             Vector3 pos = trackPath.PointAt(d) + rr * lat;
             var rot = Quaternion.LookRotation(fwd);
-            Box("Grid Mark", gridMarks, pos + fwd * 3.0f + Vector3.up * 0.045f, rot, new Vector3(2.4f, 0.01f, 0.25f), matLine, false);
-            Box("Grid Mark", gridMarks, pos + fwd * 2.1f + rr * Mathf.Sign(lat) * 1.2f + Vector3.up * 0.045f, rot, new Vector3(0.25f, 0.01f, 1.8f), matLine, false);
+            RoadDecals.Flat("Grid Mark", gridMarks, pos + fwd * 3.0f + Vector3.up * 0.05f, fwd, new Vector2(2.4f, 0.25f), gridDecal);
+            RoadDecals.Flat("Grid Mark", gridMarks, pos + fwd * 2.1f + rr * Mathf.Sign(lat) * 1.2f + Vector3.up * 0.05f, fwd, new Vector2(0.25f, 1.8f), gridDecal);
             if (slot == playerSlot)
             {
                 car = BuildCar(pos, fwd, true, Palette.CarPrimary, $"Player Car ({PlayerCar.display})");
@@ -3698,6 +3738,7 @@ public static class BuildScene
         log.AppendLine($"TrackConfig {VfConfigPath}: aiPace {trackCfg.aiPace}, laps {trackCfg.laps}, par {trackCfg.parSeconds}");
 
         EditorSceneManager.SaveScene(scene, VfScenePath);
+        if (HDEnabled) log.AppendLine(HDVisuals.Track("vicfalls"));   // D9: HD materials / sky / probes after every rebuild
         EnsureBuildScenes(VfScenePath);
         var order = new[] { MenuScenePath, ScenePath, MbScenePath, VfScenePath, CtScenePath };
         EditorBuildSettings.scenes = EditorBuildSettings.scenes.Where(x => File.Exists(x.path)).OrderBy(x => { int k = System.Array.IndexOf(order, x.path); return k < 0 ? 99 : k; }).ToArray();
@@ -4341,7 +4382,8 @@ public static class BuildScene
         string SecName(int i) => CtSectors[sector[i]].name;
         float minX = center.Min(p => p.x), maxX = center.Max(p => p.x), minZ = center.Min(p => p.z), maxZ = center.Max(p => p.z);
         log.AppendLine($"CapeTown track length {L:F0} m ({L / 1000f:F3} km), {CtCtrl.Length} control points x{CtScale}, {n} samples, bbox x {minX:F0}..{maxX:F0} z {minZ:F0}..{maxZ:F0}, S/F at arc {arc[0]:F1} ({center[0].x:F1},{center[0].z:F1})");
-        float WallFace(int i, int side) => hw[i] + curb[i] + (side < 0 ? runL[i] : runR[i]);
+        float[] rgFaceL = null, rgFaceR = null;   // D10: RoadGen's opened / clamped wall faces
+        float WallFace(int i, int side) => rgFaceL != null ? (side < 0 ? rgFaceL[i] : rgFaceR[i]) : hw[i] + curb[i] + (side < 0 ? runL[i] : runR[i]);
         CtWall WallType(int i, int side) => side < 0 ? CtSectors[sector[i]].wallL : CtSectors[sector[i]].wallR;
         float Thick(int i, int side) => WallType(i, side) == CtWall.Tyre ? CtTyreThick : CtWallThick;
         var rightV = tangents.Select(t => Vector3.Cross(Vector3.up, t).normalized).ToArray();
@@ -4378,15 +4420,15 @@ public static class BuildScene
 
         // ---------- materials (Palette.CapeTown) ----------
         Color tar = Palette.CapeTown.Tar, cob = Palette.CapeTown.Cobble;
-        var matRoad = Mat("CtRoad", tar, Tex("CtRoadTex", 64, 64, (x, y) => Noise(x, y, tar, 0.08f, 6f, true)), Vector2.one, 0.25f);
+        var matRoad = Mat("CtRoad", tar, Tex("CtRoadTex", 64, 64, (x, y) => Noise(x, y, tar, 0.08f, 6f, true)), new Vector2(1f / 12f, 1f / 12f), 0.25f);
         var matCobble = Mat("CtCobble", Color.white, Tex("CtCobbleTex", 32, 32, (x, y) =>
         {
             int row = y / 4; bool joint = y % 4 == 3 || ((x + (row % 2) * 3) % 6 == 5);
             Color c = Noise(x, y, cob, 0.14f, 3f, false);
             return joint ? Color.Lerp(c, Palette.Shadow, 0.5f) : c;
-        }, point: true), new Vector2(3f, 1f), 0.2f);
+        }, point: true), new Vector2(0.25f, 0.25f), 0.2f);   // metre UVs (RoadGen)
         Color runC = Color.Lerp(tar, Palette.CapeTown.Granite, 0.25f);
-        var matRunOff = Mat("CtRunOff", runC, Tex("CtRunOffTex", 64, 64, (x, y) => Noise(x, y, runC, 0.1f, 5f, false)), Vector2.one, 0.15f);
+        var matRunOff = Mat("CtRunOff", runC, Tex("CtRunOffTex", 64, 64, (x, y) => Noise(x, y, runC, 0.1f, 5f, false)), new Vector2(1f / 8f, 1f / 8f), 0.15f);
         var groundTex = Tex("CtGroundTex", 128, 128, (x, y) =>
         {
             float g = Mathf.PerlinNoise(x / 18f + 2.3f, y / 18f + 7.1f);
@@ -4395,7 +4437,7 @@ public static class BuildScene
         });
         var matGround = Mat("CtGround", Color.white, groundTex, Vector2.one, 0.03f);
         var matQuayG = Mat("CtQuayGround", Palette.CapeTown.Quay, Tex("CtQuayTex", 32, 32, (x, y) => (x % 16 == 0 || y % 16 == 0) ? Color.Lerp(Palette.CapeTown.Quay, Palette.Shadow, 0.35f) : Noise(x, y, Palette.CapeTown.Quay, 0.06f, 4f, false), point: true), Vector2.one, 0.1f);
-        var matCurb = Mat("CtCurb", Color.white, Tex("CtCurbTex", 2, 2, (x, y) => y == 0 ? Palette.CapeTown.BoKaapRed : Palette.CapeTown.Barrier, point: true), Vector2.one, 0.2f);
+        var matCurb = Mat("CtCurb", Color.white, Tex("CtCurbTex", 2, 2, (x, y) => y == 0 ? Palette.CapeTown.BoKaapRed : Palette.CapeTown.Barrier, point: true), new Vector2(1f, 0.5f), 0.2f);
         var matStone = Mat("CtStoneWall", Color.white, Tex("CtStoneTex", 16, 8, (x, y) =>
         {
             int row = y / 2; bool joint = y % 2 == 1 || ((x + (row % 2) * 2) % 4 == 0);
@@ -4438,7 +4480,7 @@ public static class BuildScene
             }
             G("Land", CtSeaX, 2600f, -3200f, CtSeaZ, 0f, matGround, 26f, true);
             G("Land South-West", -3200f, CtSeaX, -3200f, CtSeaSouth, 0f, matGround, 26f, true);
-            G("Quay", -120f, 640f, 320f, CtSeaZ, 0.01f, matQuayG, 16f, false);
+            G("Quay", -120f, 640f, 320f, CtSeaZ, 0.008f, matQuayG, 16f, false);   // D10: ≥ 2 cm under the RoadGen surface
             G("Atlantic North", -3200f, 2600f, CtSeaZ, 3200f, CtSeaY, matSea, 1f, false);
             G("Atlantic West", -3200f, CtSeaX, CtSeaSouth, CtSeaZ, CtSeaY, matSea, 1f, false);
             // quay / sea wall faces down to the water (visual only)
@@ -4447,24 +4489,20 @@ public static class BuildScene
             Box("Sea Wall South-West", gr, new Vector3((-3200f + CtSeaX) / 2f, (CtSeaY - 0.6f) / 2f + 0.3f, CtSeaSouth - 0.6f), Quaternion.identity, new Vector3(3200f + CtSeaX, Mathf.Abs(CtSeaY) + 1.2f, 1.2f), matStone, false);
         }
 
-        // ---------- road (fresh tar / Bo-Kaap cobble), curbs, run-off ----------
-        foreach (var run in Runs(n, i => CtSectors[sector[i]].cobble ? 1 : 0))
+        // ---------- road (fresh tar / Bo-Kaap cobble), curbs, run-off: D10 RoadGen (cobble = alt slot, yellow left line) ----------
+        EnsureDecalFeature();
         {
-            bool isCob = CtSectors[sector[run.start]].cobble;
-            var road = RibbonV(isCob ? "Road (cobble)" : "Road", center, tangents, run.start, run.count, i => -hw[i], i => hw[i], 0.03f, isCob ? 4f : 12f, isCob ? matCobble : matRoad, trackRoot, true);
-            var r = road.AddComponent<Surface>(); r.grip = isCob ? 0.97f : 1f; r.topSpeedFactor = 1f; r.extraDrag = 0f; r.kicksDust = false;
-        }
-        foreach (int side in new[] { -1, 1 })
-        {
-            string sn = side < 0 ? "L" : "R";
-            var cg = side < 0
-                ? RibbonV("Curb L", center, tangents, 0, n, i => -(hw[i] + curb[i]), i => -hw[i], 0.06f, 2f, matCurb, trackRoot, true)
-                : RibbonV("Curb R", center, tangents, 0, n, i => hw[i], i => hw[i] + curb[i], 0.06f, 2f, matCurb, trackRoot, true);
-            { var c = cg.AddComponent<Surface>(); c.grip = 0.92f; c.topSpeedFactor = 0.97f; c.kicksDust = false; }
-            var go = side < 0
-                ? RibbonV("RunOff " + sn, center, tangents, 0, n, i => -WallFace(i, -1), i => -(hw[i] + curb[i]), 0.04f, 8f, matRunOff, trackRoot, true)
-                : RibbonV("RunOff " + sn, center, tangents, 0, n, i => hw[i] + curb[i], i => WallFace(i, 1), 0.04f, 8f, matRunOff, trackRoot, true);
-            var su = go.AddComponent<Surface>(); su.grip = 0.95f; su.topSpeedFactor = 1f; su.extraDrag = 0f; su.kicksDust = false;
+            var rg = RoadSurface("Ct", center, hw, curb, runL, runR,
+                Enumerable.Range(0, n).Select(i => Thick(i, -1)).ToArray(), Enumerable.Range(0, n).Select(i => Thick(i, 1)).ToArray(),
+                null, i => CtSectors[sector[i]].cobble, true, trackRoot,
+                new[] { matRoad, matLine, matCurb, matRunOff, matRunOff, matCobble, matYellow }, (go, reg) =>
+                {
+                    var su = go.AddComponent<Surface>();
+                    if (reg == RoadGen.Region.Road || reg == RoadGen.Region.RoadAlt) { su.grip = reg == RoadGen.Region.RoadAlt ? 0.97f : 1f; su.topSpeedFactor = 1f; su.extraDrag = 0f; su.kicksDust = false; }
+                    else if (reg == RoadGen.Region.CurbL || reg == RoadGen.Region.CurbR) { su.grip = 0.92f; su.topSpeedFactor = 0.97f; su.kicksDust = false; }
+                    else { su.grip = 0.95f; su.topSpeedFactor = 1f; su.extraDrag = 0f; su.kicksDust = false; }
+                }, dashes: false);
+            rgFaceL = rg.faceL; rgFaceR = rg.faceR;
         }
         var wallStats = new Dictionary<CtWall, float>();
         foreach (int side in new[] { -1, 1 })
@@ -4483,9 +4521,7 @@ public static class BuildScene
             }
         }
         log.AppendLine("walls: " + string.Join(", ", wallStats.Select(kv => $"{kv.Key} {kv.Value:F0} m")));
-        var marks = new GameObject("Road Markings").transform;
-        RibbonV("Edge Line L", center, tangents, 0, n, i => -(hw[i] - 0.3f), i => -(hw[i] - 0.5f), 0.042f, 4f, matYellow, marks, false);
-        RibbonV("Edge Line R", center, tangents, 0, n, i => hw[i] - 0.5f, i => hw[i] - 0.3f, 0.042f, 4f, matLine, marks, false);
+        var marks = new GameObject("Road Markings").transform;   // edge lines are RoadGen's paint submesh (left yellow)
 
         // ---------- checkpoints (11, evenly spaced) ----------
         int IndexAtArc(float s) { int best = 0; float bd = float.MaxValue; for (int i = 0; i < n; i++) { float d = Mathf.Abs(arc[i] - s); d = Mathf.Min(d, L - d); if (d < bd) { bd = d; best = i; } } return best; }
@@ -4505,7 +4541,7 @@ public static class BuildScene
         {
             var rot = Quaternion.LookRotation(tangents[0]);
             Vector3 r = Vector3.Cross(Vector3.up, tangents[0]).normalized;
-            Box("Start Line", cpRoot, center[0] + Vector3.up * 0.045f, rot, new Vector3(hw[0] * 2f, 0.01f, 1.2f), matChecker, false);
+            RoadDecals.Flat("Start Line", cpRoot, center[0] + Vector3.up * 0.05f, tangents[0], new Vector2(hw[0] * 2f, 1.2f), StartLineDecal("Ct", Palette.CapeTown.Barrier, Palette.ZimBlack));
             float pl = WallFace(0, -1) + CtWallThick + 2.2f, pr = WallFace(0, 1) + CtWallThick + 2.2f;
             Vector3 g0 = center[0] + tangents[0] * 3f;
             var gantry = new GameObject("Start Gantry").transform; gantry.SetParent(cpRoot);
@@ -4546,6 +4582,7 @@ public static class BuildScene
         var allCars = new List<CarController>(); var racers = new List<Racer>();
         CarController car = null; int ai = 0;
         var gridMarks = new GameObject("Grid Boxes").transform;
+        var gridDecal = PlainDecal("CtGridDecal", Palette.CapeTown.Barrier);
         float sf = trackPath.Project(center[0]);
         for (int slot = 0; slot < 6; slot++)
         {
@@ -4554,8 +4591,8 @@ public static class BuildScene
             float lat = slot % 2 == 0 ? 3f : -3f;
             Vector3 pos = trackPath.PointAt(d) + rr * lat;
             var rot = Quaternion.LookRotation(fwd);
-            Box("Grid Mark", gridMarks, pos + fwd * 3.0f + Vector3.up * 0.045f, rot, new Vector3(2.4f, 0.01f, 0.25f), matLine, false);
-            Box("Grid Mark", gridMarks, pos + fwd * 2.1f + rr * Mathf.Sign(lat) * 1.2f + Vector3.up * 0.045f, rot, new Vector3(0.25f, 0.01f, 1.8f), matLine, false);
+            RoadDecals.Flat("Grid Mark", gridMarks, pos + fwd * 3.0f + Vector3.up * 0.05f, fwd, new Vector2(2.4f, 0.25f), gridDecal);
+            RoadDecals.Flat("Grid Mark", gridMarks, pos + fwd * 2.1f + rr * Mathf.Sign(lat) * 1.2f + Vector3.up * 0.05f, fwd, new Vector2(0.25f, 1.8f), gridDecal);
             if (slot == playerSlot)
             {
                 car = BuildCar(pos, fwd, true, Palette.CarPrimary, $"Player Car ({PlayerCar.display})");
@@ -4586,6 +4623,7 @@ public static class BuildScene
         log.AppendLine($"TrackConfig {CtConfigPath}: aiPace {trackCfg.aiPace}, laps {trackCfg.laps}, par {trackCfg.parSeconds}");
 
         EditorSceneManager.SaveScene(scene, CtScenePath);
+        if (HDEnabled) log.AppendLine(HDVisuals.Track("capetown"));   // D9: HD materials / sky / probes after every rebuild
         EnsureBuildScenes(CtScenePath);
         var order = new[] { MenuScenePath, ScenePath, MbScenePath, VfScenePath, CtScenePath };
         EditorBuildSettings.scenes = EditorBuildSettings.scenes.Where(x => File.Exists(x.path)).OrderBy(x => { int k = System.Array.IndexOf(order, x.path); return k < 0 ? 99 : k; }).ToArray();
@@ -6231,4 +6269,548 @@ public static class FeelBuild
         gp.manager = loop; gp.recorder = rec; gp.ghostMaterial = EnsureGhostMaterial();
     }
 
+}
+
+// ================================================================================================================
+// D9 HD pass (docs/HD_VISUALS_PLAN.md): PBR materials, HDRI sky, reflection probes, project settings. Called at the end of
+// every track builder (after the scene is saved) so a rebuild never wipes it. Source files: HDStaging/ (gitignored).
+// ================================================================================================================
+public static class HDVisuals
+{
+    public const string Staging = "HDStaging";                       // project-relative, untracked (gitignore it)
+    public const string ArtDir = "Assets/SunscarRun/Art";             // D9: textures under Art/Textures (CC0, docs/CREDITS.md)
+    public const string TexDir = ArtDir + "/Textures";
+    public const string SkyDir = ArtDir + "/Textures/HDRI";
+
+    // ---------------- texture sets (Poly Haven ids; metres = physical size of one texture tile) ----------------
+    public sealed class Set { public string name, ph; public float metres; public bool metal; public float hueKeep = 0.3f; }
+    public static readonly Set[] Sets =
+    {
+        new Set { name = "asphalt_track",         ph = "asphalt_track",            metres = 2.00f },
+        new Set { name = "asphalt_street_worn",   ph = "asphalt_04",               metres = 4.04f },
+        new Set { name = "laterite_red",          ph = "red_laterite_soil_stones", metres = 2.00f, hueKeep = 0.5f },
+        new Set { name = "grass_dry",             ph = "withered_grass",           metres = 2.00f, hueKeep = 0.4f },
+        new Set { name = "concrete_precast",      ph = "precast_concrete_wall",    metres = 1.59f },
+        new Set { name = "kerb_painted_concrete", ph = "painted_concrete_02",      metres = 4.00f, hueKeep = 0.0f },
+        new Set { name = "corrugated_iron",       ph = "corrugated_iron_02",       metres = 2.70f, metal = true, hueKeep = 0.0f },
+        new Set { name = "plaster_stucco",        ph = "white_stucco",             metres = 2.00f, hueKeep = 0.0f },
+        new Set { name = "sand_coastal",          ph = "sand_03",                  metres = 2.00f },
+        new Set { name = "basalt_dark_rock",      ph = "dark_rock",                metres = 2.42f, hueKeep = 0.2f },
+    };
+    static Set S(string n) => Sets.First(s => s.name == n);
+
+    static string Dst(Set s, string suffix) => $"{TexDir}/{s.name}/{s.ph}_{suffix}";
+    public static string Albedo(Set s) => Dst(s, "diff_2k.jpg");
+    public static string Normal(Set s) => Dst(s, "nor_gl_2k.jpg");
+    public static string MaskMap(Set s) => Dst(s, "mask_2k.png");      // R metallic, G AO, B 0, A smoothness (URP Lit layout)
+    public static string DetailMap(Set s) => Dst(s, "detail_1k.png");  // linear grey, mean 0.5 (URP "Detail Albedo x2")
+    static string StatsPath(Set s) => Dst(s, "stats.txt");              // linear mean RGB of the albedo
+
+    // =====================================================================================================
+    // 1. Import: copy colour + normal, pack rough/AO(/metal) into one mask map, bake a neutral detail map, write stats.
+    // =====================================================================================================
+    public static string ImportAll()
+    {
+        var log = new StringBuilder();
+        foreach (var s in Sets) log.AppendLine(Import(s));
+        foreach (var h in Skies.Values.Select(k => k.hdri).Distinct()) log.AppendLine(ImportHdri(h));
+        AssetDatabase.Refresh();
+        return log.ToString();
+    }
+
+    public static string Import(Set s)
+    {
+        string src = $"{Staging}/textures/{s.name}";
+        if (!Directory.Exists(src)) return $"SKIP {s.name}: {src} missing";
+        Directory.CreateDirectory($"{TexDir}/{s.name}");
+        File.Copy($"{src}/{s.ph}_diff_2k.jpg", Albedo(s), true);
+        File.Copy($"{src}/{s.ph}_nor_gl_2k.jpg", Normal(s), true);
+
+        var rough = LoadJpg($"{src}/{s.ph}_rough_2k.jpg");
+        var ao = File.Exists($"{src}/{s.ph}_ao_2k.jpg") ? LoadJpg($"{src}/{s.ph}_ao_2k.jpg") : null;
+        var metal = s.metal && File.Exists($"{src}/{s.ph}_metal_2k.jpg") ? LoadJpg($"{src}/{s.ph}_metal_2k.jpg") : null;
+        int w = rough.width, h = rough.height;
+        var rp = rough.GetPixels32();
+        var ap = ao != null && ao.width == w ? ao.GetPixels32() : null;
+        var mp = metal != null && metal.width == w ? metal.GetPixels32() : null;
+        var mask = new Color32[rp.Length];
+        for (int i = 0; i < rp.Length; i++)
+            mask[i] = new Color32(mp != null ? mp[i].r : (byte)0, ap != null ? ap[i].r : (byte)255, 0, (byte)(255 - rp[i].r));
+        WritePng(MaskMap(s), w, h, mask);
+
+        // albedo statistics (linear) + neutral detail map
+        var alb = LoadJpg($"{src}/{s.ph}_diff_2k.jpg");
+        var px = alb.GetPixels32();
+        var lut = new float[256]; for (int i = 0; i < 256; i++) lut[i] = Mathf.GammaToLinearSpace(i / 255f);
+        double r = 0, g = 0, b = 0;
+        foreach (var p in px) { r += lut[p.r]; g += lut[p.g]; b += lut[p.b]; }
+        r /= px.Length; g /= px.Length; b /= px.Length;
+        File.WriteAllText(StatsPath(s), string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.######} {1:0.######} {2:0.######}\n", r, g, b));
+        double lumMean = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        int dw = alb.width / 2, dh = alb.height / 2;                   // 1K: 2×2 box filter of the 2K albedo
+        var det = new Color32[dw * dh];
+        for (int y = 0; y < dh; y++)
+            for (int x = 0; x < dw; x++)
+            {
+                float lr = 0, lg = 0, lb = 0;
+                for (int k = 0; k < 4; k++) { var p = px[(2 * y + (k >> 1)) * alb.width + 2 * x + (k & 1)]; lr += lut[p.r]; lg += lut[p.g]; lb += lut[p.b]; }
+                lr /= 4; lg /= 4; lb /= 4;
+                float lum = 0.2126f * lr + 0.7152f * lg + 0.0722f * lb;
+                float n = (float)(0.5 * lum / lumMean);
+                float cr = Mathf.Lerp(n, (float)(0.5 * lr / r), s.hueKeep), cg = Mathf.Lerp(n, (float)(0.5 * lg / g), s.hueKeep), cb = Mathf.Lerp(n, (float)(0.5 * lb / b), s.hueKeep);
+                det[y * dw + x] = new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(cr * 255), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(cg * 255), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(cb * 255), 0, 255), 255);
+            }
+        WritePng(DetailMap(s), dw, dh, det);
+        Object.DestroyImmediate(rough); Object.DestroyImmediate(alb);
+        if (ao) Object.DestroyImmediate(ao);
+        if (metal) Object.DestroyImmediate(metal);
+
+        AssetDatabase.Refresh();
+        Configure(Albedo(s), srgb: true, normal: false, max: 2048);
+        Configure(Normal(s), srgb: false, normal: true, max: 2048);
+        Configure(MaskMap(s), srgb: false, normal: false, max: 2048);
+        Configure(DetailMap(s), srgb: false, normal: false, max: 1024);
+        return string.Format(System.Globalization.CultureInfo.InvariantCulture, "OK {0}: {1}x{2}, albedo linear mean {3:0.000} {4:0.000} {5:0.000}", s.name, w, h, r, g, b);
+    }
+
+    static Texture2D LoadJpg(string path)
+    {
+        var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+        if (!t.LoadImage(File.ReadAllBytes(path))) throw new System.Exception("cannot decode " + path);
+        return t;
+    }
+
+    static void WritePng(string path, int w, int h, Color32[] px)
+    {
+        var t = new Texture2D(w, h, TextureFormat.RGBA32, false, true);
+        t.SetPixels32(px); t.Apply(false);
+        File.WriteAllBytes(path, t.EncodeToPNG());
+        Object.DestroyImmediate(t);
+    }
+
+    static void Configure(string path, bool srgb, bool normal, int max)
+    {
+        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+        var ti = (TextureImporter)AssetImporter.GetAtPath(path);
+        ti.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+        ti.sRGBTexture = srgb;
+        ti.mipmapEnabled = true;
+        ti.wrapMode = TextureWrapMode.Repeat;
+        ti.filterMode = FilterMode.Trilinear;
+        ti.anisoLevel = 8;                                    // Quality "PC" forces aniso on anyway (anisotropicTextures: 2)
+        ti.maxTextureSize = max;
+        ti.textureCompression = TextureImporterCompression.CompressedHQ;  // BC7 / BC5 on macOS
+        ti.alphaSource = TextureImporterAlphaSource.FromInput;
+        ti.alphaIsTransparency = false;
+        ti.streamingMipmaps = false;
+        ti.SaveAndReimport();
+    }
+
+    static Vector3 Stats(Set s)
+    {
+        var f = File.ReadAllText(StatsPath(s)).Trim().Split(' ');
+        return new Vector3(float.Parse(f[0], System.Globalization.CultureInfo.InvariantCulture), float.Parse(f[1], System.Globalization.CultureInfo.InvariantCulture), float.Parse(f[2], System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    // =====================================================================================================
+    // 2. Per-track material swap.
+    //    Base  : the PBR set replaces the procedural base map. _BaseColor = palette / albedo mean (linear), so the surface's
+    //            mean colour is still the Palette colour (art bible) and the photo adds value + hue detail.
+    //            metricUV: ribbon UVs are rewritten to metres (u = across, v = along), so tiling = 1 / set metres.
+    //    Detail: the procedural base map stays (stripes, flag blocks, facades, macro ground variation) and the PBR set comes
+    //            in as URP Lit Detail Albedo x2 + Detail Normal at its real-world scale.
+    // =====================================================================================================
+    public enum Mode { Base, Detail }
+    public sealed class Surf
+    {
+        public string mat, set; public Mode mode;
+        public float vTile;            // Base+metricUV: the ribbon's vTile (metres per v unit as built)
+        public Vector2 uvMetres;       // Detail: metres per UV unit before the material's base tiling (0 = use fixedTiling)
+        public Vector2 fixedTiling;    // Detail: detail tiling relative to the base UVs, when the mesh UVs are not metric
+        public float smooth = 1f;      // Base: multiplier on the map smoothness (_Smoothness); Detail: scalar override (<0 keeps)
+        public bool smoothFromMap = true;
+        public float normal = 1f, detailAlbedo = 1f, metallic = -1f, tileMul = 1f;
+    }
+    static Surf B(string mat, string set, float vTile, float smooth = 1f, float normal = 1f, float tileMul = 1f) =>
+        new Surf { mat = mat, set = set, mode = Mode.Base, vTile = vTile, smooth = smooth, normal = normal, tileMul = tileMul };
+    static Surf D(string mat, string set, float uvMu, float uvMv, float normal = 1f, float albedo = 1f, float smooth = -1f) =>
+        new Surf { mat = mat, set = set, mode = Mode.Detail, uvMetres = new Vector2(uvMu, uvMv), normal = normal, detailAlbedo = albedo, smooth = smooth };
+    static Surf DF(string mat, string set, float tu, float tv, float normal = 1f, float albedo = 1f, float smooth = -1f, float metallic = -1f) =>
+        new Surf { mat = mat, set = set, mode = Mode.Detail, fixedTiling = new Vector2(tu, tv), normal = normal, detailAlbedo = albedo, smooth = smooth, metallic = metallic };
+
+    // UV facts from BuildScene.cs: Ribbon/RibbonV/WallV: u 0..1 across, v = dist / vTile. PlaneMesh: 0..1 over the plane.
+    // VfQuad/CtQuad grounds: one UV unit = 26 m (Quay 16 m). Box() = Unity cube, 0..1 per face (not metric -> fixedTiling).
+    public static readonly Dictionary<string, (string gen, Surf[] surfs)> Tracks = new Dictionary<string, (string, Surf[])>
+    {
+        ["savanna"] = ("Assets/Generated", new[]
+        {
+            B("Road", "asphalt_track", 16f, tileMul: 1.25f),
+            D("Savanna", "grass_dry", 1800f, 1800f, albedo: 0.8f),
+            D("Curb", "kerb_painted_concrete", 1f, 1f, normal: 0.6f),          // RoadGen: curb UVs are metres
+            D("SavannaVerge", "grass_dry", 1f, 1f, albedo: 0.8f),
+        }),
+        ["mbare"] = ("Assets/Generated/Mbare", new[]
+        {
+            B("MbRoad", "asphalt_street_worn", 12f),
+            B("MbRunOff", "asphalt_street_worn", 8f, smooth: 0.9f),
+            B("MbVerge", "laterite_red", 8f),
+            D("MbGround", "laterite_red", 1600f, 1600f, albedo: 0.8f),
+            D("MbCurb", "kerb_painted_concrete", 1f, 1f, normal: 0.6f),
+            D("MbJersey", "concrete_precast", 1.0f, 8f),
+            D("MbStripedWall", "concrete_precast", 1.0f, 8f),
+            D("MbDurawall", "concrete_precast", 1.8f, 1.55f),
+            DF("MbdPlasterOchre", "plaster_stucco", 4f, 2f, normal: 0.7f),
+            DF("MbdPlasterTerracotta", "plaster_stucco", 4f, 2f, normal: 0.7f),
+            DF("MbdPlasterMint", "plaster_stucco", 4f, 2f, normal: 0.7f),
+            DF("MbdTinGalv", "corrugated_iron", 2f, 2f, smooth: 0.45f, metallic: 0.6f),
+            DF("MbdTinRust", "corrugated_iron", 2f, 2f, albedo: 1.2f),
+        }),
+        ["vicfalls"] = ("Assets/Generated/VicFalls", new[]
+        {
+            B("VfRoad", "asphalt_track", 12f, tileMul: 1.25f),
+            new Surf { mat = "VfRoadWet", set = "asphalt_track", mode = Mode.Base, vTile = 12f, tileMul = 1.25f, smoothFromMap = false, smooth = 0.72f, normal = 0.6f },
+            B("VfRunOff", "asphalt_street_worn", 8f),
+            B("VfVerge", "sand_coastal", 8f),
+            D("VfGround", "grass_dry", 26f, 26f, albedo: 0.8f),
+            D("VfForestFloor", "laterite_red", 26f, 26f, albedo: 0.6f),
+            D("VfCurb", "kerb_painted_concrete", 1f, 1f, normal: 0.6f),
+            DF("VfBasaltLong", "basalt_dark_rock", 10f, 8f),
+            DF("VfBasaltShort", "basalt_dark_rock", 10f, 8f),
+            DF("VfBasaltWet", "basalt_dark_rock", 10f, 8f, normal: 0.8f),
+            DF("VfStoneWall", "basalt_dark_rock", 2f, 4f),
+        }),
+        ["capetown"] = ("Assets/Generated/CapeTown", new[]
+        {
+            B("CtRoad", "asphalt_track", 12f, tileMul: 1.25f),
+            B("CtRunOff", "asphalt_street_worn", 8f),
+            D("CtGround", "grass_dry", 26f, 26f, albedo: 0.7f),
+            D("CtQuayGround", "concrete_precast", 16f, 16f),
+            D("CtCurb", "kerb_painted_concrete", 1f, 1f, normal: 0.6f),
+            DF("CtBarrier", "concrete_precast", 1f, 5f, normal: 0.5f),
+            DF("CtStoneWall", "concrete_precast", 2f, 4f),
+        }),
+    };
+
+    public static string Materials(string track)
+    {
+        var (gen, surfs) = Tracks[track];
+        var log = new StringBuilder();
+        var touched = new HashSet<Material>();
+        foreach (var sf in surfs)
+        {
+            var m = AssetDatabase.LoadAssetAtPath<Material>($"{gen}/Materials/{sf.mat}.mat");
+            if (!m) { log.AppendLine($"skip {sf.mat}: not found under {gen}/Materials"); continue; }
+            var s = S(sf.set);
+            if (!File.Exists(StatsPath(s))) throw new System.Exception($"run HDVisuals.ImportAll first ({s.name} missing)");
+            if (sf.mode == Mode.Base) ApplyBase(m, s, sf); else ApplyDetail(m, s, sf);
+            EditorUtility.SetDirty(m); touched.Add(m);
+            log.AppendLine($"{sf.mode} {sf.mat} <- {s.name}  tiling {m.GetTextureScale(sf.mode == Mode.Base ? "_BaseMap" : "_DetailAlbedoMap")}  baseColor {m.GetColor("_BaseColor")}");
+        }
+        log.AppendLine(Meshes(surfs, touched));
+        AssetDatabase.SaveAssets();
+        return log.ToString();
+    }
+
+    static void ApplyBase(Material m, Set s, Surf sf)
+    {
+        // palette = what the surface averaged to before (base colour × mean of the procedural base map)
+        Color pal = m.GetColor("_BaseColor");
+        if (m.GetTexture("_BaseMap") is Texture2D old && old.isReadable && !AssetDatabase.GetAssetPath(old).StartsWith(ArtDir))
+        {
+            var mip = old.GetPixels(Mathf.Max(0, old.mipmapCount - 1));
+            Color avg = Color.black; foreach (var c in mip) avg += c; avg /= Mathf.Max(1, mip.Length);
+            pal = new Color(pal.r * avg.r, pal.g * avg.g, pal.b * avg.b, pal.a);
+        }
+        Vector3 mean = Stats(s); Color lin = pal.linear;
+        var tint = new Color(Mathf.Min(4f, lin.r / Mathf.Max(1e-4f, mean.x)), Mathf.Min(4f, lin.g / Mathf.Max(1e-4f, mean.y)), Mathf.Min(4f, lin.b / Mathf.Max(1e-4f, mean.z)), pal.a);
+        m.SetColor("_BaseColor", tint.gamma);
+        m.SetTexture("_BaseMap", Tex(Albedo(s)));
+        float tile = s.metres * sf.tileMul;
+        m.SetTextureScale("_BaseMap", new Vector2(1f / tile, 1f / tile));   // UVs are metres after Meshes() (metricUV)
+        m.SetTextureOffset("_BaseMap", Vector2.zero);
+        m.SetTexture("_BumpMap", Tex(Normal(s))); m.SetFloat("_BumpScale", sf.normal); m.EnableKeyword("_NORMALMAP");
+        var mask = Tex(MaskMap(s));
+        m.SetTexture("_OcclusionMap", mask); m.SetFloat("_OcclusionStrength", 1f); m.EnableKeyword("_OCCLUSIONMAP");
+        if (sf.smoothFromMap)
+        {
+            m.SetTexture("_MetallicGlossMap", mask); m.EnableKeyword("_METALLICSPECGLOSSMAP");
+            m.SetFloat("_SmoothnessTextureChannel", 0f); m.DisableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
+            m.SetFloat("_Smoothness", Mathf.Clamp01(sf.smooth));
+        }
+        else
+        {
+            m.SetTexture("_MetallicGlossMap", null); m.DisableKeyword("_METALLICSPECGLOSSMAP");
+            m.SetFloat("_Smoothness", Mathf.Clamp01(sf.smooth)); m.SetFloat("_Metallic", 0f);
+        }
+    }
+
+    static void ApplyDetail(Material m, Set s, Surf sf)
+    {
+        Vector2 baseTiling = m.GetTexture("_BaseMap") ? m.GetTextureScale("_BaseMap") : Vector2.one;
+        Vector2 t = sf.uvMetres.x > 0
+            ? new Vector2(sf.uvMetres.x / Mathf.Max(1e-4f, baseTiling.x) / s.metres, sf.uvMetres.y / Mathf.Max(1e-4f, baseTiling.y) / s.metres)
+            : sf.fixedTiling;   // URP: detailUV = (base-tiled UV) × _DetailAlbedoMap_ST
+        m.SetTexture("_DetailAlbedoMap", Tex(DetailMap(s)));
+        m.SetTextureScale("_DetailAlbedoMap", t); m.SetTextureOffset("_DetailAlbedoMap", Vector2.zero);
+        m.SetTexture("_DetailNormalMap", Tex(Normal(s)));
+        m.SetFloat("_DetailAlbedoMapScale", sf.detailAlbedo);
+        m.SetFloat("_DetailNormalMapScale", sf.normal);
+        bool scaled = !Mathf.Approximately(sf.detailAlbedo, 1f);
+        SetKw(m, "_DETAIL_MULX2", !scaled); SetKw(m, "_DETAIL_SCALED", scaled);
+        if (sf.smooth >= 0f) m.SetFloat("_Smoothness", sf.smooth);
+        if (sf.metallic >= 0f) m.SetFloat("_Metallic", sf.metallic);
+    }
+
+    static void SetKw(Material m, string k, bool on) { if (on) m.EnableKeyword(k); else m.DisableKeyword(k); }
+    static Texture2D Tex(string path) => AssetDatabase.LoadAssetAtPath<Texture2D>(path) ?? throw new System.Exception("missing " + path);
+
+    // Normal / detail maps need tangents (the ribbons and merged dressing meshes are built without them), and Base+metricUV
+    // ribbons get metre UVs: per vertex pair (left, right) u = uv.x × pair width, v = uv.y × vTile. Idempotent (a mesh
+    // whose u already exceeds 1.01 is left alone). Mesh assets are re-saved.
+    static string Meshes(Surf[] surfs, HashSet<Material> touched)
+    {
+        var byMat = new Dictionary<Material, Surf>();
+        foreach (var sf in surfs)
+        {
+            var m = touched.FirstOrDefault(x => x.name == sf.mat);
+            if (m) byMat[m] = sf;
+        }
+        int tang = 0, metric = 0;
+        var done = new HashSet<Mesh>();
+        foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            var mf = r.GetComponent<MeshFilter>(); var mesh = mf ? mf.sharedMesh : null;
+            if (!mesh || done.Contains(mesh)) continue;
+            Surf sf = null;
+            foreach (var mm in r.sharedMaterials) if (mm && byMat.TryGetValue(mm, out var x)) { sf = x; break; }
+            if (sf == null) continue;
+            string path = AssetDatabase.GetAssetPath(mesh);
+            if (path.StartsWith("Library/") || path.StartsWith("Resources/unity_builtin")) { done.Add(mesh); continue; }  // built-in cube: has tangents
+            bool uvChanged = sf.mode == Mode.Base && sf.vTile > 0 && MetricUV(mesh, sf.vTile);
+            if (uvChanged) metric++;
+            if (uvChanged || mesh.tangents == null || mesh.tangents.Length != mesh.vertexCount) { mesh.RecalculateTangents(); tang++; }
+            if (!string.IsNullOrEmpty(path)) EditorUtility.SetDirty(mesh);
+            done.Add(mesh);
+        }
+        return $"meshes: {metric} ribbons got metre UVs, {tang} got tangents";
+    }
+
+    static bool MetricUV(Mesh mesh, float vTile)
+    {
+        var uv = new List<Vector2>(); mesh.GetUVs(0, uv);
+        var v = mesh.vertices;
+        if (uv.Count != v.Length || v.Length % 2 != 0 || uv.Any(p => p.x > 1.01f)) return false;
+        for (int i = 0; i < v.Length; i += 2)
+        {
+            float w = Vector3.Distance(v[i], v[i + 1]);
+            uv[i] = new Vector2(uv[i].x * w, uv[i].y * vTile);
+            uv[i + 1] = new Vector2(uv[i + 1].x * w, uv[i + 1].y * vTile);
+        }
+        mesh.SetUVs(0, uv);
+        return true;
+    }
+
+    // =====================================================================================================
+    // 3. Sky: Skybox/Panoramic from the HDRI, rotated so the HDRI sun sits behind the scene's directional light; ambient +
+    //    default reflections from the skybox; sun pitch matched to the HDRI sun elevation; sun colour nudged to the HDRI.
+    //    sunU / sunElev were measured from the files (luminance-weighted centroid of the top 0.01 % pixels), plan §3.
+    // =====================================================================================================
+    public sealed class Sky { public string hdri; public float sunU, sunElev, exposure; public Color sunColour; public float sunBlend = 0.35f; public bool matchElevation = true; }
+    public static readonly Dictionary<string, Sky> Skies = new Dictionary<string, Sky>
+    {
+        ["savanna"]  = new Sky { hdri = "kloofendal_38d_partly_cloudy_2k.hdr", sunU = 0.5996f, sunElev = 38.1f, exposure = 1.0f, sunColour = new Color(1f, 0.98f, 0.94f) },
+        ["mbare"]    = new Sky { hdri = "kloofendal_38d_partly_cloudy_2k.hdr", sunU = 0.5996f, sunElev = 38.1f, exposure = 1.0f, sunColour = new Color(1f, 0.98f, 0.94f), sunBlend = 0.2f },
+        ["vicfalls"] = new Sky { hdri = "kloofendal_28d_misty_4k.hdr",         sunU = 0.6000f, sunElev = 28.6f, exposure = 0.45f, sunColour = new Color(0.99f, 1f, 0.98f) },
+        ["capetown"] = new Sky { hdri = "simons_town_road_2k.hdr",             sunU = 0.5998f, sunElev = 37.9f, exposure = 1.5f, sunColour = new Color(1f, 0.98f, 0.96f) },
+        // optional golden-hour variant (sun 4° above the horizon: only with a low key light, e.g. an evening event)
+        ["savanna_golden"] = new Sky { hdri = "plains_sunset_2k.hdr", sunU = 0.6024f, sunElev = 4.0f, exposure = 0.35f, sunColour = new Color(1f, 0.53f, 0.18f), sunBlend = 0.5f },
+    };
+    // If the sky's sun disc shows up mirrored from the light in the first capture (it should not), set this to -1.
+    public static float RotationSign = 1f;
+
+    public static string ImportHdri(string file)
+    {
+        string src = $"{Staging}/hdri/{file}", dst = $"{SkyDir}/{file}";
+        if (!File.Exists(src)) return $"SKIP {file}: {src} missing";
+        Directory.CreateDirectory(SkyDir);
+        if (!File.Exists(dst)) File.Copy(src, dst);
+        AssetDatabase.ImportAsset(dst, ImportAssetOptions.ForceSynchronousImport);
+        var ti = (TextureImporter)AssetImporter.GetAtPath(dst);
+        ti.textureShape = TextureImporterShape.Texture2D;   // equirect 2D for Skybox/Panoramic (Latitude Longitude)
+        ti.mipmapEnabled = false;                            // mips cause the vertical seam at u = 0/1 in Panoramic
+        ti.wrapModeU = TextureWrapMode.Repeat; ti.wrapModeV = TextureWrapMode.Clamp;
+        ti.filterMode = FilterMode.Bilinear;
+        ti.maxTextureSize = 4096;
+        ti.textureCompression = TextureImporterCompression.CompressedHQ;  // BC6H
+        ti.SaveAndReimport();
+        return "OK " + dst;
+    }
+
+    public static float SkyRotation(Light sun, float sunU)
+    {
+        Vector3 toSun = -sun.transform.forward;
+        float psi = Mathf.Atan2(toSun.z, toSun.x) * Mathf.Rad2Deg;          // Panoramic samples longitude = atan2(z, x)
+        float phi = (0.5f - sunU) * 360f;                                    // tex u = 0.5 - longitude / 2π
+        return Mathf.Repeat(RotationSign * (psi - phi), 360f);               // vertex rotation adds _Rotation to atan2(z, x)
+    }
+
+    public static string SkyPass(string track)
+    {
+        var k = Skies[track]; string gen = Tracks[track.Replace("_golden", "")].gen;
+        var hdr = AssetDatabase.LoadAssetAtPath<Texture2D>($"{SkyDir}/{k.hdri}") ?? throw new System.Exception("run ImportAll: " + k.hdri);
+        var sun = RenderSettings.sun ?? Object.FindObjectsByType<Light>(FindObjectsSortMode.None).FirstOrDefault(l => l.type == LightType.Directional);
+        if (!sun) throw new System.Exception("no directional light in the open scene");
+        if (k.matchElevation)
+        {
+            var e = sun.transform.eulerAngles;
+            sun.transform.rotation = Quaternion.Euler(k.sunElev, e.y, 0f);
+        }
+        sun.color = Color.Lerp(sun.color, k.sunColour, k.sunBlend);
+
+        var sky = new Material(Shader.Find("Skybox/Panoramic")) { name = track + "HDSky" };
+        sky.SetTexture("_MainTex", hdr);
+        sky.SetFloat("_Mapping", 1f);       // Latitude Longitude Layout
+        sky.SetFloat("_ImageType", 0f);     // 360°
+        sky.SetFloat("_MirrorOnBack", 0f);
+        sky.SetFloat("_Layout", 0f);
+        sky.SetFloat("_Exposure", k.exposure);
+        sky.SetColor("_Tint", new Color(0.5f, 0.5f, 0.5f, 0.5f));   // neutral (Panoramic tint is ×2)
+        float rot = SkyRotation(sun, k.sunU);
+        sky.SetFloat("_Rotation", rot);
+        string path = $"{gen}/Materials/{sky.name}.mat";
+        AssetDatabase.DeleteAsset(path); AssetDatabase.CreateAsset(sky, path);
+
+        RenderSettings.skybox = sky;
+        RenderSettings.sun = sun;
+        RenderSettings.ambientMode = AmbientMode.Skybox;
+        RenderSettings.ambientIntensity = 1f;
+        RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
+        RenderSettings.defaultReflectionResolution = 256;
+        RenderSettings.reflectionIntensity = 1f;
+        DynamicGI.UpdateEnvironment();
+        return string.Format(System.Globalization.CultureInfo.InvariantCulture, "sky {0}: {1} exposure {2} rotation {3:0.0}, sun pitch {4:0.0} yaw {5:0.0}", track, k.hdri, k.exposure, rot, sun.transform.eulerAngles.x, sun.transform.eulerAngles.y);
+    }
+
+    // =====================================================================================================
+    // 4. Reflection probes along the TrackPath (baked: zero runtime cost; the car paint, glass and wet road reflect them).
+    //    Environment renderers get ReflectionProbeStatic (cars excluded); then Lightmapping.Bake() with GI off bakes the
+    //    probes + the ambient probe + the default reflection cubemap into the scene's LightingData.
+    // =====================================================================================================
+    public static string Probes(float spacing = 110f, int resolution = 128, float height = 1.6f)
+    {
+        var tp = Object.FindAnyObjectByType<TrackPath>() ?? throw new System.Exception("no TrackPath in the open scene");
+        tp.Init();
+        var old = GameObject.Find("HD Reflection Probes"); if (old) Object.DestroyImmediate(old);
+        var root = new GameObject("HD Reflection Probes").transform;
+        int n = Mathf.Max(4, Mathf.CeilToInt(tp.Length / spacing));
+        float side = spacing * 1.4f, w = (tp.wallOffset + 25f) * 2f;
+        for (int i = 0; i < n; i++)
+        {
+            float d = tp.Length * i / n;
+            var go = new GameObject($"Probe {i:00}"); go.transform.SetParent(root);
+            go.transform.position = tp.PointAt(d) + Vector3.up * height;
+            var p = go.AddComponent<ReflectionProbe>();
+            p.mode = ReflectionProbeMode.Baked;
+            p.resolution = resolution; p.hdr = true;
+            p.boxProjection = false;                  // axis-aligned boxes on a curving road: box projection would warp
+            p.size = new Vector3(Mathf.Max(side, w), 60f, Mathf.Max(side, w));
+            p.blendDistance = 12f; p.importance = 1;
+            p.nearClipPlane = 0.3f; p.farClipPlane = 1500f;
+            p.clearFlags = ReflectionProbeClearFlags.Skybox;
+            p.shadowDistance = 150f;
+        }
+        int marked = 0;
+        foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) continue;
+            if (r.GetComponentInParent<CarController>(true) || r.GetComponentInParent<CarPaint>(true)) continue;
+            var go = r.gameObject;
+            var f = GameObjectUtility.GetStaticEditorFlags(go);
+            if ((f & StaticEditorFlags.ReflectionProbeStatic) == 0) { GameObjectUtility.SetStaticEditorFlags(go, f | StaticEditorFlags.ReflectionProbeStatic); marked++; }
+        }
+        return $"probes: {n} every {tp.Length / n:F0} m ({tp.Length:F0} m track), {marked} renderers marked ReflectionProbeStatic";
+    }
+
+    public static string Bake()
+    {
+        var scene = EditorSceneManager.GetActiveScene();
+        if (string.IsNullOrEmpty(scene.path)) throw new System.Exception("save the scene before baking");
+        EditorSceneManager.SaveScene(scene);
+        string lsPath = Path.ChangeExtension(scene.path, null) + "_HDLighting.lighting";
+        var ls = AssetDatabase.LoadAssetAtPath<LightingSettings>(lsPath);
+        if (!ls)
+        {
+            ls = new LightingSettings { name = Path.GetFileName(lsPath) };
+            AssetDatabase.CreateAsset(ls, lsPath);
+        }
+        ls.bakedGI = false; ls.realtimeGI = false; ls.autoGenerate = false;   // environment + probes only (seconds, no lightmaps)
+        Lightmapping.lightingSettings = ls;
+        var t0 = System.Diagnostics.Stopwatch.StartNew();
+        bool ok = Lightmapping.Bake();
+        EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
+        return $"bake {(ok ? "OK" : "FAILED")} in {t0.Elapsed.TotalSeconds:F1} s -> {Lightmapping.lightingDataAsset?.name}";
+    }
+
+    // =====================================================================================================
+    // 5. Everything for the open track scene, in order.
+    // =====================================================================================================
+    public static string Track(string track)
+    {
+        var log = new StringBuilder();
+        log.AppendLine(Materials(track));
+        log.AppendLine(SkyPass(track));
+        log.AppendLine(Probes());
+        EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
+        log.AppendLine(Bake());
+        return log.ToString();
+    }
+
+    // Opens each track scene and runs Track() on it (for a retrofit without rebuilding the scenes).
+    public static string AllTracks()
+    {
+        var scenes = new Dictionary<string, string>
+        {
+            ["savanna"] = "Assets/SunscarRun/Scenes/SavannaCircuit.unity", ["mbare"] = "Assets/SunscarRun/Scenes/MbareStreet.unity",
+            ["vicfalls"] = "Assets/SunscarRun/Scenes/VictoriaFalls.unity", ["capetown"] = "Assets/SunscarRun/Scenes/CapeTown.unity",
+        };
+        var log = new StringBuilder();
+        foreach (var kv in scenes)
+        {
+            EditorSceneManager.OpenScene(kv.Value, OpenSceneMode.Single);
+            log.AppendLine("== " + kv.Key); log.AppendLine(Track(kv.Key));
+        }
+        return log.ToString();
+    }
+
+    // =====================================================================================================
+    // 6. Project settings (plan §1–2). Idempotent. MSAA is 4× here; the camera AA choice is in the plan §2.2.
+    // =====================================================================================================
+    public static string ProjectSettings()
+    {
+        PlayerSettings.defaultScreenWidth = 1920; PlayerSettings.defaultScreenHeight = 1080;
+        PlayerSettings.defaultIsNativeResolution = true;          // fullscreen = display native (2560×1664 on this Mac)
+        PlayerSettings.fullScreenMode = FullScreenMode.FullScreenWindow;
+        PlayerSettings.resizableWindow = true;
+        PlayerSettings.macRetinaSupport = true;
+        QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+        var log = new StringBuilder("player: 1920x1080 default, native fullscreen, resizable, retina on\n");
+        foreach (var a in new[] { "Assets/Settings/PC_RPAsset.asset" })
+        {
+            var rp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(a);
+            if (!rp) { log.AppendLine("missing " + a); continue; }
+            rp.msaaSampleCount = 4;
+            rp.renderScale = 1f;
+            rp.supportsHDR = true;
+            rp.mainLightShadowmapResolution = 4096;
+            rp.shadowCascadeCount = 4;
+            rp.shadowDistance = 220f;
+            rp.cascade4Split = new Vector3(0.05f, 0.15f, 0.40f);   // 11 m / 33 m / 88 m / 220 m
+            rp.cascadeBorder = 0.1f;
+            // soft shadows: already supported, quality High (m_SoftShadowQuality: 3); the setters are read-only / internal
+            EditorUtility.SetDirty(rp);
+            log.AppendLine($"{a}: MSAA 4x, render scale 1, HDR, shadows 4096 x 4 cascades (0.05/0.15/0.40) @ 220 m");
+        }
+        AssetDatabase.SaveAssets();
+        return log.ToString();
+    }
 }
