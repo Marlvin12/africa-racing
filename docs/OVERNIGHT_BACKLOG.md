@@ -26,7 +26,7 @@ Status legend: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 - [x] ★T14 — Skid marks + tyre smoke
 - [x] ★T15 — macOS player build (only if ≥ 3 GB free) — DONE 10:48 (220.5 MB, 173.5 s)
 - [x] R2.5 — regression after juice pass + AI recalibration with nitro: all PASS, no recalibration needed (Savanna Med 42.7 s, Mbare Med 84.1 s); spark lens fix; skid +5 batches accepted; see log
-- [ ] T16 — Victoria Falls "Zambezi Circuit" greybox (GDD §1; TERRAIN_RESEARCH Victoria Falls section) if time allows before 07:00
+- [x] T16 — Victoria Falls "Zambezi Circuit" greybox (GDD §1; TERRAIN_RESEARCH Victoria Falls section) — DONE 05:18 (2.68 km, 14 corners, AI median 95.95 s; see log)
 - [ ] R3 — Final QA + morning summary (start by 07:35)
 
 ## Orchestrator notes for R3

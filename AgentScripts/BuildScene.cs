@@ -41,7 +41,8 @@ public static class BuildScene
     {
         string a = Savanna();
         string b = Mbare();
-        return a + "\n" + b;
+        string c = VicFalls();
+        return a + "\n" + b + "\n" + c;
     }
 
     static void BeginTrack(string folder)
@@ -1006,12 +1007,12 @@ public static class BuildScene
         var menuGo = new GameObject("Main Menu");
         var menu = menuGo.AddComponent<global::MainMenu>();
         menu.turntable = turntable; menu.carPaint = paint; menu.cameraRig = camGo.transform;
-        menu.tracks = new[] { AssetDatabase.LoadAssetAtPath<TrackConfig>(MbConfigPath), AssetDatabase.LoadAssetAtPath<TrackConfig>(TrackConfigPath) };
+        menu.tracks = new[] { AssetDatabase.LoadAssetAtPath<TrackConfig>(MbConfigPath), AssetDatabase.LoadAssetAtPath<TrackConfig>(TrackConfigPath), AssetDatabase.LoadAssetAtPath<TrackConfig>(VfConfigPath) };
 
         EditorSceneManager.SaveScene(scene, MenuScenePath);
         EnsureBuildScenes(MenuScenePath);
         // MainMenu first, then Savanna, then Mbare
-        var order = new[] { MenuScenePath, ScenePath, MbScenePath };
+        var order = new[] { MenuScenePath, ScenePath, MbScenePath, VfScenePath };
         var list = EditorBuildSettings.scenes.Where(x => File.Exists(x.path)).OrderBy(x => { int k = System.Array.IndexOf(order, x.path); return k < 0 ? 99 : k; }).ToArray();
         EditorBuildSettings.scenes = list;
         AssetDatabase.SaveAssets();
@@ -1635,7 +1636,7 @@ public static class BuildScene
     // Everything here is behind the walls: no colliders, keep-out = local outer wall face + 1.5 m (asserted per vertex
     // below 4.5 m; overhead wires/banners/canopies above that are exempt). Static props are merged per sector group into
     // one mesh with a submesh per shared material; crowd blocks (20 people) are merged per block and bob (Crowd).
-    class MbGroup { public string name, sector; public bool shadows, moving, exempt; public Matrix4x4 origin = Matrix4x4.identity;
+    class MbGroup { public string name, sector; public bool shadows, moving, exempt, gorgeOk; public Matrix4x4 origin = Matrix4x4.identity;
         public Dictionary<Material, List<CombineInstance>> parts = new Dictionary<Material, List<CombineInstance>>(); }
     static List<MbGroup> mbGroups;
     static MbGroup mbCur;
@@ -2348,6 +2349,856 @@ public static class BuildScene
         var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 12f; ca.contrast.value = 10f; ca.postExposure.value = 0.05f;
         ca.colorFilter.overrideState = false; ca.hueShift.overrideState = false;
         var wb = prof.Add<WhiteBalance>(true); wb.temperature.value = 15f; wb.tint.value = 4f;
+        foreach (var c in prof.components) AssetDatabase.AddObjectToAsset(c, prof);
+        EditorUtility.SetDirty(prof);
+        return prof;
+    }
+
+    // ================= T16: Victoria Falls — Zambezi Circuit (GDD §1, TERRAIN_RESEARCH §2) =================
+    // A 2.8 km clockwise loop on the plateau west of a fictional First Gorge (the falls trench, x 630..730) whose outlet
+    // gorge (x 380..630, |z| < 85) the Zambezi Bridge Straight crosses at x = 590. The falls drop from a raised east lip.
+    const string VfScenePath = "Assets/SunscarRun/Scenes/VictoriaFalls.unity";
+    const string VfConfigPath = "Assets/SunscarRun/ScriptableObjects/Tracks/VicFalls.asset";
+    const float VfStartArc = 47f;
+    const float VfWallThick = 0.6f, VfTyreThick = 1.0f;
+    const float VfTrenchX0 = 630f, VfTrenchX1 = 730f, VfOutletX0 = 380f, VfOutletZ = 85f, VfGorgeDepth = 95f, VfLipY = 30f;
+    enum VfWall { Stone, Steel, Tyre }
+
+    struct VfSector
+    {
+        public string name; public float from, to, width, curb, runL, runR; public bool wet, verge; public VfWall wallL, wallR;
+        public VfSector(string n, float f, float t, float w, float c, float rl, float rr, bool wet, bool verge, VfWall wl, VfWall wr)
+        { name = n; from = f; to = t; width = w; curb = c; runL = rl; runR = rr; this.wet = wet; this.verge = verge; wallL = wl; wallR = wr; }
+    }
+
+    // Driving order, arcs from P0 (590, 297). Left = east on the straight (the falls trench side).
+    static readonly VfSector[] VfSectors =
+    {
+        new VfSector("Bridge Approach",      2571,  185, 14, 1.0f, 2.0f, 3.0f, false, false, VfWall.Stone, VfWall.Stone),
+        new VfSector("Zambezi Bridge",        185,  410, 12, 0.5f, 0.6f, 0.6f, false, false, VfWall.Steel, VfWall.Steel),
+        new VfSector("Cliffside Sweepers",    410,  640, 13, 1.2f, 4.0f, 3.0f, false, false, VfWall.Stone, VfWall.Stone),
+        new VfSector("Mopane Flats",          640,  839, 14, 1.0f, 4.0f, 4.0f, false, true,  VfWall.Stone, VfWall.Stone),
+        new VfSector("Big Tree Esses",        839, 1042, 13, 1.2f, 5.0f, 5.0f, false, true,  VfWall.Tyre,  VfWall.Tyre),
+        new VfSector("Kalahari West",        1042, 1818, 14, 1.0f, 4.0f, 4.0f, false, true,  VfWall.Stone, VfWall.Stone),
+        new VfSector("Rim Road",             1818, 2068, 14, 1.0f, 3.0f, 3.0f, false, false, VfWall.Stone, VfWall.Stone),
+        new VfSector("Rainforest",           2068, 2443, 13, 1.0f, 2.5f, 2.5f, true,  false, VfWall.Stone, VfWall.Stone),
+        new VfSector("Falls View Hairpin",   2443, 2571, 14, 1.2f, 9.0f, 2.0f, true,  false, VfWall.Tyre,  VfWall.Stone),
+    };
+
+    static int VfSectorAt(float s, float L)
+    {
+        for (int k = 0; k < VfSectors.Length; k++)
+            if (WrapL(s - VfSectors[k].from, L) < WrapL(VfSectors[k].to - VfSectors[k].from, L)) return k;
+        return 0;
+    }
+
+    static float VfVal(float s, float L, System.Func<VfSector, float> f)
+    {
+        int n = VfSectors.Length, k = VfSectorAt(s, L);
+        var c = VfSectors[k];
+        float d0 = WrapL(s - c.from, L), d1 = WrapL(c.to - s, L);
+        if (d0 < 12.5f) return Mathf.Lerp(f(VfSectors[(k - 1 + n) % n]), f(c), 0.5f + d0 / 25f);
+        if (d1 < 12.5f) return Mathf.Lerp(f(c), f(VfSectors[(k + 1) % n]), 0.5f - d1 / 25f);
+        return f(c);
+    }
+
+    static bool VfInGorge(Vector3 p, float m)
+        => (p.x > VfTrenchX0 - m && p.x < VfTrenchX1 + m) || (p.x > VfOutletX0 - m && p.x < VfTrenchX0 + m && Mathf.Abs(p.z) < VfOutletZ + m);
+
+    static List<Vector3> VfCentreline(out List<float> arcs, out float length)
+    {
+        Vector2[] ctrl =
+        {
+            new Vector2(590,297), new Vector2(590,150), new Vector2(590,0), new Vector2(590,-150), new Vector2(587,-189), new Vector2(568,-234),
+            new Vector2(573,-288), new Vector2(560,-338), new Vector2(532,-364), new Vector2(480,-369), new Vector2(422,-351), new Vector2(370,-369),
+            new Vector2(311,-396), new Vector2(260,-378), new Vector2(227,-342), new Vector2(189,-335), new Vector2(130,-360), new Vector2(59,-364),
+            new Vector2(0,-333), new Vector2(-26,-270), new Vector2(-27,-160), new Vector2(-42,-60), new Vector2(-17,60), new Vector2(-15,160),
+            new Vector2(7,216), new Vector2(46,270), new Vector2(98,297), new Vector2(169,288), new Vector2(234,310), new Vector2(298,351),
+            new Vector2(370,360), new Vector2(441,342), new Vector2(499,369), new Vector2(545,414), new Vector2(568,454), new Vector2(597,450),
+            new Vector2(602,405),
+        };
+        var dense = new List<Vector3>();
+        int n = ctrl.Length;
+        for (int i = 0; i < n; i++)
+        {
+            Vector2 p0 = ctrl[(i - 1 + n) % n], p1 = ctrl[i], p2 = ctrl[(i + 1) % n], p3 = ctrl[(i + 2) % n];
+            for (int k = 0; k < 200; k++)
+            {
+                float t = k / 200f;
+                Vector2 q = 0.5f * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
+                dense.Add(new Vector3(q.x, 0, q.y));
+            }
+        }
+        var pts = new List<Vector3> { dense[0] };
+        arcs = new List<float> { 0f };
+        float acc = 0f; length = 0f;
+        for (int i = 1; i <= dense.Count; i++)
+        {
+            Vector3 a = dense[i - 1], b = dense[i % dense.Count];
+            float d = Vector3.Distance(a, b); length += d; acc += d;
+            if (acc >= 2f && i < dense.Count) { pts.Add(b); arcs.Add(length); acc = 0f; }
+        }
+        return pts;
+    }
+
+    // Particle material (URP Particles/Unlit), alpha-blended, double-sided; tex null = white.
+    static Material VfFx(string name, Color c, Texture2D tex, bool additive = false)
+    {
+        var m = new Material(Shader.Find("Universal Render Pipeline/Particles/Unlit")) { name = name };
+        m.SetFloat("_Surface", 1f); m.SetFloat("_Blend", additive ? 2f : 0f);
+        m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); m.SetFloat("_DstBlend", (float)(additive ? BlendMode.One : BlendMode.OneMinusSrcAlpha));
+        m.SetFloat("_ZWrite", 0f); m.SetFloat("_Cull", 0f);
+        m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        m.renderQueue = (int)RenderQueue.Transparent;
+        m.SetColor("_BaseColor", c);
+        if (tex) m.SetTexture("_BaseMap", tex);
+        return Save(m, name);
+    }
+
+    static GameObject VfQuad(string name, Transform parent, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector2 uvMax, Material mat, Color? col = null)
+    {
+        var mesh = new Mesh { name = name };
+        mesh.vertices = new[] { a, b, c, d };
+        mesh.uv = new[] { new Vector2(0, 0), new Vector2(uvMax.x, 0), new Vector2(uvMax.x, uvMax.y), new Vector2(0, uvMax.y) };
+        if (col.HasValue) mesh.colors = new[] { col.Value, col.Value, col.Value, col.Value };
+        mesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+        mesh.RecalculateNormals(); mesh.RecalculateBounds();
+        var go = new GameObject(name); go.transform.SetParent(parent);
+        go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, name.Replace(" ", ""));
+        var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = mat; r.shadowCastingMode = ShadowCastingMode.Off;
+        return go;
+    }
+
+    public static string VicFalls()
+    {
+        BeginTrack(Gen + "/VicFalls");
+        var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+        // ---------- centreline + per-sample widths ----------
+        var raw = VfCentreline(out var rawArcs, out float L);
+        int n = raw.Count;
+        int i0 = 0; while (i0 < n && rawArcs[i0] < VfStartArc) i0++;
+        var center = new List<Vector3>(); var arc = new List<float>();
+        for (int k = 0; k < n; k++) { center.Add(raw[(i0 + k) % n]); arc.Add(rawArcs[(i0 + k) % n]); }   // index 0 = S/F line
+        var tangents = new List<Vector3>();
+        for (int i = 0; i < n; i++) tangents.Add((center[(i + 1) % n] - center[(i - 1 + n) % n]).normalized);
+        var hw = new float[n]; var curb = new float[n]; var runL = new float[n]; var runR = new float[n]; var sector = new int[n];
+        for (int i = 0; i < n; i++)
+        {
+            float s = arc[i];
+            hw[i] = VfVal(s, L, x => x.width) / 2f; curb[i] = VfVal(s, L, x => x.curb);
+            runL[i] = VfVal(s, L, x => x.runL); runR[i] = VfVal(s, L, x => x.runR);
+            sector[i] = VfSectorAt(s, L);
+        }
+        float minX = center.Min(p => p.x), maxX = center.Max(p => p.x), minZ = center.Min(p => p.z), maxZ = center.Max(p => p.z);
+        log.AppendLine($"VicFalls track length {L:F0} m ({L / 1000f:F3} km), {n} samples, bbox x {minX:F0}..{maxX:F0} z {minZ:F0}..{maxZ:F0}, S/F at arc {arc[0]:F1} ({center[0].x:F1},{center[0].z:F1})");
+        float WallFace(int i, int side) => hw[i] + curb[i] + (side < 0 ? runL[i] : runR[i]);
+        VfWall WallType(int i, int side) => side < 0 ? VfSectors[sector[i]].wallL : VfSectors[sector[i]].wallR;
+        float Thick(int i, int side) => WallType(i, side) == VfWall.Tyre ? VfTyreThick : VfWallThick;
+        var rightV = tangents.Select(t => Vector3.Cross(Vector3.up, t).normalized).ToArray();
+
+        // ---------- self-overlap + gorge: walls of non-adjacent parts must not touch; only the bridge may cross the gorge ----------
+        {
+            float minD = float.MaxValue, minMargin = float.MaxValue; string at = "";
+            for (int i = 0; i < n; i++)
+                for (int j = i + 1; j < n; j++)
+                {
+                    float sep = Mathf.Abs(arc[i] - arc[j]); sep = Mathf.Min(sep, L - sep);
+                    if (sep < 60f) continue;
+                    Vector3 d = center[j] - center[i]; float dist = d.magnitude;
+                    if (dist > 80f) continue;
+                    int si = Vector3.Dot(d, rightV[i]) > 0 ? 1 : -1, sj = Vector3.Dot(-d, rightV[j]) > 0 ? 1 : -1;
+                    float need = WallFace(i, si) + Thick(i, si) + WallFace(j, sj) + Thick(j, sj) + 4f;
+                    if (dist < minD) minD = dist;
+                    if (dist - need < minMargin) { minMargin = dist - need; at = $"arc {arc[i]:F0} vs {arc[j]:F0}: {dist:F1} m apart, needs {need:F1}"; }
+                }
+            bool ok = minMargin > 0f;
+            log.AppendLine($"overlap check {(ok ? "PASSED" : "FAILED")}: min centre distance between non-adjacent samples {minD:F1} m; tightest margin {minMargin:F1} m ({at})");
+            if (!ok) throw new System.Exception("VicFalls self-overlap: " + at);
+            int bad = 0; float rimMin = float.MaxValue;
+            for (int i = 0; i < n; i++)
+                foreach (int side in new[] { -1, 1 })
+                {
+                    Vector3 w = center[i] + rightV[i] * side * (WallFace(i, side) + Thick(i, side));
+                    bool bridge = VfSectors[sector[i]].name == "Zambezi Bridge";
+                    if (!bridge && VfInGorge(w, 2f)) bad++;
+                    if (!bridge) rimMin = Mathf.Min(rimMin, Mathf.Abs(w.x - VfTrenchX0));
+                }
+            log.AppendLine($"gorge check {(bad == 0 ? "PASSED" : "FAILED")}: {bad} wall samples within 2 m of the gorge outside the bridge; closest wall to the trench rim {rimMin:F1} m");
+            if (bad > 0) throw new System.Exception("VicFalls: track over the gorge off the bridge");
+        }
+
+        // ---------- materials (Palette.VicFalls; nothing is gray) ----------
+        Color tar = Palette.VicFalls.Tar, wet = Palette.VicFalls.WetTar;
+        var matRoad = Mat("VfRoad", tar, Tex("VfRoadTex", 64, 64, (x, y) => Noise(x, y, tar, 0.10f, 6f, true)), Vector2.one, 0.2f);
+        var matWet  = Mat("VfRoadWet", wet, Tex("VfRoadWetTex", 64, 64, (x, y) => Noise(x, y, wet, 0.08f, 6f, true)), Vector2.one, 0.62f);
+        Color runC = Color.Lerp(tar, Palette.VicFalls.KalahariSand, 0.2f);
+        var matRunOff = Mat("VfRunOff", runC, Tex("VfRunOffTex", 64, 64, (x, y) => Noise(x, y, runC, 0.12f, 5f, false)), Vector2.one, 0.15f);
+        var matVerge = Mat("VfVerge", Palette.VicFalls.KalahariSand, Tex("VfVergeTex", 64, 64, (x, y) => Noise(x, y, Palette.VicFalls.KalahariSand, 0.16f, 4f, false)), Vector2.one, 0.04f);
+        var groundTex = Tex("VfGroundTex", 128, 128, (x, y) =>
+        {
+            float g = Mathf.PerlinNoise(x / 20f + 5.3f, y / 20f + 9.1f);
+            Color b = Color.Lerp(Palette.VicFalls.KalahariSand, Palette.VicFalls.MopaneDry, Mathf.SmoothStep(0f, 1f, (g - 0.4f) * 2.5f));
+            return Noise(x, y, b, 0.12f, 7f, false);
+        });
+        var matGround = Mat("VfGround", Color.white, groundTex, Vector2.one, 0.03f);
+        var forestTex = Tex("VfForestFloorTex", 64, 64, (x, y) => Noise(x, y, Color.Lerp(Palette.VicFalls.RainforestDeep, Palette.Bark, 0.35f), 0.18f, 5f, false));
+        var matForestFloor = Mat("VfForestFloor", Color.white, forestTex, Vector2.one, 0.1f);
+        var matCurb = Mat("VfCurb", Color.white, Tex("VfCurbTex", 2, 2, (x, y) => y == 0 ? Palette.VicFalls.FlameLily : Palette.VicFalls.HotelWhite, point: true), Vector2.one, 0.2f);
+        var matStone = Mat("VfStoneWall", Color.white, Tex("VfStoneTex", 16, 8, (x, y) =>
+        {
+            int row = y / 2; bool joint = y % 2 == 1 || ((x + (row % 2) * 2) % 4 == 0);
+            Color c = (x * 7 + row * 3) % 5 < 2 ? Palette.VicFalls.Basalt : Palette.VicFalls.StoneWall;
+            return joint ? Color.Lerp(c, Palette.Shadow, 0.45f) : c;
+        }, point: true), Vector2.one, 0.1f);
+        var matSteel = Mat("VfSteelRail", Color.white, Tex("VfSteelRailTex", 8, 8, (x, y) => (y >= 6 || y == 0 || x % 4 == 0) ? Palette.VicFalls.Steel : new Color(0, 0, 0, 0), point: true), Vector2.one, 0.45f);
+        matSteel.SetFloat("_AlphaClip", 1f); matSteel.EnableKeyword("_ALPHATEST_ON"); matSteel.SetFloat("_Cutoff", 0.5f); matSteel.SetFloat("_Cull", 0f);
+        var matSteelSolid = Mat("VfSteel", Palette.VicFalls.Steel, null, Vector2.one, 0.4f);
+        var matTyre = Mat("VfTyreWall", Color.white, Tex("VfTyreTex", 16, 16, (x, y) =>
+        {
+            float d = Vector2.Distance(new Vector2(x, y), new Vector2(7.5f, 7.5f)) / 8f;
+            Color t = Palette.Mbare.Tyre;
+            if (d < 0.32f) return Color.Lerp(t, Palette.Shadow, 0.6f);
+            if (d < 0.95f) return t;
+            return Color.Lerp(t, Palette.VicFalls.HotelWhite, 0.45f);
+        }), new Vector2(2, 1), 0.25f);
+        var matLine = Mat("VfLine", Palette.VicFalls.HotelWhite, null, Vector2.one, 0.25f);
+        var matPole = Mat("VfPole", Palette.VicFalls.Steel, null, Vector2.one, 0.3f);
+        var matBanner = Mat("VfBanner", Palette.Accent, null, Vector2.one, 0.3f, emissive: true);
+        var matChecker = Mat("VfChecker", Color.white, Tex("VfCheckerTex", 8, 2, (x, y) => ((x + y) % 2 == 0) ? Palette.VicFalls.HotelWhite : Palette.ZimBlack, point: true), Vector2.one, 0.3f);
+        var matGantry = Mat("VfGantry", Palette.VicFalls.Steel, null, Vector2.one, 0.4f);
+        var matPod = Mat("VfStartPod", Palette.ZimRed, null, Vector2.one, 0.5f);
+        matPod.EnableKeyword("_EMISSION"); matPod.SetColor("_EmissionColor", Palette.ZimRed * 0.6f); matPod.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+        var basaltTex = Tex("VfBasaltTex", 64, 64, (x, y) =>
+        {
+            Color c = Noise(x, y, Palette.VicFalls.Basalt, 0.22f, 4f, false);
+            if (x % 9 == 0) c = Color.Lerp(c, Palette.Shadow, 0.5f);          // columnar joints
+            if ((y + (x / 9) * 5) % 23 == 0) c = Color.Lerp(c, Palette.Shadow, 0.35f);
+            return c;
+        });
+        var matBasaltLong = Mat("VfBasaltLong", Color.white, basaltTex, new Vector2(40f, 2f), 0.08f);
+        var matBasaltShort = Mat("VfBasaltShort", Color.white, basaltTex, new Vector2(5f, 2f), 0.08f);
+        var matBasaltWet = Mat("VfBasaltWet", Palette.VicFalls.BasaltWet, basaltTex, new Vector2(40f, 2.5f), 0.7f);
+        var matRiver = Mat("VfRiver", Palette.VicFalls.RiverTeal, Tex("VfRiverTex", 64, 64, (x, y) => Noise(x, y, Palette.White, 0.12f, 3f, true)), new Vector2(4f, 40f), 0.85f);
+        var matRiverTop = Mat("VfRiverUpstream", Palette.VicFalls.River, Tex("VfRiverTopTex", 64, 64, (x, y) => Noise(x, y, Palette.White, 0.1f, 4f, false)), new Vector2(10f, 10f), 0.85f);
+        var matSprayLit = Mat("VfSprayFoam", Palette.VicFalls.Spray, null, Vector2.one, 0.3f);
+
+        var trackRoot = new GameObject("Track").transform;
+
+        // ---------- ground: plateau around the gorges (no ground over them), raised east lip ----------
+        {
+            var gr = new GameObject("Ground").transform; gr.SetParent(trackRoot);
+            void G(string name, float x0, float x1, float z0, float z1, float y, Material m)
+            {
+                var go = VfQuad(name, gr, new Vector3(x0, y, z0), new Vector3(x1, y, z0), new Vector3(x1, y, z1), new Vector3(x0, y, z1), new Vector2((x1 - x0) / 26f, (z1 - z0) / 26f), m);
+                go.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+                // CCW from above with this winding? make sure the normal points up
+                var mf = go.GetComponent<MeshFilter>().sharedMesh;
+                if (mf.normals[0].y < 0) { mf.triangles = mf.triangles.Reverse().ToArray(); mf.RecalculateNormals(); }
+                var bc = go.AddComponent<BoxCollider>(); bc.center = new Vector3((x0 + x1) / 2f, y - 0.5f, (z0 + z1) / 2f); bc.size = new Vector3(x1 - x0, 1f, z1 - z0);
+                var su = go.AddComponent<Surface>(); su.grip = 0.6f; su.topSpeedFactor = 0.5f; su.extraDrag = 0.6f; su.kicksDust = true;
+                su.skidColor = Palette.WithAlpha(Palette.SkidLaterite, 0.6f);
+            }
+            G("Plateau North", -1000, VfTrenchX0, VfOutletZ, 1100, 0f, matGround);
+            G("Plateau South", -1000, VfTrenchX0, -1100, -VfOutletZ, 0f, matGround);
+            G("Plateau West", -1000, VfOutletX0, -VfOutletZ, VfOutletZ, 0f, matGround);
+            G("East Lip", VfTrenchX1, 1600, -1100, 1100, VfLipY, matForestFloor);
+            var ff = VfQuad("Rainforest Floor", gr, new Vector3(240f, 0.012f, VfOutletZ + 1f), new Vector3(VfTrenchX0, 0.012f, VfOutletZ + 1f), new Vector3(VfTrenchX0, 0.012f, 600f), new Vector3(240f, 0.012f, 600f), new Vector2(15f, 20f), matForestFloor);
+            var fm = ff.GetComponent<MeshFilter>().sharedMesh; if (fm.normals[0].y < 0) { fm.triangles = fm.triangles.Reverse().ToArray(); fm.RecalculateNormals(); }
+            var ff2 = VfQuad("Rim Floor South", gr, new Vector3(520f, 0.012f, -420f), new Vector3(VfTrenchX0, 0.012f, -420f), new Vector3(VfTrenchX0, 0.012f, -VfOutletZ - 1f), new Vector3(520f, 0.012f, -VfOutletZ - 1f), new Vector2(4f, 13f), matForestFloor);
+            var fm2 = ff2.GetComponent<MeshFilter>().sharedMesh; if (fm2.normals[0].y < 0) { fm2.triangles = fm2.triangles.Reverse().ToArray(); fm2.RecalculateNormals(); }
+        }
+
+        // ---------- the gorges: basalt walls, floor, river ribbon ----------
+        {
+            var gz = new GameObject("Gorges (Batoka basalt)").transform; gz.SetParent(trackRoot);
+            float D = VfGorgeDepth, Lz = 2200f;
+            Box("Trench West Wall N", gz, new Vector3(VfTrenchX0 - 3f, -D / 2f, (VfOutletZ + 1100f) / 2f), Quaternion.identity, new Vector3(6f, D, 1100f - VfOutletZ), matBasaltLong);
+            Box("Trench West Wall S", gz, new Vector3(VfTrenchX0 - 3f, -D / 2f, -(VfOutletZ + 1100f) / 2f), Quaternion.identity, new Vector3(6f, D, 1100f - VfOutletZ), matBasaltLong);
+            Box("Falls Wall (east)", gz, new Vector3(VfTrenchX1 + 3f, (VfLipY - D) / 2f, 0f), Quaternion.identity, new Vector3(6f, D + VfLipY, Lz), matBasaltWet);
+            Box("Outlet Wall N", gz, new Vector3((VfOutletX0 + VfTrenchX0) / 2f, -D / 2f, VfOutletZ + 3f), Quaternion.identity, new Vector3(VfTrenchX0 - VfOutletX0, D, 6f), matBasaltShort);
+            Box("Outlet Wall S", gz, new Vector3((VfOutletX0 + VfTrenchX0) / 2f, -D / 2f, -VfOutletZ - 3f), Quaternion.identity, new Vector3(VfTrenchX0 - VfOutletX0, D, 6f), matBasaltShort);
+            Box("Outlet End (Boiling Pot)", gz, new Vector3(VfOutletX0 - 3f, -D / 2f, 0f), Quaternion.identity, new Vector3(6f, D, VfOutletZ * 2f + 12f), matBasaltShort);
+            Box("Gorge Floor", gz, new Vector3((VfOutletX0 + VfTrenchX1) / 2f, -D - 1f, 0f), Quaternion.identity, new Vector3(VfTrenchX1 - VfOutletX0 + 12f, 2f, Lz), matBasaltLong, false);
+            var river = VfQuad("Zambezi (gorge)", gz, new Vector3(VfTrenchX0, -D + 4f, -1100f), new Vector3(VfTrenchX1, -D + 4f, -1100f), new Vector3(VfTrenchX1, -D + 4f, 1100f), new Vector3(VfTrenchX0, -D + 4f, 1100f), new Vector2(1f, 1f), matRiver);
+            var rm = river.GetComponent<MeshFilter>().sharedMesh; if (rm.normals[0].y < 0) { rm.triangles = rm.triangles.Reverse().ToArray(); rm.RecalculateNormals(); }
+            var outlet = VfQuad("Zambezi (outlet)", gz, new Vector3(VfOutletX0, -D + 4f, -VfOutletZ), new Vector3(VfTrenchX0, -D + 4f, -VfOutletZ), new Vector3(VfTrenchX0, -D + 4f, VfOutletZ), new Vector3(VfOutletX0, -D + 4f, VfOutletZ), new Vector2(1f, 0.15f), matRiver);
+            var om = outlet.GetComponent<MeshFilter>().sharedMesh; if (om.normals[0].y < 0) { om.triangles = om.triangles.Reverse().ToArray(); om.RecalculateNormals(); }
+            var up = VfQuad("Zambezi (upstream)", gz, new Vector3(VfTrenchX1 + 6f, VfLipY + 0.15f, -470f), new Vector3(1600f, VfLipY + 0.15f, -470f), new Vector3(1600f, VfLipY + 0.15f, 480f), new Vector3(VfTrenchX1 + 6f, VfLipY + 0.15f, 480f), new Vector2(1f, 1f), matRiverTop);
+            var um = up.GetComponent<MeshFilter>().sharedMesh; if (um.normals[0].y < 0) { um.triangles = um.triangles.Reverse().ToArray(); um.RecalculateNormals(); }
+            log.AppendLine($"gorges: trench x {VfTrenchX0:F0}..{VfTrenchX1:F0} (depth {D:F0} m, falls lip +{VfLipY:F0} m), outlet x {VfOutletX0:F0}..{VfTrenchX0:F0} |z| < {VfOutletZ:F0}");
+        }
+
+        // ---------- road (dry tar / wet rainforest tar 0.95 grip), curbs, run-off / verge ----------
+        foreach (var run in Runs(n, i => VfSectors[sector[i]].wet ? 1 : 0))
+        {
+            bool isWet = VfSectors[sector[run.start]].wet;
+            var road = RibbonV(isWet ? "Road (wet)" : "Road", center, tangents, run.start, run.count, i => -hw[i], i => hw[i], 0.03f, 12f, isWet ? matWet : matRoad, trackRoot, true);
+            var r = road.AddComponent<Surface>(); r.grip = isWet ? 0.95f : 1f; r.topSpeedFactor = 1f; r.extraDrag = 0f; r.kicksDust = false;
+        }
+        foreach (int side in new[] { -1, 1 })
+        {
+            string sn = side < 0 ? "L" : "R";
+            var cg = side < 0
+                ? RibbonV("Curb L", center, tangents, 0, n, i => -(hw[i] + curb[i]), i => -hw[i], 0.06f, 2f, matCurb, trackRoot, true)
+                : RibbonV("Curb R", center, tangents, 0, n, i => hw[i], i => hw[i] + curb[i], 0.06f, 2f, matCurb, trackRoot, true);
+            { var c = cg.AddComponent<Surface>(); c.grip = 0.92f; c.topSpeedFactor = 0.97f; c.kicksDust = false; }
+            int ri = 0;
+            foreach (var run in Runs(n, i => VfSectors[sector[i]].verge ? 1 : 0))
+            {
+                bool verge = VfSectors[sector[run.start]].verge;
+                System.Func<int, float> a = i => side * (hw[i] + curb[i]);
+                System.Func<int, float> b = i => side * WallFace(i, side);
+                var go = side < 0
+                    ? RibbonV($"{(verge ? "Verge" : "RunOff")} {sn}{ri}", center, tangents, run.start, run.count, b, a, 0.04f, 8f, verge ? matVerge : matRunOff, trackRoot, true)
+                    : RibbonV($"{(verge ? "Verge" : "RunOff")} {sn}{ri}", center, tangents, run.start, run.count, a, b, 0.04f, 8f, verge ? matVerge : matRunOff, trackRoot, true);
+                var su = go.AddComponent<Surface>();
+                if (verge) { su.grip = 0.70f; su.topSpeedFactor = 0.75f; su.extraDrag = 0.4f; su.kicksDust = true; su.skidColor = Palette.WithAlpha(Palette.SkidLaterite, 0.6f); }
+                else { su.grip = 0.95f; su.topSpeedFactor = 1f; su.extraDrag = 0f; su.kicksDust = false; }
+                ri++;
+            }
+        }
+        // walls: low rim stone wall, steel bridge railings, tyre walls at the esses and the hairpin outside
+        var wallStats = new Dictionary<VfWall, float>();
+        foreach (int side in new[] { -1, 1 })
+        {
+            int wi = 0;
+            foreach (var run in Runs(n, i => (int)WallType(i, side)))
+            {
+                var type = WallType(run.start, side);
+                float h = type == VfWall.Steel ? 1.25f : type == VfWall.Tyre ? 1.2f : 0.95f;
+                float th = type == VfWall.Tyre ? VfTyreThick : VfWallThick;
+                Material m = type == VfWall.Stone ? matStone : type == VfWall.Steel ? matSteel : matTyre;
+                float vt = type == VfWall.Stone ? 3f : type == VfWall.Steel ? 1.2f : 0.6f;
+                WallV($"Wall {(side < 0 ? "L" : "R")}{wi} {type}", center, tangents, run.start, run.count, i => side * (WallFace(i, side) + th / 2f), h, th, vt, m, trackRoot);
+                wallStats[type] = (wallStats.TryGetValue(type, out var acc) ? acc : 0f) + run.count * 2f;
+                wi++;
+            }
+        }
+        log.AppendLine("walls: " + string.Join(", ", wallStats.Select(kv => $"{kv.Key} {kv.Value:F0} m")));
+        var marks = new GameObject("Road Markings").transform;
+        RibbonV("Edge Line L", center, tangents, 0, n, i => -(hw[i] - 0.3f), i => -(hw[i] - 0.5f), 0.042f, 4f, matLine, marks, false);
+        RibbonV("Edge Line R", center, tangents, 0, n, i => hw[i] - 0.5f, i => hw[i] - 0.3f, 0.042f, 4f, matLine, marks, false);
+
+        // ---------- checkpoints (10; none on the bridge, where poles would hang over the gorge) ----------
+        int IndexAtArc(float s) { int best = 0; float bd = float.MaxValue; for (int i = 0; i < n; i++) { float d = Mathf.Abs(arc[i] - s); d = Mathf.Min(d, L - d); if (d < bd) { bd = d; best = i; } } return best; }
+        float[] cpArcs = { VfStartArc, 470, 693, 875, 1061, 1288, 1538, 1838, 2114, 2388 };
+        var cps = new List<Checkpoint>();
+        var cpRoot = new GameObject("Checkpoints").transform;
+        for (int k = 0; k < cpArcs.Length; k++)
+        {
+            int i = k == 0 ? 0 : IndexAtArc(cpArcs[k]);
+            float fl = WallFace(i, -1), fr = WallFace(i, 1);
+            float pl = fl + Thick(i, -1) + 1.0f, pr = fr + Thick(i, 1) + 1.0f;
+            cps.Add(Gate(k, center[i], tangents[i], k == 0 ? matChecker : matBanner, matPole, cpRoot, pl, pr, fl + fr, (fr - fl) / 2f, true));
+        }
+        log.AppendLine($"checkpoints: {cps.Count} at arcs " + string.Join(", ", cpArcs.Select((a, k) => $"{arc[k == 0 ? 0 : IndexAtArc(a)]:F0}")));
+        {
+            var rot = Quaternion.LookRotation(tangents[0]);
+            Vector3 r = Vector3.Cross(Vector3.up, tangents[0]).normalized;
+            Box("Start Line", cpRoot, center[0] + Vector3.up * 0.045f, rot, new Vector3(hw[0] * 2f, 0.01f, 1.2f), matChecker, false);
+            float pl = WallFace(0, -1) + VfWallThick + 2.2f, pr = WallFace(0, 1) + VfWallThick + 2.2f;
+            Vector3 g0 = center[0] + tangents[0] * 3f;
+            var gantry = new GameObject("Start Gantry").transform; gantry.SetParent(cpRoot);
+            Box("Gantry Post L", gantry, g0 - r * pl + Vector3.up * 4.25f, rot, new Vector3(0.8f, 8.5f, 0.8f), matGantry);
+            Box("Gantry Post R", gantry, g0 + r * pr + Vector3.up * 4.25f, rot, new Vector3(0.8f, 8.5f, 0.8f), matGantry);
+            Box("Gantry Beam", gantry, g0 + r * (pr - pl) / 2f + Vector3.up * 8.2f, rot, new Vector3(pl + pr + 0.8f, 0.9f, 0.9f), matGantry);
+            for (int k = 0; k < 5; k++)
+                Box($"Start Light {k + 1}", gantry, g0 + r * ((k - 2) * 1.3f) + Vector3.up * 7.3f - tangents[0] * 0.3f, rot, new Vector3(0.8f, 0.8f, 0.5f), matPod, false);
+            MbText(gantry, "ZAMBEZI CIRCUIT", g0 + r * (pr - pl) / 2f + Vector3.up * 9.4f - tangents[0] * 0.5f, rot, new Vector2(16f, 1.6f), Palette.VicFalls.HotelWhite, 14f);
+        }
+
+        // ---------- track path + racing line ----------
+        var trackPath = new GameObject("Track Path").AddComponent<TrackPath>();
+        trackPath.points = center.ToArray();
+        trackPath.halfWidth = Enumerable.Range(0, n).Min(i => hw[i] + curb[i]);
+        trackPath.wallOffset = Enumerable.Range(0, n).Min(i => Mathf.Min(WallFace(i, -1), WallFace(i, 1)));
+        trackPath.Init();
+        var racingLine = new GameObject("Racing Line").AddComponent<RacingLine>();
+        racingLine.source = trackPath;
+        racingLine.halfWidth = trackPath.halfWidth;
+        racingLine.halfWidths = Enumerable.Range(0, n).Select(i => hw[i] + curb[i]).ToArray();
+        racingLine.Init();
+        log.AppendLine($"racing line {racingLine.Length:F0} m, {racingLine.Corners.Length} corners detected, half width {trackPath.halfWidth:F1}..{racingLine.halfWidths.Max():F1} m");
+
+        // ---------- grid: 6 slots behind the S/F line, 2 columns, 8 m stagger (the straight runs south) ----------
+        var roster = AIDriverProfile.Roster().OrderByDescending(p => p.cornering).ToArray();
+        float[] bias = { -1.2f, 1.0f, -0.6f, 1.4f, 0.4f };
+        int playerSlot = GameSession.For(Difficulty.Medium).playerGridSlot;
+        var allCars = new List<CarController>(); var racers = new List<Racer>();
+        CarController car = null; int ai = 0;
+        var gridMarks = new GameObject("Grid Boxes").transform;
+        float sf = trackPath.Project(center[0]);
+        for (int slot = 0; slot < 6; slot++)
+        {
+            float d = trackPath.Wrap(sf - (40f + slot * 8f));
+            Vector3 fwd = trackPath.TangentAt(d), rr = trackPath.RightAt(d);
+            float lat = slot % 2 == 0 ? 3f : -3f;
+            Vector3 pos = trackPath.PointAt(d) + rr * lat;
+            var rot = Quaternion.LookRotation(fwd);
+            Box("Grid Mark", gridMarks, pos + fwd * 3.0f + Vector3.up * 0.045f, rot, new Vector3(2.4f, 0.01f, 0.25f), matLine, false);
+            Box("Grid Mark", gridMarks, pos + fwd * 2.1f + rr * Mathf.Sign(lat) * 1.2f + Vector3.up * 0.045f, rot, new Vector3(0.25f, 0.01f, 1.8f), matLine, false);
+            if (slot == playerSlot)
+            {
+                car = BuildCar(pos, fwd, true, Palette.CarPrimary, "Player Car (Porsche 992 GT3 R)");
+                var me = AIDriverProfile.PlayerBrain();
+                var pr = car.gameObject.AddComponent<Racer>(); pr.driverName = me.driverName; pr.isPlayer = true;
+                pr.number = me.number; pr.code = me.code; pr.team = me.team;
+                racers.Add(pr); allCars.Add(car);
+                continue;
+            }
+            var prof = roster[ai];
+            var aiCar = BuildCar(pos, fwd, false, prof.paint, $"AI Car #{prof.number} {prof.code} ({prof.team})");
+            var drv = aiCar.gameObject.AddComponent<AIDriver>();
+            drv.profile = prof; drv.line = racingLine; drv.laneBias = bias[ai];
+            var ar = aiCar.gameObject.AddComponent<Racer>(); ar.driverName = prof.driverName;
+            ar.number = prof.number; ar.code = prof.code; ar.team = prof.team;
+            racers.Add(ar); allCars.Add(aiCar);
+            ai++;
+        }
+        log.AppendLine($"grid: {ai} AI + player in P{playerSlot + 1}, 40..80 m behind the S/F line");
+
+        // ---------- the falls: cascade curtain, lip foam, spray + mist particles, rainbow ----------
+        VfFalls(trackRoot, matSprayLit);
+
+        // ---------- bridge, vegetation, props (merged, no colliders, keep-out + gorge asserted) ----------
+        VfDress(center, tangents, arc, L, WallFace, Thick, i => VfSectors[sector[i]].name, matSteelSolid, matStone);
+
+        // ---------- lighting, race ----------
+        VfLighting();
+        var trackCfg = EnsureTrackConfig(VfConfigPath, "vicfalls", "Victoria Falls — Zambezi Circuit", "VictoriaFalls", Mathf.Ceil(L * 3 / 25f / 5f) * 5f, L);
+        SetupRace(car, cps, racers, allCars, trackPath, trackCfg, VfPost(), 2000f);
+        log.AppendLine($"TrackConfig {VfConfigPath}: aiPace {trackCfg.aiPace}, laps {trackCfg.laps}, par {trackCfg.parSeconds}");
+
+        EditorSceneManager.SaveScene(scene, VfScenePath);
+        EnsureBuildScenes(VfScenePath);
+        var order = new[] { MenuScenePath, ScenePath, MbScenePath, VfScenePath };
+        EditorBuildSettings.scenes = EditorBuildSettings.scenes.Where(x => File.Exists(x.path)).OrderBy(x => { int k = System.Array.IndexOf(order, x.path); return k < 0 ? 99 : k; }).ToArray();
+        AssetDatabase.SaveAssets();
+        log.AppendLine("build scenes (ordered): " + string.Join(", ", EditorBuildSettings.scenes.Select(x => x.path)));
+        log.AppendLine("saved " + VfScenePath);
+        return log.ToString();
+    }
+
+    static void VfFalls(Transform parent, Material foam)
+    {
+        var root = new GameObject("Mosi-oa-Tunya (the falls)").transform; root.SetParent(parent);
+        float z0 = -430f, z1 = 450f, top = VfLipY + 0.5f, bot = -VfGorgeDepth + 4f;
+        var streak = Tex("VfCascadeTex", 128, 128, (x, y) =>
+        {
+            float u = x / 128f * 6f + Mathf.PerlinNoise(x * 0.05f, 7f) * 0.8f, fr = u - Mathf.Floor(u);
+            float gap = 0.40f + 0.07f * Mathf.SmoothStep(0f, 0.05f, fr) * (1f - Mathf.SmoothStep(0.80f, 0.86f, fr));   // cataracts separated by dark rock
+            float col = Mathf.PerlinNoise(x * 0.6f, 3.7f) * 0.6f + Mathf.PerlinNoise(x * 2.1f, 9.1f) * 0.4f;
+            float along = Mathf.PerlinNoise(x * 0.7f, y * 0.05f);
+            float a = Mathf.Clamp01(Mathf.SmoothStep(0.40f, 0.47f, gap) * (0.7f + col * 0.45f + (along - 0.5f) * 0.6f));
+            float v = 0.86f + col * 0.14f;
+            return new Color(v, v, Mathf.Min(1f, v + 0.04f), a);
+        });
+        var cMat = VfFx("VfCascade", new Color(1.25f, 1.28f, 1.3f, 1f), streak);
+        var cMat2 = VfFx("VfCascadeFront", new Color(1.15f, 1.18f, 1.2f, 0.6f), streak);
+        // separate cataracts (Devil's, Main, Rainbow, Armchair, Eastern…) with dark wet basalt between them
+        var cats = new List<(float a, float b)>();
+        { var cr = new System.Random(1708); float z = z0; while (z < z1 - 20f) { float w = 45f + (float)cr.NextDouble() * 110f; cats.Add((z, Mathf.Min(z1, z + w))); z += w + 8f + (float)cr.NextDouble() * 22f; } }
+        int layers = 0;
+        foreach (var (x, m) in new[] { (VfTrenchX1 - 0.6f, cMat), (VfTrenchX1 - 3.5f, cMat2), (VfTrenchX1 - 7f, cMat2) })
+        {
+            float b = bot + layers * 6f, xt = x - layers * 4f;
+            var v = new List<Vector3>(); var uv = new List<Vector2>(); var t = new List<int>();
+            foreach (var (za, zb) in cats)
+            {
+                int q = v.Count; float u0 = za / 125f, u1 = zb / 125f;
+                v.AddRange(new[] { new Vector3(x, b, zb), new Vector3(x, b, za), new Vector3(xt, top, za), new Vector3(xt, top, zb) });
+                uv.AddRange(new[] { new Vector2(u1, 0), new Vector2(u0, 0), new Vector2(u0, 1), new Vector2(u1, 1) });
+                t.AddRange(new[] { q, q + 2, q + 1, q, q + 3, q + 2 });
+            }
+            var mesh = new Mesh { name = $"VfCascade{layers}" }; mesh.SetVertices(v); mesh.SetUVs(0, uv); mesh.SetTriangles(t, 0); mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            var go = new GameObject($"Cascade {layers}"); go.transform.SetParent(root);
+            go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, $"VfCascade{layers}");
+            var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = m; r.shadowCastingMode = ShadowCastingMode.Off;
+            layers++;
+        }
+        Box("Lip Foam", root, new Vector3(VfTrenchX1 + 2f, VfLipY + 0.4f, (z0 + z1) / 2f), Quaternion.identity, new Vector3(6f, 1.0f, z1 - z0), foam, false);
+        Box("Plunge Foam", root, new Vector3(VfTrenchX1 - 16f, bot + 0.3f, (z0 + z1) / 2f), Quaternion.identity, new Vector3(28f, 0.6f, z1 - z0), foam, false);
+
+        var soft = Tex("VfMistTex", 32, 32, (x, y) =>
+        {
+            float d = Vector2.Distance(new Vector2(x, y), new Vector2(15.5f, 15.5f)) / 16f;
+            float a = Mathf.Clamp01(1f - d); a = a * a * (0.85f + 0.15f * Mathf.PerlinNoise(x * 0.3f, y * 0.3f));
+            return new Color(1, 1, 1, a);
+        });
+        var mistMat = VfFx("VfMist", Palette.WithAlpha(Palette.VicFalls.Spray, 1f), soft);
+        ParticleSystem Mist(string name, Vector3 pos, Vector3 box, float rate, Vector2 life, Vector2 size, Vector2 vy, float vx, float alpha, int max, float maxScreen)
+        {
+            var go = new GameObject(name); go.transform.SetParent(root); go.transform.position = pos;
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main; main.loop = true; main.prewarm = true; main.duration = 10f;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(life.x, life.y);
+            main.startSpeed = 0f; main.startSize = new ParticleSystem.MinMaxCurve(size.x, size.y);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.startColor = Palette.WithAlpha(Palette.VicFalls.Spray, alpha);
+            main.simulationSpace = ParticleSystemSimulationSpace.World; main.maxParticles = max; main.playOnAwake = true;
+            var em = ps.emission; em.rateOverTime = rate;
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = box;
+            var vel = ps.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.World;
+            vel.x = new ParticleSystem.MinMaxCurve(vx * 0.5f, vx * 1.5f); vel.y = new ParticleSystem.MinMaxCurve(vy.x, vy.y); vel.z = new ParticleSystem.MinMaxCurve(-1f, 1f);
+            var sol = ps.sizeOverLifetime; sol.enabled = true; sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.6f, 1f, 1.6f));
+            var col = ps.colorOverLifetime; col.enabled = true;
+            var g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                      new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.2f), new GradientAlphaKey(0.8f, 0.7f), new GradientAlphaKey(0f, 1f) });
+            col.color = g;
+            var pr = go.GetComponent<ParticleSystemRenderer>(); pr.sharedMaterial = mistMat; pr.maxParticleSize = maxScreen;
+            pr.shadowCastingMode = ShadowCastingMode.Off; pr.receiveShadows = false;
+            return ps;
+        }
+        // the smoke that thunders: a column rising well above the plateau, visible from the whole circuit
+        Mist("Spray Column", new Vector3(VfTrenchX1 - 30f, VfLipY + 25f, 10f), new Vector3(40f, 20f, z1 - z0 - 80f), 10f, new Vector2(18f, 24f), new Vector2(50f, 95f), new Vector2(8f, 13f), -0.8f, 0.45f, 300, 1.2f);
+        Mist("Plunge Mist", new Vector3(VfTrenchX1 - 20f, bot + 6f, 10f), new Vector3(30f, 6f, z1 - z0), 6f, new Vector2(8f, 12f), new Vector2(25f, 40f), new Vector2(2f, 4f), -1f, 0.35f, 90, 0.8f);
+        // falling white water off the lip (motion on the curtain)
+        Mist("Cascade Spray", new Vector3(VfTrenchX1 - 4f, VfLipY - 10f, 10f), new Vector3(4f, 8f, z1 - z0 - 20f), 34f, new Vector2(3.5f, 5f), new Vector2(7f, 13f), new Vector2(-26f, -20f), -1.5f, 0.3f, 200, 0.8f);
+        // low drift over the rim and the rainforest strip
+        Mist("Rim Drift", new Vector3(VfTrenchX0 - 10f, 2f, 40f), new Vector3(40f, 4f, 700f), 3.5f, new Vector2(14f, 20f), new Vector2(18f, 30f), new Vector2(0.3f, 1.5f), -1.8f, 0.14f, 90, 0.6f);
+
+        // rainbow through the spray: 7 translucent bands on a half annulus facing the track (west)
+        {
+            Color[] bands = { Palette.VicFalls.FlameLily, Palette.KenteOrange, Palette.Accent, Palette.ZimGreen, Palette.FallsBlue, Palette.AiIndigo, Palette.Jacaranda };
+            var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
+            Vector3 ctr = new Vector3(VfTrenchX0 + 30f, -40f, 90f);
+            float r0 = 140f, bw = 4.5f; int seg = 48;
+            for (int b = 0; b < bands.Length; b++)
+            {
+                float ri = r0 - b * bw, ro = ri + bw; int s0 = v.Count;
+                for (int k = 0; k <= seg; k++)
+                {
+                    float a = Mathf.PI * k / seg; Vector3 dir = new Vector3(0, Mathf.Sin(a), Mathf.Cos(a));
+                    float fade = Mathf.Clamp01(Mathf.Sin(a) * 2.2f);
+                    Color cc = Palette.WithAlpha(bands[b], 0.2f * fade);
+                    v.Add(ctr + dir * ri); v.Add(ctr + dir * ro); c.Add(cc); c.Add(cc);
+                    if (k < seg) { int q = s0 + k * 2; t.AddRange(new[] { q, q + 1, q + 2, q + 1, q + 3, q + 2 }); }
+                }
+            }
+            var mesh = new Mesh { name = "VfRainbow" }; mesh.SetVertices(v); mesh.SetColors(c); mesh.SetTriangles(t, 0); mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            var go = new GameObject("Rainbow"); go.transform.SetParent(root);
+            go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, "VfRainbow");
+            var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = VfFx("VfRainbowMat", new Color(1.2f, 1.2f, 1.2f, 1f), null); mr.shadowCastingMode = ShadowCastingMode.Off;
+        }
+        log.AppendLine($"falls: cascade {z1 - z0:F0} m wide x {top - bot:F0} m ({cats.Count} cataracts, {layers} layers), spray column + cascade spray + rim drift particles (max 550), rainbow 7 bands r {140:F0} m");
+    }
+
+    static void VfDress(List<Vector3> center, List<Vector3> tan, List<float> arc, float L,
+                        System.Func<int, int, float> wallFace, System.Func<int, int, float> thick, System.Func<int, string> sectorName, Material steel, Material stone)
+    {
+        int n = center.Count;
+        mbGroups = new List<MbGroup>(); mbCounts = new Dictionary<string, Dictionary<string, int>>(); mbM = Matrix4x4.identity;
+        var tmpCube = GameObject.CreatePrimitive(PrimitiveType.Cube); mbCube = tmpCube.GetComponent<MeshFilter>().sharedMesh; Object.DestroyImmediate(tmpCube);
+        mbCyl = SaveMesh(MbLowCyl(8, false), "VfdCyl"); mbCone = SaveMesh(MbLowCyl(8, true), "VfdCone"); mbSph = SaveMesh(MbLowSphere(8, 6), "VfdSphere"); mbSphS = SaveMesh(MbLowSphere(5, 3), "VfdSphereS");
+        var rng = new System.Random(1855);   // Livingstone's first sight of the falls
+        float Rnd(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+        var right = tan.Select(t => Vector3.Cross(Vector3.up, t).normalized).ToArray();
+        var grid = new Dictionary<(int, int), List<int>>();
+        (int, int) Cell(Vector3 p) => (Mathf.FloorToInt(p.x / 25f), Mathf.FloorToInt(p.z / 25f));
+        for (int i = 0; i < n; i++) { var c = Cell(center[i]); if (!grid.TryGetValue(c, out var l)) grid[c] = l = new List<int>(); l.Add(i); }
+        float Clear(Vector3 p)
+        {
+            var c = Cell(p); float best = 999f;
+            for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++)
+            {
+                if (!grid.TryGetValue((c.Item1 + dx, c.Item2 + dz), out var l)) continue;
+                foreach (int i in l)
+                {
+                    Vector3 d = p - center[i]; d.y = 0;
+                    int side = Vector3.Dot(d, right[i]) >= 0 ? 1 : -1;
+                    float m = d.magnitude - (wallFace(i, side) + thick(i, side));
+                    if (m < best) best = m;
+                }
+            }
+            return best;
+        }
+        int Idx(float s) { int best = 0; float bd = float.MaxValue; for (int i = 0; i < n; i++) { float d = Mathf.Abs(arc[i] - s); d = Mathf.Min(d, L - d); if (d < bd) { bd = d; best = i; } } return best; }
+        bool Fits(Vector3 p, float rad) { for (int k = 0; k < 9; k++) { Vector3 q = k == 8 ? p : p + Quaternion.Euler(0, k * 45f, 0) * Vector3.forward * rad; if (Clear(q) < 1.6f || VfInGorge(q, 3f)) return false; } return true; }
+        var mBark = MbdMat("VfdBark", Palette.Bark, null, 0.05f);
+        var mBaobab = MbdMat("VfdBaobab", Palette.VicFalls.BaobabBark, null, 0.05f);
+        var mRain = MbdMat("VfdRainforest", Palette.VicFalls.Rainforest, null, 0.12f);
+        var mDeep = MbdMat("VfdRainforestDeep", Palette.VicFalls.RainforestDeep, null, 0.12f);
+        var mPalm = MbdMat("VfdPalm", Palette.VicFalls.Palm, null, 0.15f);
+        var mMop = MbdMat("VfdMopane", Palette.VicFalls.Mopane, null, 0.05f);
+        var mMopD = MbdMat("VfdMopaneDry", Palette.VicFalls.MopaneDry, null, 0.05f);
+        var mLily = MbdMat("VfdFlameLily", Palette.VicFalls.FlameLily, null, 0.2f);
+        var mLilyY = MbdMat("VfdFlameLilyYellow", Palette.Accent, null, 0.2f);
+        var mBasalt = MbdMat("VfdBasaltRock", Palette.VicFalls.Basalt, null, 0.1f);
+        var mWhite = MbdMat("VfdHotelWhite", Palette.VicFalls.HotelWhite, null, 0.3f);
+        var mRoof = MbdMat("VfdRoof", Palette.VicFalls.Rainforest, null, 0.3f);
+        var root = new GameObject("Dressing").transform;
+
+        void Palm(float h)
+        {
+            var lean = Quaternion.Euler(Rnd(-6, 6), 0, Rnd(-6, 6));
+            P(mBark, mbCyl, lean * new Vector3(0, h / 2f, 0), new Vector3(0.5f, h, 0.5f), lean);
+            Vector3 top = lean * new Vector3(0, h, 0);
+            for (int k = 0; k < 7; k++)
+            {
+                var yaw = Quaternion.Euler(0, k * 51f + Rnd(-10, 10), 0);
+                P(mPalm, mbCube, top + yaw * new Vector3(0, -0.5f, 2.2f), new Vector3(0.9f, 0.08f, 4.6f), yaw * Quaternion.Euler(22f, 0, 0));
+            }
+        }
+        void Broadleaf(bool deep, float h)   // waterberry / fig
+        {
+            P(mBark, mbCyl, new Vector3(0, h * 0.3f, 0), new Vector3(0.9f, h * 0.6f, 0.9f));
+            var m = deep ? mDeep : mRain;
+            P(m, mbSph, new Vector3(0, h * 0.75f, 0), new Vector3(h * 0.75f, h * 0.5f, h * 0.75f));
+            P(deep ? mRain : mDeep, mbSph, new Vector3(Rnd(-1.5f, 1.5f), h * 0.92f, Rnd(-1.5f, 1.5f)), new Vector3(h * 0.5f, h * 0.35f, h * 0.5f));
+        }
+        void Ebony(float h)
+        {
+            P(mBark, mbCyl, new Vector3(0, h * 0.35f, 0), new Vector3(0.6f, h * 0.7f, 0.6f));
+            P(mDeep, mbSph, new Vector3(0, h * 0.78f, 0), new Vector3(h * 0.38f, h * 0.55f, h * 0.38f));
+        }
+        void Mopane(float h)
+        {
+            if (h < 3f) { P(rng.NextDouble() < 0.5 ? mMop : mMopD, mbSph, new Vector3(0, h * 0.55f, 0), new Vector3(h * 1.1f, h, h * 1.1f)); return; }
+            P(mBark, mbCyl, new Vector3(0, h * 0.3f, 0), new Vector3(0.4f, h * 0.6f, 0.4f));
+            P(mMop, mbSph, new Vector3(0, h * 0.72f, 0), new Vector3(h * 0.55f, h * 0.4f, h * 0.55f));
+            P(rng.NextDouble() < 0.4 ? mMopD : mMop, mbSph, new Vector3(Rnd(-1f, 1f), h * 0.86f, Rnd(-1f, 1f)), new Vector3(h * 0.4f, h * 0.3f, h * 0.4f));
+        }
+        void Baobab(float h, float girth)
+        {
+            P(mBaobab, mbCyl, new Vector3(0, h * 0.35f, 0), new Vector3(girth, h * 0.7f, girth));
+            P(mBaobab, mbCyl, new Vector3(0, h * 0.75f, 0), new Vector3(girth * 0.7f, h * 0.15f, girth * 0.7f));
+            for (int k = 0; k < 7; k++)
+            {
+                var yaw = Quaternion.Euler(0, k * 51f + Rnd(-12, 12), 0);
+                var rot = yaw * Quaternion.Euler(Rnd(35f, 60f), 0, 0);
+                float bl = Rnd(h * 0.18f, h * 0.3f);
+                P(mBaobab, mbCyl, new Vector3(0, h * 0.8f, 0) + rot * new Vector3(0, bl / 2f, 0), new Vector3(girth * 0.18f, bl, girth * 0.18f), rot);
+                if (k % 2 == 0) P(mMop, mbSphS, new Vector3(0, h * 0.8f, 0) + rot * new Vector3(0, bl, 0), Vector3.one * girth * 0.35f);
+            }
+        }
+        int skipped = 0;
+        bool Put(string sector, string group, string kind, Vector3 p, float rad, bool shadows, System.Action recipe)
+        {
+            if (!Fits(p, rad)) { skipped++; return false; }
+            var g = MbBegin(sector, group, shadows);
+            mbM = Matrix4x4.TRS(p, Quaternion.Euler(0, Rnd(0, 360), 0), Vector3.one);
+            recipe(); mbM = Matrix4x4.identity; MbCount(sector, kind); return true;
+        }
+        // scatter along arcs [a,b): rows at both sides between dMin..dMax beyond the wall
+        void Scatter(string sector, float a, float b, float step, float dMin, float dMax, int sides, System.Action<Vector3, bool> make)
+        {
+            for (float s = a; s < b; s += step * Rnd(0.6f, 1.4f))
+                foreach (int side in new[] { -1, 1 })
+                {
+                    if (sides != 0 && side != sides) continue;
+                    int i = Idx(WrapL(s, L));
+                    float d = Rnd(dMin, dMax);
+                    Vector3 p = center[i] + right[i] * side * (wallFace(i, side) + thick(i, side) + 1.6f + d) + tan[i] * Rnd(-3f, 3f);
+                    make(p, d < 25f);
+                }
+        }
+        // rainforest: the strip between the straight and the trench rim, the rim road, the forest and the hairpin
+        System.Action<Vector3, bool> rain = (p, near) =>
+        {
+            double r = rng.NextDouble();
+            if (r < 0.3) { float h = Rnd(9f, 15f); Put("Rainforest", near ? "Palms" : "Palms Far", "palm", p, 2.5f, near, () => Palm(h)); }
+            else if (r < 0.75) { float h = Rnd(9f, 16f); Put("Rainforest", near ? "Canopy" : "Canopy Far", "waterberry/fig", p, h * 0.38f, near, () => Broadleaf(rng.NextDouble() < 0.4, h)); }
+            else { float h = Rnd(12f, 18f); Put("Rainforest", near ? "Canopy" : "Canopy Far", "ebony", p, h * 0.2f, near, () => Ebony(h)); }
+        };
+        Scatter("Rainforest", 2068f, 2580f, 5.5f, 0f, 45f, 0, rain);
+        Scatter("Rainforest", 2068f, 2580f, 9f, 45f, 110f, 0, rain);
+        Scatter("Rainforest", 2571f, L + 185f, 6f, 0f, 30f, -1, rain);   // straight, trench side (gorge check trims it at the rim)
+        Scatter("Rainforest", 2571f, L + 185f, 9f, 0f, 60f, 1, rain);
+        Scatter("Rainforest", 410f, 640f, 7f, 0f, 30f, -1, rain);
+        // flame lilies on the rainforest floor (low, small)
+        for (int k = 0; k < 120; k++)
+        {
+            float s = Rnd(2068f, 2580f); int i = Idx(s); int side = rng.NextDouble() < 0.5 ? -1 : 1;
+            Vector3 p = center[i] + right[i] * side * (wallFace(i, side) + thick(i, side) + 2f + Rnd(0f, 25f));
+            Put("Rainforest", "Flame Lilies", "flame lily", p, 0.4f, false, () =>
+            {
+                P(mPalm, mbCyl, new Vector3(0, 0.3f, 0), new Vector3(0.05f, 0.6f, 0.05f));
+                P(rng.NextDouble() < 0.6 ? mLily : mLilyY, mbSphS, new Vector3(0, 0.65f, 0), new Vector3(0.3f, 0.2f, 0.3f));
+            });
+        }
+        // mopane woodland: the south, the esses and the west (with a few teak-like taller trees), plus shrubs on poor soil
+        System.Action<Vector3, bool> mop = (p, near) =>
+        {
+            float h = rng.NextDouble() < 0.3 ? Rnd(1.5f, 2.8f) : Rnd(6f, 13f);
+            Put("Mopane Woodland", near ? "Mopane" : "Mopane Far", h < 3f ? "mopane shrub" : "mopane", p, h < 3f ? h * 0.6f : h * 0.3f, near && h > 3f, () => Mopane(h));
+        };
+        Scatter("Mopane Woodland", 640f, 2068f, 7f, 0f, 40f, 0, mop);
+        Scatter("Mopane Woodland", 640f, 2068f, 14f, 40f, 140f, 0, mop);
+        // interior fill (the infield west of the outlet gorge)
+        for (int k = 0; k < 160; k++)
+        {
+            Vector3 p = new Vector3(Rnd(0f, 380f), 0, Rnd(-300f, 250f));
+            float h = Rnd(5f, 12f);
+            Put("Mopane Woodland", "Mopane Infield", "mopane (infield)", p, h * 0.3f, false, () => Mopane(h));
+        }
+        // the Big Tree (baobab) inside the esses + a second one on the west side
+        {
+            Vector3 bt = new Vector3(244f, 0, -300f);
+            for (int k = 0; k < 10 && !Fits(bt, 7f); k++) bt += new Vector3(0, 0, 4f);
+            Put("Big Tree Esses", "Baobab", "baobab (Big Tree, 24 m)", bt, 7f, true, () => Baobab(24f, 7f));
+            Vector3 b2 = new Vector3(-94f, 0, -230f);
+            Put("Kalahari West", "Baobab", "baobab", b2, 6f, true, () => Baobab(19f, 5.5f));
+            log.AppendLine($"Big Tree at ({bt.x:F0},{bt.z:F0}), clear {Clear(bt):F1} m");
+        }
+        // basalt boulders along the gorge rims (on the plateau side of the edge)
+        for (int k = 0; k < 40; k++)
+        {
+            Vector3 p = k < 25 ? new Vector3(VfTrenchX0 - Rnd(4f, 9f), 0, Rnd(-700f, 700f)) : new Vector3(Rnd(VfOutletX0, VfTrenchX0 - 10f), 0, (k % 2 == 0 ? 1 : -1) * (VfOutletZ + Rnd(4f, 9f)));
+            float sz = Rnd(2f, 5f);
+            if (Clear(p) < sz + 1.6f || VfInGorge(p, sz * 0.5f)) { skipped++; continue; }
+            MbBegin("Gorge Rim", "Basalt Boulders", false);
+            mbM = Matrix4x4.TRS(p, Quaternion.Euler(0, Rnd(0, 360), 0), Vector3.one);
+            P(mBasalt, mbSph, new Vector3(0, sz * 0.25f, 0), new Vector3(sz, sz * 0.6f, sz * 0.8f));
+            mbM = Matrix4x4.identity; MbCount("Gorge Rim", "basalt boulder");
+        }
+        // hotel terrace (fictional "Zambezi Terrace Hotel", Edwardian colonnade) on the north plateau, looking at the bridge
+        {
+            Vector3 hp = new Vector3(470f, 0, 225f);
+            var g = MbBegin("Hotel Terrace", "Hotel", true);
+            if (Fits(hp, 26f))
+            {
+                mbM = Matrix4x4.TRS(hp, Quaternion.Euler(0, 90f, 0), Vector3.one);
+                P(mWhite, mbCube, new Vector3(0, 5f, 0), new Vector3(50f, 10f, 14f));
+                P(mRoof, mbCube, new Vector3(0, 10.6f, 0), new Vector3(52f, 1.2f, 16f));
+                for (int k = 0; k < 12; k++) P(mWhite, mbCyl, new Vector3(-22f + k * 4f, 3f, -9f), new Vector3(0.8f, 6f, 0.8f));
+                P(mWhite, mbCube, new Vector3(0, 6.2f, -9f), new Vector3(48f, 0.6f, 2f));
+                mbM = Matrix4x4.identity; MbCount("Hotel Terrace", "hotel (colonnade of 12)");
+            }
+            else skipped++;
+        }
+
+        // ---------- the Zambezi Bridge: deck girder, two arch ribs, spandrel posts, braces, bungee platform, border booths ----------
+        {
+            float x = 590f, half = VfOutletZ, crown = -6f, spring = -58f;
+            float Y(float z) => crown + (spring - crown) * (z / half) * (z / half);
+            var g = MbBegin("Zambezi Bridge", "Steel", true, exempt: true);
+            g.gorgeOk = true;
+            P(steel, mbCube, new Vector3(x, -1.25f, 0), new Vector3(13.2f, 2.4f, 200f));
+            P(steel, mbCube, new Vector3(x, -2.9f, 0), new Vector3(9f, 0.9f, 200f));
+            int segs = 30;
+            foreach (float rx in new[] { -5f, 5f })
+                for (int k = 0; k < segs; k++)
+                {
+                    float za = -half + 2f * half * k / segs, zb = -half + 2f * half * (k + 1) / segs;
+                    Vector3 a = new Vector3(x + rx, Y(za), za), b = new Vector3(x + rx, Y(zb), zb);
+                    P(steel, mbCube, (a + b) / 2f, new Vector3(1.6f, 3.2f, Vector3.Distance(a, b) + 0.3f), Quaternion.LookRotation(b - a));
+                }
+            for (int k = 0; k <= 16; k++)
+            {
+                float z = -80f + k * 10f, y = Y(z);
+                foreach (float rx in new[] { -5f, 5f })
+                    P(steel, mbCube, new Vector3(x + rx, (y - 3.3f) / 2f, z), new Vector3(0.7f, Mathf.Abs(y + 3.3f) + 0.1f, 0.7f));
+                P(steel, mbCube, new Vector3(x, y, z), new Vector3(10f, 0.6f, 0.6f));
+                if (k < 16)
+                {
+                    float z2 = z + 10f, y2 = Y(z2);
+                    foreach (float rx in new[] { -5f, 5f })
+                    {
+                        Vector3 a = new Vector3(x + rx, y, z), b = new Vector3(x + rx, -3.3f, z2);
+                        P(steel, mbCube, (a + b) / 2f, new Vector3(0.35f, 0.35f, Vector3.Distance(a, b)), Quaternion.LookRotation(b - a));
+                    }
+                }
+            }
+            // abutments down the gorge walls
+            foreach (float zs in new[] { -1f, 1f })
+                P(stone, mbCube, new Vector3(x, (spring - 4f) / 2f, zs * (half + 4f)), new Vector3(14f, Mathf.Abs(spring) + 4f, 8f));
+            // bungee platform mid-span (outside the left railing), with a small figure
+            P(steel, mbCube, new Vector3(x + 9.5f, -0.6f, 4f), new Vector3(4f, 0.3f, 3f));
+            P(mLily, mbCyl, new Vector3(x + 10.5f, 0.3f, 4f), new Vector3(0.45f, 1.5f, 0.45f));
+            MbCount("Zambezi Bridge", "arch ribs x2 (30 segments), spandrel posts 34, deck girder 200 m, bungee platform");
+            // border booths (fictional) at each end, behind the walls
+            foreach (float zs in new[] { -1f, 1f })
+            {
+                Vector3 bp = new Vector3(x + 15f, 0, zs * 118f);
+                if (!Fits(bp, 2.5f)) { bp.x += 4f; if (!Fits(bp, 2.5f)) { skipped++; continue; } }
+                MbBegin("Zambezi Bridge", "Border Booths", true);
+                mbM = Matrix4x4.TRS(bp, Quaternion.identity, Vector3.one);
+                P(mWhite, mbCube, new Vector3(0, 1.4f, 0), new Vector3(3f, 2.8f, 3f));
+                P(mRoof, mbCube, new Vector3(0, 3.0f, 0), new Vector3(3.8f, 0.3f, 3.8f));
+                mbM = Matrix4x4.identity; MbCount("Zambezi Bridge", "border booth");
+            }
+        }
+
+        // ================= flush: one mesh per group; keep-out + gorge assertion per vertex =================
+        int renderers = 0, verts = 0, violations = 0, floating = 0; string firstViol = "", firstFloat = "";
+        var sectorRoots = new Dictionary<string, Transform>();
+        foreach (var g in mbGroups)
+        {
+            if (g.parts.Count == 0) continue;
+            if (!sectorRoots.TryGetValue(g.sector, out var sr)) { sr = new GameObject(g.sector).transform; sr.SetParent(root); sectorRoots[g.sector] = sr; }
+            var mats = g.parts.Keys.ToList();
+            var subs = new List<CombineInstance>();
+            foreach (var m in mats)
+            {
+                var sm = new Mesh { indexFormat = IndexFormat.UInt32 };
+                sm.CombineMeshes(g.parts[m].ToArray(), true, true);
+                subs.Add(new CombineInstance { mesh = sm, transform = Matrix4x4.identity });
+            }
+            var mesh = new Mesh { name = "Vfd" + g.sector + g.name, indexFormat = IndexFormat.UInt32 };
+            mesh.CombineMeshes(subs.ToArray(), false, false);
+            foreach (var s in subs) Object.DestroyImmediate(s.mesh);
+            mesh.RecalculateBounds();
+            foreach (var v in mesh.vertices)
+            {
+                if (!g.exempt && v.y <= 4.5f) { float c = Clear(v); if (c < 1.5f - 0.02f) { violations++; if (firstViol == "") firstViol = $"{g.sector}/{g.name} ({v.x:F1},{v.z:F1}) clear {c:F2}"; } }
+                if (!g.gorgeOk && VfInGorge(v, 0f)) { floating++; if (firstFloat == "") firstFloat = $"{g.sector}/{g.name} ({v.x:F1},{v.y:F1},{v.z:F1})"; }
+            }
+            verts += mesh.vertexCount;
+            var go = new GameObject(g.name); go.transform.SetParent(sr);
+            go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, ("Vfd" + g.sector + g.name).Replace(" ", "").Replace("/", "").Replace("(", "").Replace(")", ""));
+            var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterials = mats.ToArray();
+            mr.shadowCastingMode = g.shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+            renderers++;
+        }
+        foreach (var kv in mbCounts) log.AppendLine($"dressing {kv.Key}: " + string.Join(", ", kv.Value.Select(x => $"{x.Value} {x.Key}")));
+        int matCount = mbGroups.SelectMany(g => g.parts.Keys).Distinct().Count();
+        log.AppendLine($"dressing totals: {renderers} merged renderers, {verts} verts, {matCount} materials, {skipped} placements skipped (keep-out / gorge), 0 colliders");
+        bool ok = violations == 0 && floating == 0;
+        log.AppendLine($"keep-out assertion {(ok ? "PASSED" : "FAILED")}: prop vertices below 4.5 m > 1.5 m beyond the local outer wall face ({violations} violations{(violations == 0 ? "" : ", first " + firstViol)}); {floating} prop vertices over the gorge{(floating == 0 ? "" : ", first " + firstFloat)} (bridge exempt)");
+        if (!ok) throw new System.Exception("VicFalls keep-out violated: " + firstViol + " " + firstFloat);
+    }
+
+    static void VfLighting()
+    {
+        var sunGo = new GameObject("Sun (Victoria Falls, April 09:30, humid)");
+        var sun = sunGo.AddComponent<Light>();
+        sun.type = LightType.Directional; sun.color = Palette.VicFalls.SunLight; sun.intensity = 1.2f;
+        sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.65f;
+        sunGo.transform.rotation = Quaternion.Euler(50f, -140f, 0f);
+        var sky = new Material(Shader.Find("Skybox/Procedural")) { name = "VicFallsSky" };
+        sky.SetColor("_SkyTint", Color.Lerp(Palette.VicFalls.SkyTop, Palette.VicFalls.Haze, 0.45f));
+        sky.SetColor("_GroundColor", Palette.VicFalls.Rainforest);
+        sky.SetFloat("_AtmosphereThickness", 0.85f);
+        sky.SetFloat("_Exposure", 1.25f);
+        sky.SetFloat("_SunSize", 0.07f);
+        RenderSettings.skybox = Save(sky, "VicFallsSky");
+        RenderSettings.sun = sun;
+        RenderSettings.ambientMode = AmbientMode.Trilight;
+        RenderSettings.ambientSkyColor = Color.Lerp(Palette.VicFalls.SkyTop, Palette.VicFalls.Haze, 0.4f);
+        RenderSettings.ambientEquatorColor = Color.Lerp(Palette.VicFalls.Mopane, Palette.VicFalls.Haze, 0.4f);
+        RenderSettings.ambientGroundColor = Palette.Shadow;
+        RenderSettings.fog = true;
+        RenderSettings.fogMode = FogMode.ExponentialSquared;
+        RenderSettings.fogColor = Palette.VicFalls.Haze;
+        RenderSettings.fogDensity = 0.0013f;
+    }
+
+    static VolumeProfile VfPost()
+    {
+        string path = gen + "/VicFallsPost.asset";
+        AssetDatabase.DeleteAsset(path);
+        var prof = ScriptableObject.CreateInstance<VolumeProfile>();
+        AssetDatabase.CreateAsset(prof, path);
+        var tm = prof.Add<Tonemapping>(true); tm.mode.value = TonemappingMode.ACES;
+        var bloom = prof.Add<Bloom>(true); bloom.intensity.value = 0.5f; bloom.threshold.value = 1.05f; bloom.scatter.value = 0.7f;
+        var vig = prof.Add<Vignette>(true); vig.intensity.value = 0.2f; vig.color.value = Palette.Shadow;
+        var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 8f; ca.contrast.value = 4f; ca.postExposure.value = 0.1f;
+        ca.colorFilter.overrideState = false; ca.hueShift.overrideState = false;
+        var wb = prof.Add<WhiteBalance>(true); wb.temperature.value = 4f; wb.tint.value = 2f;
         foreach (var c in prof.components) AssetDatabase.AddObjectToAsset(c, prof);
         EditorUtility.SetDirty(prof);
         return prof;

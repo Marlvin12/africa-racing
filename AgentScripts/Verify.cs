@@ -1181,6 +1181,22 @@ public static class Verify
         return Result("RaceShot", true, new Json().Add("d", d).Add("kmh", rm.car.SpeedKmh).Add("x", rm.car.transform.position.x).Add("z", rm.car.transform.position.z).Add("panelsHidden", hidden));
     }
 
+    // T16 captures: a fixed "ShotCam" (URP post on) at a world pose, for `capture game_view --source camera --camera ShotCam`.
+    public static string ShotCam(float x, float y, float z, float yaw, float pitch, float fov = 60f)
+    {
+        RequirePlay();
+        var go = GameObject.Find("ShotCam");
+        if (!go)
+        {
+            go = new GameObject("ShotCam");
+            var c = go.AddComponent<Camera>(); c.farClipPlane = 2500f; c.nearClipPlane = 0.3f; c.depth = -5;
+            var d = UnityEngine.Rendering.Universal.CameraExtensions.GetUniversalAdditionalCameraData(c); d.renderPostProcessing = true;
+        }
+        go.GetComponent<Camera>().fieldOfView = fov;
+        go.transform.SetPositionAndRotation(new Vector3(x, y, z), Quaternion.Euler(pitch, yaw, 0f));
+        return Result("ShotCam", true, new Json().Add("x", x).Add("y", y).Add("z", z));
+    }
+
     // ---------------- T10: modes + records ----------------
     // Loads a track scene in Play mode with the given mode (0 Circuit Race, 1 Time Trial); returns the racer count.
     public static async Task<string> LoadTrack(string scene, int mode = 0)
@@ -1445,14 +1461,23 @@ public static class Verify
         bool menuRemembers = false;
         menu = Object.FindFirstObjectByType<MainMenu>();
         if (menu) menuRemembers = menu.TrackIndex == 1 && menu.Mode == RaceMode.TimeTrial && menu.PaintIndex == 1;
+        // T16: the third card starts Victoria Falls (Circuit Race, 6 racers), then back to the menu
+        MainMenu.StartQuickRace("vicfalls", RaceMode.CircuitRace, "gt3r", Difficulty.Medium, 3);
+        bool loadedVf = await WaitScene("VictoriaFalls");
+        rm = Object.FindFirstObjectByType<RaceManager>();
+        int racersC = rm ? rm.Racers.Count : 0;
+        string trackC = rm && rm.track ? rm.track.trackId : "?";
+        if (rm) rm.QuitToMenu();
+        bool backC = await WaitScene("MainMenu");
 
         bool pass = navOk && loadedMbare && sceneA == "MbareStreet" && racersA == 6 && lapsA == 3 && paintOk && mpbOk
                     && item == RaceManager.PauseItem.QuitToMenu && backA && scaleOk && loadedSav && racersB == 1 && ttB && backB
-                    && module == "InputSystemUIInputModule" && !hasStandalone && menuRemembers;
+                    && module == "InputSystemUIInputModule" && !hasStandalone && menuRemembers && loadedVf && racersC == 6 && trackC == "vicfalls" && backC;
         m.Add("module", module).Add("standalone", hasStandalone).Add("nav", $"{s0}>{s1}>sel{selGarage}>{s2}>cursor{cursor}>worn{worn}>{s3}/sel{sel3}").Add("navOk", navOk)
          .Add("sceneA", sceneA).Add("racersA", racersA).Add("lapsA", lapsA).Add("paintOk", paintOk).Add("mpbOk", mpbOk)
          .Add("pauseMenu", pauseMenu).Add("pauseMenuAfterMove", pauseMenu2).Add("pauseItem", item.ToString()).Add("backToMenuA", backA)
-         .Add("sceneB", sceneB).Add("racersB", racersB).Add("timeTrialB", ttB).Add("backToMenuB", backB).Add("menuRemembers", menuRemembers);
+         .Add("sceneB", sceneB).Add("racersB", racersB).Add("timeTrialB", ttB).Add("backToMenuB", backB).Add("menuRemembers", menuRemembers)
+         .Add("loadedVicFalls", loadedVf).Add("racersC", racersC).Add("trackC", trackC).Add("backToMenuC", backC);
         // leave the session as a direct track play would see it
         GameSession.Mode = RaceMode.CircuitRace; GameSession.Laps = 0; GameSession.Paint = null; GameSession.Difficulty = Difficulty.Medium;
         // and the menu as a fresh player finds it (Mbare, Circuit Race, Kente Teal)

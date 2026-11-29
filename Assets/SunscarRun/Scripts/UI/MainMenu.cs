@@ -61,6 +61,7 @@ public class MainMenu : MonoBehaviour
     {
         new TrackInfo { id = "mbare", scene = "MbareStreet", name = "MBARE STREET CIRCUIT", place = "Harare, Zimbabwe", km = "2.18 km", corners = "14 corners", character = "Technical" },
         new TrackInfo { id = "savanna", scene = "SavannaCircuit", name = "SAVANNA CIRCUIT", place = "Open plains", km = "", corners = "", character = "Flowing" },
+        new TrackInfo { id = "vicfalls", scene = "VictoriaFalls", name = "VICTORIA FALLS — ZAMBEZI CIRCUIT", place = "Zimbabwe", km = "2.68 km", corners = "14 corners", character = "Fast" },
     };
 
     static readonly string[] MainItems = { "QUICK RACE", "TIME TRIAL", "GARAGE", "SETTINGS", "QUIT" };
@@ -76,8 +77,8 @@ public class MainMenu : MonoBehaviour
     readonly List<TMP_Text> itemText = new List<TMP_Text>();
     TMP_Text pressEnter, creditsText, footer;
     // Quick Race
-    readonly Image[] trackCards = new Image[2];
-    readonly TMP_Text[] trackTexts = new TMP_Text[2], trackRecords = new TMP_Text[2];
+    readonly Image[] trackCards = new Image[3];
+    readonly TMP_Text[] trackTexts = new TMP_Text[3], trackRecords = new TMP_Text[3];
     TMP_Text modeValue, modeLine, diffValue, diffLine, lapsValue, lapsLine;
     GameObject diffRow, lapsRow;
     // Garage
@@ -136,7 +137,7 @@ public class MainMenu : MonoBehaviour
 
     // ================= public API (also used by tests) =================
 
-    /// <summary>Sets up GameSession and loads the track after a 0.3 s fade. track: "mbare" | "savanna"; car: "gt3r".</summary>
+    /// <summary>Sets up GameSession and loads the track after a 0.3 s fade. track: "mbare" | "savanna" | "vicfalls"; car: "gt3r".</summary>
     public static void StartQuickRace(string track, RaceMode mode, string car, Difficulty difficulty, int laps)
     {
         int ti = System.Array.FindIndex(TrackInfos, t => t.id == track);
@@ -397,7 +398,7 @@ public class MainMenu : MonoBehaviour
         // Quick Race
         var qr = Group("QuickRace");
         Header(qr, "QUICK RACE");
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < TrackInfos.Length; i++)
         {
             var card = UIKit.Rect(qr, "Track Card " + i, new Vector2(0f, 0.5f), new Vector2(120 + i * 500, 210), new Vector2(480, 230), Palette.WithAlpha(Palette.Shadow, 0.85f));
             card.raycastTarget = true; var h = card.gameObject.AddComponent<Hover>(); h.menu = this; h.row = 0; h.value = i;
@@ -565,7 +566,7 @@ public class MainMenu : MonoBehaviour
     void RefreshQuickRace()
     {
         string modeId = RaceRecords.ModeId(Mode);
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < TrackInfos.Length; i++)
         {
             var info = TrackInfos[i];
             string km = info.km;

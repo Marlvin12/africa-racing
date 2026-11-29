@@ -95,6 +95,33 @@ public static class Palette
         public static readonly Color Skin3             = Hex("#3E2618");
     }
 
+    // Victoria Falls — Zambezi Circuit (TERRAIN_RESEARCH §2.6): "Humid April morning on the Zambezi: dark basalt gorges,
+    // a white wall of water and its smoke, rainforest greens and olive mopane on red Kalahari sand."
+    public static class VicFalls
+    {
+        public static readonly Color WetTar        = Hex("#2F3133"); // spray-soaked road (rainforest sector)
+        public static readonly Color Tar           = Hex("#45403F"); // dry two-lane tar (warm)
+        public static readonly Color KalahariSand  = Hex("#B5582F"); // "distinctive red sands": verges, ground
+        public static readonly Color Basalt        = Hex("#3B3A3C"); // Jurassic basalt cliffs
+        public static readonly Color BasaltWet     = Hex("#26282B"); // wet black where the spray reaches
+        public static readonly Color Spray         = Hex("#E8EEF0"); // Mosi-oa-Tunya cloud, cascade
+        public static readonly Color River         = Hex("#5E7A6E"); // green-grey Zambezi
+        public static readonly Color RiverTeal     = Hex("#3F7F7A"); // deeper teal in the gorge
+        public static readonly Color Rainforest    = Hex("#2E5B2A"); // waterberry, ebony, figs
+        public static readonly Color RainforestDeep= Hex("#1F4220"); // understorey / ebony
+        public static readonly Color Palm          = Hex("#4F7A2E"); // ivory / wild date palm fronds
+        public static readonly Color Mopane        = Hex("#7C8A3F"); // mopane foliage
+        public static readonly Color MopaneDry     = Hex("#A39248"); // drying mopane, grass
+        public static readonly Color BaobabBark    = Hex("#8E7A6A"); // grey-brown baobab bark (warm)
+        public static readonly Color Steel         = Hex("#6E7275"); // bridge steel [build]
+        public static readonly Color StoneWall     = Hex("#8A7B6A"); // low rim stone wall (basalt + sandstone mix)
+        public static readonly Color HotelWhite    = Hex("#F1EDE4"); // Edwardian columns, lane paint
+        public static readonly Color FlameLily     = Hex("#E0452B"); // national flower, curbs
+        public static readonly Color SunLight      = Hex("#FFF0D8"); // soft humid morning key
+        public static readonly Color SkyTop        = Hex("#9FB4CC"); // milky humid zenith
+        public static readonly Color Haze          = Hex("#DCE3E2"); // fog, spray haze
+    }
+
     public static Color Hex(string hex)
     {
         ColorUtility.TryParseHtmlString(hex, out var c);
