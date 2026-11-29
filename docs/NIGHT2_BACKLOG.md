@@ -1,0 +1,34 @@
+# Night 2 backlog — Scenery V2 (2026-11-29 ~15:00 → 2026-11-30 08:00 CST)
+
+Owner's ask (12:45): "run it overnight right after the final build" — Scenery V2 from docs/SCENERY_ART_DIRECTION.md
+(current scores: Mbare 3.7, Savanna 3.0, Victoria Falls 3.1, Cape Town 2.9 → target ≥ 7/10 each).
+
+Rules (same as before): starts only after the day's R-final is committed · one Unity-driving agent at a time ·
+builder brief docs/TECH_PLAN.md §6.1, reviewer §6.4 · clean compile, 0 new console errors, Play-mode checks
+(Race3Laps per touched track; Mbare [420,2,3]), perf p95 ≤ 16.7 ms per track (AC power, no SunscarRun.app running),
+commit per stage (no push), log lines in docs/OVERNIGHT_LOG.md · disk: run AgentScripts/disk_guardian.sh if < 5 GB,
+pause Unity work if < 2 GB · licence: CC0/CC-BY only, verify each Sketchfab model page licence before import, no
+ripped/game-extracted models, credit in docs/CREDITS.md · never delete the unverified worktrees ·
+captures at 1920×1080 for every visual change and the builder must LOOK at them and compare with ArtRefs/ moodboard.
+
+Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
+
+- [~] N1 (started early ~12:50, no Unity) — Asset fetch for scenery gaps (doc's asset-gap list: woodland tree, termite mound, grass clump, cliffs,
+      Table Mountain, water tower, minaret, laundry line, billboard, power pylon, warthog; ~60–90 MB) — download +
+      inspect + prep (no Unity), verify licences on the model pages, credits
+- [ ] N2 — Terrain + haze + ground transitions on all 4 tracks (SceneryV2 terrain generator: flat at track, dip behind
+      barrier, rising hills; per-track haze/fog colour script; dirt bands + contact shadows at wall/building bases;
+      fix black grass alpha) — top-3 items of the doc
+- [ ] R-N1 — Review gate (scores re-rated by the reviewer against the doc's rubric with captures)
+- [ ] N3 — Skylines + landmarks (replace primitive skylines: layered ridges, real Table Mountain + flowing tablecloth,
+      Lion's Head/Signal Hill, VicFalls separate cascades + rock + visible spray column, Mbare Kopje + CBD silhouette,
+      Savanna kopjes/baobab groves at a waterhole); landmark visible from every braking zone (helper reports gaps)
+- [ ] N4 — Clustered scatter + per-track set dressing (Poisson clusters of 3/5/7 with understorey, density falloff,
+      no identical neighbours; Mbare roofscape + staggered flats + laundry; Cape Town Bo-Kaap terraces up a slope +
+      fynbos; Savanna woodland; roadside kits: sagging power lines, distance boards, crowds at corners); remove
+      leftover primitives
+- [ ] R-N2 — Review gate + re-score all tracks (target ≥ 7/10), perf check, captures
+- [ ] N5 — Polish leftovers if time: D7 confetti GC + far name-tag overlap + callout codes; D8 Drift mode (staged)
+- [ ] R-N-final (by 07:30) — full regression on 4 tracks, reset local test progress, rebuild macOS app (native res),
+      revert build churn, clean git, "Night 2 summary" at the top of docs/OVERNIGHT_LOG.md with before/after scores and
+      captures list

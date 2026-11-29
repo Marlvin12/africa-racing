@@ -115,3 +115,4 @@ Owner's ask: plan the game from docs/GDD_SunscarRun.md with agents, then build a
 - 12:23 — D7 PARTIAL (5b68187): 5 quick wins in; confetti UI GC 560–750 B/frame + far name-tag overlap + callout names vs codes → R-final. Started D9+D10 (roads first, then HD), hard stop 14:10.
 - 12:27 — Heartbeat: D9+D10 (roads + HD) running; scenery art-direction research agent running (no Unity; owner rates scenery 3/10). Disk 17Gi free.
 - 12:39 — D11-prep DONE: SCENERY_ART_DIRECTION.md (scores 2.9–3.7/10; top-10 changes; asset gaps ~60–90 MB), 28-image moodboard (ArtRefs/, gitignored, internal only), SceneryV2 code staged.
+- 12:57 — Owner: run Scenery V2 overnight after the final build. docs/NIGHT2_BACKLOG.md written; night heartbeats 15:17→07:47. N1 asset fetch started early (no Unity).
