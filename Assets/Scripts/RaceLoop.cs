@@ -126,9 +126,9 @@ public class RaceLoop : MonoBehaviour
             if (RaceTime >= parSeconds) Lose();
             if (car && car.transform.position.y < -20f) ResetCarToCheckpoint();
             // Stuck against a barrier or flipped: hint first, then put the car back on track.
-            bool crawling = car && ((car.SpeedKmh < 4f && Mathf.Abs(car.Throttle) > 0.1f) || Vector3.Dot(car.transform.up, Vector3.up) < 0.3f);
+            bool crawling = car && ((car.SpeedKmh < 4f && Mathf.Abs(car.Throttle) > 0.1f) || car.Flipped);
             StuckSeconds = crawling ? StuckSeconds + Time.deltaTime : 0f;
-            if (StuckSeconds > autoResetAfter) { ResetCarToCheckpoint(); StuckSeconds = 0f; }
+            if (StuckSeconds > autoResetAfter || (car && car.Flipped && StuckSeconds > 2f)) { ResetCarToCheckpoint(); StuckSeconds = 0f; }
         }
     }
 

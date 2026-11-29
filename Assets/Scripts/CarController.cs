@@ -35,6 +35,14 @@ public class CarController : MonoBehaviour
     public float frontGrip = 1.0f;
     public float rearGrip = 0.85f;
     public float driftRearGrip = 0.28f;
+    [Tooltip("Max cornering force per tyre, in g")] public float maxTyreG = 1.6f;
+
+    [Header("Stability")]
+    [Tooltip("0 = tyre forces act at the contact patch (rolls the car), 1 = at the centre of mass (no roll)")]
+    [Range(0f, 1f)] public float rollCentre = 0.85f;
+    public float antiRoll = 40000f;     // N per metre of left/right compression difference
+    public float uprightTorque = 6f;    // self-righting, per unit tilt (scaled by mass)
+    public float rollDamping = 3f;      // kills roll/pitch wobble
 
     [Header("Feel")]
     public Transform bodyVisual;
@@ -108,6 +116,7 @@ public class CarController : MonoBehaviour
 
         int groundedCount = 0;
         float massPerWheel = rb.mass / 4f;
+        for (int k = 0; k < 4; k++) { comp[k] = 0f; contactOrigin[k] = transform.TransformPoint(wheelPoints[k]); }
         Drifting = handbrake && Mathf.Abs(fwdSpeed) > 8f;
         float speedCap = topSpeed;
 
@@ -128,6 +137,7 @@ public class CarController : MonoBehaviour
 
             // Spring + damper
             float compression = rayLen - hit.distance;
+            comp[i] = compression;
             Vector3 pointVel = rb.GetPointVelocity(origin);
             float springVel = Vector3.Dot(transform.up, pointVel);
             float suspension = compression * springStrength - springVel * damper;
@@ -142,7 +152,9 @@ public class CarController : MonoBehaviour
             float grip = (front ? frontGrip : (Drifting ? driftRearGrip : rearGrip)) * surfaceGrip;
             float lateralVel = Vector3.Dot(wheelRight, pointVel);
             Vector3 lateralForce = -wheelRight * lateralVel * grip * massPerWheel / dt;
-            rb.AddForceAtPosition(Vector3.ClampMagnitude(lateralForce, massPerWheel * 30f), hit.point + transform.up * 0.3f);
+            float maxLateral = massPerWheel * maxTyreG * 9.81f * surfaceGrip * (Drifting && !front ? 0.6f : 1f);
+            Vector3 tyrePoint = TyreForcePoint(hit.point);
+            rb.AddForceAtPosition(Vector3.ClampMagnitude(lateralForce, maxLateral), tyrePoint);
 
             // Drive / brake
             float wheelFwdVel = Vector3.Dot(wheelFwd, pointVel);
@@ -163,10 +175,13 @@ public class CarController : MonoBehaviour
             }
             if (handbrake && !front) drive -= Mathf.Sign(wheelFwdVel) * brakeForce * 0.15f;
             if (surface) drive -= wheelFwdVel * surface.extraDrag * massPerWheel * 0.25f;
-            rb.AddForceAtPosition(wheelFwd * drive, hit.point + transform.up * 0.3f);
+            rb.AddForceAtPosition(wheelFwd * drive, tyrePoint);
 
             PlaceWheel(i, hit.point + transform.up * wheelRadius, front, steerAngle);
         }
+
+        // Anti-roll bars: resist one side compressing more than the other.
+        AntiRoll(0, 1); AntiRoll(2, 3);
 
         Grounded = groundedCount > 0;
         if (Grounded)
@@ -174,8 +189,35 @@ public class CarController : MonoBehaviour
         else
             rb.AddTorque(-rb.angularVelocity * rb.mass * 0.5f); // settle in the air
 
+        // Self-righting: a gentle torque back toward upright, and damping on roll/pitch rate (not yaw).
+        Vector3 tiltAxis = Vector3.Cross(transform.up, Vector3.up);
+        rb.AddTorque(tiltAxis * uprightTorque * rb.mass, ForceMode.Force);
+        Vector3 av = rb.angularVelocity;
+        Vector3 rollPitch = av - Vector3.up * Vector3.Dot(av, Vector3.up);
+        rb.AddTorque(-rollPitch * rollDamping * rb.mass, ForceMode.Force);
+
         UpdateDust();
     }
+
+    readonly float[] comp = new float[4];
+    readonly Vector3[] contactOrigin = new Vector3[4];
+
+    Vector3 TyreForcePoint(Vector3 contact)
+    {
+        float toCom = Vector3.Dot(rb.worldCenterOfMass - contact, transform.up);
+        return contact + transform.up * toCom * rollCentre;
+    }
+
+    void AntiRoll(int left, int right)
+    {
+        float diff = comp[left] - comp[right];
+        if (Mathf.Approximately(diff, 0f)) return;
+        float f = diff * antiRoll;
+        if (comp[left] > 0f) rb.AddForceAtPosition(-transform.up * f, contactOrigin[left]);
+        if (comp[right] > 0f) rb.AddForceAtPosition(transform.up * f, contactOrigin[right]);
+    }
+
+    public bool Flipped => Vector3.Dot(transform.up, Vector3.up) < 0.3f;
 
     void PlaceWheel(int i, Vector3 center, bool front, float steerAngle)
     {
