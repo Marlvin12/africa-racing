@@ -122,6 +122,41 @@ public static class Palette
         public static readonly Color Haze          = Hex("#DCE3E2"); // fog, spray haze
     }
 
+    // Cape Town — Atlantic Circuit (TERRAIN_RESEARCH §3.6): "Crisp late-afternoon Atlantic light: grey sandstone over
+    // maroon mudstone, cold teal sea, grey-green fynbos and umbrella pines, Bo-Kaap pastels, a white tablecloth cloud."
+    public static class CapeTown
+    {
+        public static readonly Color Tar          = Hex("#2B2C2E"); // fresh coastal tar
+        public static readonly Color Cobble       = Hex("#3B3430"); // Bo-Kaap cobble-ish street (darker, warm) [build]
+        public static readonly Color Sandstone    = Hex("#8C8C88"); // grey Table Mountain Sandstone crag
+        public static readonly Color SandstoneLit = Hex("#A6A196"); // sunlit upper cliffs (warm) [build]
+        public static readonly Color Graafwater   = Hex("#7A4A45"); // maroon mudstone band
+        public static readonly Color Granite      = Hex("#B8A48C"); // Cape granite boulders, Chapman's base
+        public static readonly Color Atlantic     = Hex("#1F5F7A"); // cold deep blue-green sea
+        public static readonly Color AtlanticDeep = Hex("#174A60"); // offshore [build]
+        public static readonly Color Fynbos       = Hex("#6E7A4E"); // grey-green shrubland
+        public static readonly Color FynbosDry    = Hex("#8E8A5E"); // ground / dry restio [build]
+        public static readonly Color Protea       = Hex("#D97A8A"); // flower accent
+        public static readonly Color BoKaapPink   = Hex("#E85A9B");
+        public static readonly Color BoKaapBlue   = Hex("#3FA7D6");
+        public static readonly Color BoKaapGreen  = Hex("#7BC67B");
+        public static readonly Color BoKaapYellow = Hex("#F4C542");
+        public static readonly Color BoKaapPurple = Hex("#9C6BC8"); // [build] research: pink, red, blue, green, purple
+        public static readonly Color BoKaapRed    = Hex("#D9483B"); // [build]
+        public static readonly Color Tablecloth   = Hex("#F4F6F7"); // cloud
+        public static readonly Color Pine         = Hex("#2F4E2C"); // umbrella pine canopy [build]
+        public static readonly Color PineBark     = Hex("#6A4A36"); // [build]
+        public static readonly Color SeaWall      = Hex("#A89A86"); // low stone sea / cliff wall (granite + sandstone) [build]
+        public static readonly Color Barrier      = Hex("#F2F0EA"); // low white crash barriers, lane paint
+        public static readonly Color LaneYellow   = Hex("#F2C230"); // yellow edge lines (SA roads)
+        public static readonly Color ClockRed     = Hex("#B0402F"); // waterfront clock tower [build: colour not sourced]
+        public static readonly Color CraneOrange  = Hex("#D9632B"); // harbour cranes [build]
+        public static readonly Color Quay         = Hex("#9E8F7A"); // quay concrete (warm) [build]
+        public static readonly Color SunLight     = Hex("#FFE4BE"); // late-afternoon key
+        public static readonly Color SkyTop       = Hex("#6FA6DA"); // clear Cape Doctor sky
+        public static readonly Color Haze         = Hex("#CFE1EA"); // light sea haze
+    }
+
     public static Color Hex(string hex)
     {
         ColorUtility.TryParseHtmlString(hex, out var c);

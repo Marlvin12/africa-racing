@@ -1189,7 +1189,7 @@ public static class Verify
         if (!go)
         {
             go = new GameObject("ShotCam");
-            var c = go.AddComponent<Camera>(); c.farClipPlane = 2500f; c.nearClipPlane = 0.3f; c.depth = -5;
+            var c = go.AddComponent<Camera>(); c.farClipPlane = 4000f; c.nearClipPlane = 0.3f; c.depth = -5;
             var d = UnityEngine.Rendering.Universal.CameraExtensions.GetUniversalAdditionalCameraData(c); d.renderPostProcessing = true;
         }
         go.GetComponent<Camera>().fieldOfView = fov;
@@ -1469,15 +1469,25 @@ public static class Verify
         string trackC = rm && rm.track ? rm.track.trackId : "?";
         if (rm) rm.QuitToMenu();
         bool backC = await WaitScene("MainMenu");
+        // T17: the fourth card starts Cape Town (Circuit Race, 6 racers), then back to the menu
+        MainMenu.StartQuickRace("capetown", RaceMode.CircuitRace, "gt3r", Difficulty.Medium, 3);
+        bool loadedCt = await WaitScene("CapeTown");
+        rm = Object.FindFirstObjectByType<RaceManager>();
+        int racersD = rm ? rm.Racers.Count : 0;
+        string trackD = rm && rm.track ? rm.track.trackId : "?";
+        if (rm) rm.QuitToMenu();
+        bool backD = await WaitScene("MainMenu");
 
         bool pass = navOk && loadedMbare && sceneA == "MbareStreet" && racersA == 6 && lapsA == 3 && paintOk && mpbOk
                     && item == RaceManager.PauseItem.QuitToMenu && backA && scaleOk && loadedSav && racersB == 1 && ttB && backB
-                    && module == "InputSystemUIInputModule" && !hasStandalone && menuRemembers && loadedVf && racersC == 6 && trackC == "vicfalls" && backC;
+                    && module == "InputSystemUIInputModule" && !hasStandalone && menuRemembers && loadedVf && racersC == 6 && trackC == "vicfalls" && backC
+                    && loadedCt && racersD == 6 && trackD == "capetown" && backD;
         m.Add("module", module).Add("standalone", hasStandalone).Add("nav", $"{s0}>{s1}>sel{selGarage}>{s2}>cursor{cursor}>worn{worn}>{s3}/sel{sel3}").Add("navOk", navOk)
          .Add("sceneA", sceneA).Add("racersA", racersA).Add("lapsA", lapsA).Add("paintOk", paintOk).Add("mpbOk", mpbOk)
          .Add("pauseMenu", pauseMenu).Add("pauseMenuAfterMove", pauseMenu2).Add("pauseItem", item.ToString()).Add("backToMenuA", backA)
          .Add("sceneB", sceneB).Add("racersB", racersB).Add("timeTrialB", ttB).Add("backToMenuB", backB).Add("menuRemembers", menuRemembers)
-         .Add("loadedVicFalls", loadedVf).Add("racersC", racersC).Add("trackC", trackC).Add("backToMenuC", backC);
+         .Add("loadedVicFalls", loadedVf).Add("racersC", racersC).Add("trackC", trackC).Add("backToMenuC", backC)
+         .Add("loadedCapeTown", loadedCt).Add("racersD", racersD).Add("trackD", trackD).Add("backToMenuD", backD);
         // leave the session as a direct track play would see it
         GameSession.Mode = RaceMode.CircuitRace; GameSession.Laps = 0; GameSession.Paint = null; GameSession.Difficulty = Difficulty.Medium;
         // and the menu as a fresh player finds it (Mbare, Circuit Race, Kente Teal)

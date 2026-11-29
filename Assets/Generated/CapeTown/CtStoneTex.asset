@@ -1,0 +1,48 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!28 &2800000
+Texture2D:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: CtStoneTex
+  m_ImageContentsHash:
+    serializedVersion: 2
+    Hash: 00000000000000000000000000000000
+  m_IsAlphaChannelOptional: 0
+  serializedVersion: 4
+  m_Width: 16
+  m_Height: 8
+  m_CompleteImageSize: 684
+  m_MipsStripped: 0
+  m_TextureFormat: 4
+  m_MipCount: 5
+  m_IsReadable: 1
+  m_IsPreProcessed: 0
+  m_IgnoreMipmapLimit: 1
+  m_MipmapLimitGroupName: 
+  m_StreamingMipmaps: 0
+  m_StreamingMipmapsPriority: 0
+  m_VTOnly: 0
+  m_AlphaIsTransparency: 0
+  m_ImageCount: 1
+  m_TextureDimension: 2
+  m_TextureSettings:
+    serializedVersion: 2
+    m_FilterMode: 0
+    m_Aniso: 1
+    m_MipBias: 0
+    m_WrapU: 0
+    m_WrapV: 0
+    m_WrapW: 0
+  m_LightmapFormat: 0
+  m_ColorSpace: 1
+  m_PlatformBlob: 
+  image data: 684
+  _typelessdata: 8c7a79ffa89a86ffa89a86ffb8a48cff827475ffb8a48cffa89a86ffa89a86ff8c7a79ffa89a86ffb8a48cffa89a86ff827475ffb8a48cffa89a86ffb8a48cff8c7a79ff827475ff827475ff8c7a79ff827475ff8c7a79ff827475ff827475ff8c7a79ff827475ff8c7a79ff827475ff827475ff8c7a79ff827475ff8c7a79ffa89a86ffb8a48cff827475ffa89a86ffb8a48cffa89a86ff8c7a79ffa89a86ffa89a86ffb8a48cff827475ffb8a48cffa89a86ffa89a86ff8c7a79ffa89a86ff827475ff8c7a79ff827475ff827475ff8c7a79ff827475ff8c7a79ff827475ff827475ff8c7a79ff827475ff8c7a79ff827475ff827475ff8c7a79ff827475ff8c7a79ffa89a86ffb8a48cffa89a86ff827475ffb8a48cffa89a86ffb8a48cff827475ffa89a86ffb8a48cffa89a86ff8c7a79ffa89a86ffa89a86ffb8a48cff8c7a79ff827475ff8c7a79ff827475ff827475ff8c7a79ff827475ff8c7a79ff827475ff827475ff8c7a79ff827475ff8c7a79ff827475ff827475ff8c7a79ffa89a86ffb8a48cff827475ffb8a48cffa89a86ffa89a86ff8c7a79ffa89a86ffb8a48cffa89a86ff827475ffb8a48cffa89a86ffb8a48cff827475ffa89a86ff827475ff8c7a79ff827475ff8c7a79ff827475ff827475ff8c7a79ff827475ff8c7a79ff827475ff827475ff8c7a79ff827475ff8c7a79ff827475ff827475ff90807bff9b8b80ff92817bff95877dff90807bff9b8b80ff92817bff9b8b80ff9b8b80ff8b7d79ff9b8b80ff90807bff9b8b80ff92817bff95877dff90807bff90807bff9b8b80ff92817bff9b8b80ff8b7d79ff9b8b80ff90807bff9b8b80ff9b8b80ff92817bff95877dff90807bff9b8b80ff92817bff9b8b80ff8b7d79ff94847cff94847cff95857dff94847cff95857dff94847cff94857cff94847cff94847cff94847cff94847cff
+  m_StreamData:
+    serializedVersion: 2
+    offset: 0
+    size: 0
+    path: 

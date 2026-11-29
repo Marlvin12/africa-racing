@@ -40,13 +40,15 @@ public static class RaceRecords
 
     public static string ModeId(RaceMode m) => m == RaceMode.TimeTrial ? TT : Race;
 
-    /// <summary>Medal lap times (s) Gold, Silver, Bronze (GAME_DESIGN_PLAN §4.2). Savanna = Medium AI median 42.7 s × 0.97/1.02/1.10; vicfalls the same rule on 95.95 s.</summary>
+    /// <summary>Medal lap times (s) Gold, Silver, Bronze (GAME_DESIGN_PLAN §4.2). Savanna = Medium AI median 42.7 s × 0.97/1.02/1.10; vicfalls the same rule on 95.95 s, capetown on its T17 median.</summary>
     const float VicFallsMedian = 95.95f;   // T16: Medium AI median flying lap (Race3Laps, Zambezi Circuit)
+    const float CapeTownMedian = 109.64f;     // T17: Medium AI median flying lap (Race3Laps, Atlantic Circuit)
     public static float[] Medals(string trackId) => trackId switch
     {
         "mbare" => new[] { 80.0f, 84.0f, 90.0f },
         "savanna" => new[] { 41.42f, 43.55f, 46.97f },
         "vicfalls" => new[] { VicFallsMedian * 0.97f, VicFallsMedian * 1.02f, VicFallsMedian * 1.10f },
+        "capetown" => new[] { CapeTownMedian * 0.97f, CapeTownMedian * 1.02f, CapeTownMedian * 1.10f },
         _ => new float[0],
     };
 

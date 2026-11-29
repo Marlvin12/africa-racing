@@ -62,6 +62,7 @@ public class MainMenu : MonoBehaviour
         new TrackInfo { id = "mbare", scene = "MbareStreet", name = "MBARE STREET CIRCUIT", place = "Harare, Zimbabwe", km = "2.18 km", corners = "14 corners", character = "Technical" },
         new TrackInfo { id = "savanna", scene = "SavannaCircuit", name = "SAVANNA CIRCUIT", place = "Open plains", km = "", corners = "", character = "Flowing" },
         new TrackInfo { id = "vicfalls", scene = "VictoriaFalls", name = "VICTORIA FALLS — ZAMBEZI CIRCUIT", place = "Zimbabwe", km = "2.68 km", corners = "14 corners", character = "Fast" },
+        new TrackInfo { id = "capetown", scene = "CapeTown", name = "CAPE TOWN — ATLANTIC CIRCUIT", place = "South Africa", km = "", corners = "18 corners", character = "Expert" },
     };
 
     static readonly string[] MainItems = { "QUICK RACE", "TIME TRIAL", "GARAGE", "SETTINGS", "QUIT" };
@@ -77,8 +78,8 @@ public class MainMenu : MonoBehaviour
     readonly List<TMP_Text> itemText = new List<TMP_Text>();
     TMP_Text pressEnter, creditsText, footer;
     // Quick Race
-    readonly Image[] trackCards = new Image[3];
-    readonly TMP_Text[] trackTexts = new TMP_Text[3], trackRecords = new TMP_Text[3];
+    readonly Image[] trackCards = new Image[TrackInfos.Length];
+    readonly TMP_Text[] trackTexts = new TMP_Text[TrackInfos.Length], trackRecords = new TMP_Text[TrackInfos.Length];
     TMP_Text modeValue, modeLine, diffValue, diffLine, lapsValue, lapsLine;
     GameObject diffRow, lapsRow;
     // Garage
@@ -137,7 +138,7 @@ public class MainMenu : MonoBehaviour
 
     // ================= public API (also used by tests) =================
 
-    /// <summary>Sets up GameSession and loads the track after a 0.3 s fade. track: "mbare" | "savanna" | "vicfalls"; car: "gt3r".</summary>
+    /// <summary>Sets up GameSession and loads the track after a 0.3 s fade. track: "mbare" | "savanna" | "vicfalls" | "capetown"; car: "gt3r".</summary>
     public static void StartQuickRace(string track, RaceMode mode, string car, Difficulty difficulty, int laps)
     {
         int ti = System.Array.FindIndex(TrackInfos, t => t.id == track);
@@ -398,12 +399,13 @@ public class MainMenu : MonoBehaviour
         // Quick Race
         var qr = Group("QuickRace");
         Header(qr, "QUICK RACE");
+        float cardStep = 1700f / TrackInfos.Length, cardW = cardStep - 20f;   // T17: four cards share the 1700 px row
         for (int i = 0; i < TrackInfos.Length; i++)
         {
-            var card = UIKit.Rect(qr, "Track Card " + i, new Vector2(0f, 0.5f), new Vector2(120 + i * 500, 210), new Vector2(480, 230), Palette.WithAlpha(Palette.Shadow, 0.85f));
+            var card = UIKit.Rect(qr, "Track Card " + i, new Vector2(0f, 0.5f), new Vector2(120 + i * cardStep, 210), new Vector2(cardW, 230), Palette.WithAlpha(Palette.Shadow, 0.85f));
             card.raycastTarget = true; var h = card.gameObject.AddComponent<Hover>(); h.menu = this; h.row = 0; h.value = i;
             trackCards[i] = card;
-            trackTexts[i] = UIKit.Label(card.transform, "", 30, TextAlignmentOptions.TopLeft, new Vector2(24, -20), Palette.CarSecondary, FontStyles.Bold);
+            trackTexts[i] = UIKit.Label(card.transform, "", 28, TextAlignmentOptions.TopLeft, new Vector2(24, -20), Palette.CarSecondary, FontStyles.Bold);
             trackTexts[i].textWrappingMode = TextWrappingModes.Normal;
             trackTexts[i].rectTransform.offsetMax = new Vector2(-24, -20);
             trackRecords[i] = UIKit.Label(card.transform, "", 24, TextAlignmentOptions.BottomLeft, new Vector2(24, 18), Palette.Accent, FontStyles.Bold);

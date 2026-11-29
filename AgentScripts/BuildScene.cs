@@ -42,7 +42,8 @@ public static class BuildScene
         string a = Savanna();
         string b = Mbare();
         string c = VicFalls();
-        return a + "\n" + b + "\n" + c;
+        string d = CapeTown();
+        return a + "\n" + b + "\n" + c + "\n" + d;
     }
 
     static void BeginTrack(string folder)
@@ -1007,12 +1008,12 @@ public static class BuildScene
         var menuGo = new GameObject("Main Menu");
         var menu = menuGo.AddComponent<global::MainMenu>();
         menu.turntable = turntable; menu.carPaint = paint; menu.cameraRig = camGo.transform;
-        menu.tracks = new[] { AssetDatabase.LoadAssetAtPath<TrackConfig>(MbConfigPath), AssetDatabase.LoadAssetAtPath<TrackConfig>(TrackConfigPath), AssetDatabase.LoadAssetAtPath<TrackConfig>(VfConfigPath) };
+        menu.tracks = new[] { AssetDatabase.LoadAssetAtPath<TrackConfig>(MbConfigPath), AssetDatabase.LoadAssetAtPath<TrackConfig>(TrackConfigPath), AssetDatabase.LoadAssetAtPath<TrackConfig>(VfConfigPath), AssetDatabase.LoadAssetAtPath<TrackConfig>(CtConfigPath) };
 
         EditorSceneManager.SaveScene(scene, MenuScenePath);
         EnsureBuildScenes(MenuScenePath);
         // MainMenu first, then Savanna, then Mbare
-        var order = new[] { MenuScenePath, ScenePath, MbScenePath, VfScenePath };
+        var order = new[] { MenuScenePath, ScenePath, MbScenePath, VfScenePath, CtScenePath };
         var list = EditorBuildSettings.scenes.Where(x => File.Exists(x.path)).OrderBy(x => { int k = System.Array.IndexOf(order, x.path); return k < 0 ? 99 : k; }).ToArray();
         EditorBuildSettings.scenes = list;
         AssetDatabase.SaveAssets();
@@ -2772,7 +2773,7 @@ public static class BuildScene
 
         EditorSceneManager.SaveScene(scene, VfScenePath);
         EnsureBuildScenes(VfScenePath);
-        var order = new[] { MenuScenePath, ScenePath, MbScenePath, VfScenePath };
+        var order = new[] { MenuScenePath, ScenePath, MbScenePath, VfScenePath, CtScenePath };
         EditorBuildSettings.scenes = EditorBuildSettings.scenes.Where(x => File.Exists(x.path)).OrderBy(x => { int k = System.Array.IndexOf(order, x.path); return k < 0 ? 99 : k; }).ToArray();
         AssetDatabase.SaveAssets();
         log.AppendLine("build scenes (ordered): " + string.Join(", ", EditorBuildSettings.scenes.Select(x => x.path)));
@@ -3199,6 +3200,754 @@ public static class BuildScene
         var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 8f; ca.contrast.value = 4f; ca.postExposure.value = 0.1f;
         ca.colorFilter.overrideState = false; ca.hueShift.overrideState = false;
         var wb = prof.Add<WhiteBalance>(true); wb.temperature.value = 4f; wb.tint.value = 2f;
+        foreach (var c in prof.components) AssetDatabase.AddObjectToAsset(c, prof);
+        EditorUtility.SetDirty(prof);
+        return prof;
+    }
+
+    // ================= T17: Cape Town — Atlantic Circuit (GDD §1, TERRAIN_RESEARCH §3) =================
+    // A clockwise ~2.9 km loop: the Waterfront Straight runs east along the harbour (sea to the north), the Harbour Bend
+    // turns south into the Bo-Kaap grid, the Signal Hill switchbacks zig-zag south to the Table Mountain Hairpin (the mesa
+    // fills the windscreen on the approach), then the Chapman's-style cliff road runs west and north along the Atlantic
+    // (sea on the left, rock face on the right) back to the straight. Flat (y = 0). All names fictional.
+    const string CtScenePath = "Assets/SunscarRun/Scenes/CapeTown.unity";
+    const string CtConfigPath = "Assets/SunscarRun/ScriptableObjects/Tracks/CapeTown.asset";
+    const float CtScale = 1.00f, CtStartArc = 120f, CtWallThick = 0.6f, CtTyreThick = 1.0f;
+    const float CtSeaX = -214f, CtSeaZ = 380f, CtSeaSouth = -550f, CtSeaY = -1.6f;   // shoreline (scaled metres)
+    enum CtWall { Stone, Barrier, Tyre }
+
+    struct CtSector
+    {
+        public string name; public int c0; public float width, curb, runL, runR; public bool cobble; public CtWall wallL, wallR;
+        public CtSector(string n, int c0, float w, float c, float rl, float rr, bool cob, CtWall wl, CtWall wr)
+        { name = n; this.c0 = c0; width = w; curb = c; runL = rl; runR = rr; cobble = cob; wallL = wl; wallR = wr; }
+    }
+
+    // Sector k spans control points [c0(k), c0(k+1)).
+    static readonly CtSector[] CtSectors =
+    {
+        new CtSector("Waterfront Straight",    0, 15, 1.0f, 3.0f, 3.0f, false, CtWall.Stone,   CtWall.Barrier),
+        new CtSector("Harbour Bend",           4, 14, 1.2f, 6.0f, 2.0f, false, CtWall.Tyre,    CtWall.Barrier),
+        new CtSector("Bo-Kaap",                6, 11, 0.8f, 1.5f, 1.5f, true,  CtWall.Stone,   CtWall.Stone),
+        new CtSector("Signal Hill Switchbacks",14, 12, 1.2f, 3.0f, 3.0f, false, CtWall.Barrier, CtWall.Barrier),
+        new CtSector("Table Mountain Hairpin", 25, 13, 1.4f, 8.0f, 2.0f, false, CtWall.Tyre,    CtWall.Barrier),
+        new CtSector("Chapman's Cliff Road",   31, 12, 0.8f, 2.0f, 1.5f, false, CtWall.Stone,   CtWall.Stone),
+        new CtSector("Waterfront Straight",   42, 15, 1.0f, 3.0f, 3.0f, false, CtWall.Stone,   CtWall.Barrier),
+    };
+
+    static int CtSectorOfCtrl(int ci) { int k = 0; for (int j = 0; j < CtSectors.Length; j++) if (ci >= CtSectors[j].c0) k = j; return k; }
+
+    static readonly Vector2[] CtCtrl =
+    {
+        new Vector2(-60,280), new Vector2(100,282), new Vector2(260,280), new Vector2(380,278), new Vector2(430,262), new Vector2(447,215),
+        new Vector2(447,165), new Vector2(468,132), new Vector2(520,126), new Vector2(548,100), new Vector2(551,45), new Vector2(530,12),
+        new Vector2(482,6), new Vector2(456,-20), new Vector2(455,-70), new Vector2(430,-110), new Vector2(360,-128), new Vector2(318,-148),
+        new Vector2(322,-186), new Vector2(365,-198), new Vector2(430,-205), new Vector2(470,-228), new Vector2(468,-266), new Vector2(430,-283),
+        new Vector2(330,-288), new Vector2(278,-305), new Vector2(262,-350), new Vector2(250,-395), new Vector2(228,-415), new Vector2(205,-400),
+        new Vector2(200,-360), new Vector2(175,-335), new Vector2(100,-330), new Vector2(20,-312), new Vector2(-60,-282), new Vector2(-125,-225),
+        new Vector2(-150,-140), new Vector2(-148,-50), new Vector2(-168,30), new Vector2(-152,110), new Vector2(-162,185), new Vector2(-140,248),
+        new Vector2(-100,276),
+    };
+
+    static List<Vector3> CtCentreline(out List<float> arcs, out List<int> ctrlIdx, out float length)
+    {
+        var ctrl = CtCtrl.Select(v => v * CtScale).ToArray();
+        var dense = new List<Vector3>(); var dIdx = new List<int>();
+        int n = ctrl.Length;
+        for (int i = 0; i < n; i++)
+        {
+            Vector2 p0 = ctrl[(i - 1 + n) % n], p1 = ctrl[i], p2 = ctrl[(i + 1) % n], p3 = ctrl[(i + 2) % n];
+            for (int k = 0; k < 200; k++)
+            {
+                float t = k / 200f;
+                Vector2 q = 0.5f * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
+                dense.Add(new Vector3(q.x, 0, q.y)); dIdx.Add(i);
+            }
+        }
+        var pts = new List<Vector3> { dense[0] };
+        arcs = new List<float> { 0f }; ctrlIdx = new List<int> { 0 };
+        float acc = 0f; length = 0f;
+        for (int i = 1; i <= dense.Count; i++)
+        {
+            Vector3 a = dense[i - 1], b = dense[i % dense.Count];
+            float d = Vector3.Distance(a, b); length += d; acc += d;
+            if (acc >= 2f && i < dense.Count) { pts.Add(b); arcs.Add(length); ctrlIdx.Add(dIdx[i]); acc = 0f; }
+        }
+        return pts;
+    }
+
+    static bool CtInSea(Vector3 p, float m) => (p.z > CtSeaZ - m) || (p.x < CtSeaX + m && p.z > CtSeaSouth - m);
+
+    // Convex profile (x,y, counter-clockwise seen from +z) extruded from z0 to z1, centred at c.
+    static Mesh CtPrism(Vector2[] prof, float depth, string name)
+    {
+        var v = new List<Vector3>(); var t = new List<int>();
+        int n = prof.Length;
+        // front (z = +depth/2, faces +z) and back faces as fans
+        int f0 = v.Count; foreach (var p in prof) v.Add(new Vector3(p.x, p.y, depth / 2f));
+        for (int k = 1; k < n - 1; k++) t.AddRange(new[] { f0, f0 + k + 1, f0 + k });
+        int b0 = v.Count; foreach (var p in prof) v.Add(new Vector3(p.x, p.y, -depth / 2f));
+        for (int k = 1; k < n - 1; k++) t.AddRange(new[] { b0, b0 + k, b0 + k + 1 });
+        for (int k = 0; k < n; k++)
+        {
+            Vector2 a = prof[k], b = prof[(k + 1) % n]; int s = v.Count;
+            v.AddRange(new[] { new Vector3(a.x, a.y, depth / 2f), new Vector3(b.x, b.y, depth / 2f), new Vector3(a.x, a.y, -depth / 2f), new Vector3(b.x, b.y, -depth / 2f) });
+            t.AddRange(new[] { s, s + 1, s + 2, s + 1, s + 3, s + 2 });
+        }
+        var m = new Mesh { name = name }; m.SetVertices(v); m.SetTriangles(t, 0);
+        m.SetUVs(0, v.Select(p => new Vector2(p.x / 50f, p.y / 50f)).ToList());
+        m.RecalculateNormals(); m.RecalculateBounds();
+        // make sure every face points outward (front faces +z): flip if the profile was clockwise
+        if (m.normals[0].z < 0) { m.triangles = m.triangles.Reverse().ToArray(); m.RecalculateNormals(); }
+        return SaveMesh(m, name);
+    }
+
+    public static string CapeTown()
+    {
+        BeginTrack(Gen + "/CapeTown");
+        var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+        // ---------- centreline + per-sample widths (sector by control-point span, smoothed ±12 m) ----------
+        var raw = CtCentreline(out var rawArcs, out var rawCi, out float L);
+        int n = raw.Count;
+        int i0 = 0; while (i0 < n && rawArcs[i0] < CtStartArc) i0++;
+        var center = new List<Vector3>(); var arc = new List<float>(); var ci = new List<int>();
+        for (int k = 0; k < n; k++) { center.Add(raw[(i0 + k) % n]); arc.Add(rawArcs[(i0 + k) % n]); ci.Add(rawCi[(i0 + k) % n]); }
+        var tangents = new List<Vector3>();
+        for (int i = 0; i < n; i++) tangents.Add((center[(i + 1) % n] - center[(i - 1 + n) % n]).normalized);
+        var sector = new int[n];
+        for (int i = 0; i < n; i++) sector[i] = CtSectorOfCtrl(ci[i]);
+        float[] Smooth(System.Func<CtSector, float> f)
+        {
+            var o = new float[n];
+            for (int i = 0; i < n; i++) { float s = 0f; for (int d = -6; d <= 6; d++) s += f(CtSectors[sector[(i + d + n) % n]]); o[i] = s / 13f; }
+            return o;
+        }
+        var hw = Smooth(x => x.width / 2f); var curb = Smooth(x => x.curb); var runL = Smooth(x => x.runL); var runR = Smooth(x => x.runR);
+        string SecName(int i) => CtSectors[sector[i]].name;
+        float minX = center.Min(p => p.x), maxX = center.Max(p => p.x), minZ = center.Min(p => p.z), maxZ = center.Max(p => p.z);
+        log.AppendLine($"CapeTown track length {L:F0} m ({L / 1000f:F3} km), {CtCtrl.Length} control points x{CtScale}, {n} samples, bbox x {minX:F0}..{maxX:F0} z {minZ:F0}..{maxZ:F0}, S/F at arc {arc[0]:F1} ({center[0].x:F1},{center[0].z:F1})");
+        float WallFace(int i, int side) => hw[i] + curb[i] + (side < 0 ? runL[i] : runR[i]);
+        CtWall WallType(int i, int side) => side < 0 ? CtSectors[sector[i]].wallL : CtSectors[sector[i]].wallR;
+        float Thick(int i, int side) => WallType(i, side) == CtWall.Tyre ? CtTyreThick : CtWallThick;
+        var rightV = tangents.Select(t => Vector3.Cross(Vector3.up, t).normalized).ToArray();
+
+        // ---------- self-overlap: walls of non-adjacent parts must not touch; walls never reach the sea ----------
+        {
+            float minD = float.MaxValue, minMargin = float.MaxValue; string at = "";
+            for (int i = 0; i < n; i++)
+                for (int j = i + 1; j < n; j++)
+                {
+                    float sep = Mathf.Abs(arc[i] - arc[j]); sep = Mathf.Min(sep, L - sep);
+                    if (sep < 60f) continue;
+                    Vector3 d = center[j] - center[i]; float dist = d.magnitude;
+                    if (dist > 80f) continue;
+                    int si = Vector3.Dot(d, rightV[i]) > 0 ? 1 : -1, sj = Vector3.Dot(-d, rightV[j]) > 0 ? 1 : -1;
+                    float need = WallFace(i, si) + Thick(i, si) + WallFace(j, sj) + Thick(j, sj) + 4f;
+                    if (dist < minD) minD = dist;
+                    if (dist - need < minMargin) { minMargin = dist - need; at = $"arc {arc[i]:F0} ({SecName(i)}) vs {arc[j]:F0} ({SecName(j)}): {dist:F1} m apart, needs {need:F1}"; }
+                }
+            bool ok = minMargin > 0f;
+            log.AppendLine($"overlap check {(ok ? "PASSED" : "FAILED")}: min centre distance between non-adjacent samples {minD:F1} m; tightest margin {minMargin:F1} m ({at})");
+            if (!ok) throw new System.Exception("CapeTown self-overlap: " + at);
+            int bad = 0; float seaMin = float.MaxValue;
+            for (int i = 0; i < n; i++)
+                foreach (int side in new[] { -1, 1 })
+                {
+                    Vector3 w = center[i] + rightV[i] * side * (WallFace(i, side) + Thick(i, side));
+                    if (CtInSea(w, 3f)) bad++;
+                    seaMin = Mathf.Min(seaMin, Mathf.Min(CtSeaZ - w.z, w.z < CtSeaSouth ? 999f : w.x - CtSeaX));
+                }
+            log.AppendLine($"shore check {(bad == 0 ? "PASSED" : "FAILED")}: {bad} wall samples within 3 m of the sea; closest wall to the shoreline {seaMin:F1} m");
+            if (bad > 0) throw new System.Exception("CapeTown: track in the sea");
+        }
+
+        // ---------- materials (Palette.CapeTown) ----------
+        Color tar = Palette.CapeTown.Tar, cob = Palette.CapeTown.Cobble;
+        var matRoad = Mat("CtRoad", tar, Tex("CtRoadTex", 64, 64, (x, y) => Noise(x, y, tar, 0.08f, 6f, true)), Vector2.one, 0.25f);
+        var matCobble = Mat("CtCobble", Color.white, Tex("CtCobbleTex", 32, 32, (x, y) =>
+        {
+            int row = y / 4; bool joint = y % 4 == 3 || ((x + (row % 2) * 3) % 6 == 5);
+            Color c = Noise(x, y, cob, 0.14f, 3f, false);
+            return joint ? Color.Lerp(c, Palette.Shadow, 0.5f) : c;
+        }, point: true), new Vector2(3f, 1f), 0.2f);
+        Color runC = Color.Lerp(tar, Palette.CapeTown.Granite, 0.25f);
+        var matRunOff = Mat("CtRunOff", runC, Tex("CtRunOffTex", 64, 64, (x, y) => Noise(x, y, runC, 0.1f, 5f, false)), Vector2.one, 0.15f);
+        var groundTex = Tex("CtGroundTex", 128, 128, (x, y) =>
+        {
+            float g = Mathf.PerlinNoise(x / 18f + 2.3f, y / 18f + 7.1f);
+            Color b = Color.Lerp(Palette.CapeTown.Fynbos, Palette.CapeTown.FynbosDry, Mathf.SmoothStep(0f, 1f, (g - 0.35f) * 2.2f));
+            return Noise(x, y, b, 0.12f, 7f, false);
+        });
+        var matGround = Mat("CtGround", Color.white, groundTex, Vector2.one, 0.03f);
+        var matQuayG = Mat("CtQuayGround", Palette.CapeTown.Quay, Tex("CtQuayTex", 32, 32, (x, y) => (x % 16 == 0 || y % 16 == 0) ? Color.Lerp(Palette.CapeTown.Quay, Palette.Shadow, 0.35f) : Noise(x, y, Palette.CapeTown.Quay, 0.06f, 4f, false), point: true), Vector2.one, 0.1f);
+        var matCurb = Mat("CtCurb", Color.white, Tex("CtCurbTex", 2, 2, (x, y) => y == 0 ? Palette.CapeTown.BoKaapRed : Palette.CapeTown.Barrier, point: true), Vector2.one, 0.2f);
+        var matStone = Mat("CtStoneWall", Color.white, Tex("CtStoneTex", 16, 8, (x, y) =>
+        {
+            int row = y / 2; bool joint = y % 2 == 1 || ((x + (row % 2) * 2) % 4 == 0);
+            Color c = (x * 7 + row * 3) % 5 < 2 ? Palette.CapeTown.Granite : Palette.CapeTown.SeaWall;
+            return joint ? Color.Lerp(c, Palette.Shadow, 0.4f) : c;
+        }, point: true), Vector2.one, 0.1f);
+        var matBarrier = Mat("CtBarrier", Color.white, Tex("CtBarrierTex", 8, 8, (x, y) => (y == 3 || y == 4) ? Palette.CapeTown.BoKaapRed : Palette.CapeTown.Barrier, point: true), Vector2.one, 0.35f);
+        var matTyre = Mat("CtTyreWall", Color.white, Tex("CtTyreTex", 16, 16, (x, y) =>
+        {
+            float d = Vector2.Distance(new Vector2(x, y), new Vector2(7.5f, 7.5f)) / 8f;
+            Color t = Palette.Mbare.Tyre;
+            if (d < 0.32f) return Color.Lerp(t, Palette.Shadow, 0.6f);
+            if (d < 0.95f) return t;
+            return Color.Lerp(t, Palette.CapeTown.Barrier, 0.45f);
+        }), new Vector2(2, 1), 0.25f);
+        var matLine = Mat("CtLine", Palette.CapeTown.Barrier, null, Vector2.one, 0.25f);
+        var matYellow = Mat("CtLineYellow", Palette.CapeTown.LaneYellow, null, Vector2.one, 0.25f);
+        var matPole = Mat("CtPole", Palette.CapeTown.Barrier, null, Vector2.one, 0.3f);
+        var matBanner = Mat("CtBanner", Palette.Accent, null, Vector2.one, 0.3f, emissive: true);
+        var matChecker = Mat("CtChecker", Color.white, Tex("CtCheckerTex", 8, 2, (x, y) => ((x + y) % 2 == 0) ? Palette.CapeTown.Barrier : Palette.ZimBlack, point: true), Vector2.one, 0.3f);
+        var matGantry = Mat("CtGantry", Palette.CapeTown.ClockRed, null, Vector2.one, 0.4f);
+        var matPod = Mat("CtStartPod", Palette.ZimRed, null, Vector2.one, 0.5f);
+        matPod.EnableKeyword("_EMISSION"); matPod.SetColor("_EmissionColor", Palette.ZimRed * 0.6f); matPod.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+        var matSea = Mat("CtAtlantic", Palette.CapeTown.Atlantic, Tex("CtSeaTex", 64, 64, (x, y) => Noise(x, y, Palette.White, 0.10f, 3f, true)), new Vector2(60f, 60f), 0.9f);
+
+        var trackRoot = new GameObject("Track").transform;
+
+        // ---------- ground (land with box colliders), quay strip, the Atlantic (no collider) ----------
+        {
+            var gr = new GameObject("Ground").transform; gr.SetParent(trackRoot);
+            void G(string name, float x0, float x1, float z0, float z1, float y, Material m, float tile, bool col)
+            {
+                var go = VfQuad(name, gr, new Vector3(x0, y, z0), new Vector3(x1, y, z0), new Vector3(x1, y, z1), new Vector3(x0, y, z1), new Vector2((x1 - x0) / tile, (z1 - z0) / tile), m);
+                var mf = go.GetComponent<MeshFilter>().sharedMesh;
+                if (mf.normals[0].y < 0) { mf.triangles = mf.triangles.Reverse().ToArray(); mf.RecalculateNormals(); }
+                if (!col) return;
+                var bc = go.AddComponent<BoxCollider>(); bc.center = new Vector3((x0 + x1) / 2f, y - 0.5f, (z0 + z1) / 2f); bc.size = new Vector3(x1 - x0, 1f, z1 - z0);
+                var su = go.AddComponent<Surface>(); su.grip = 0.6f; su.topSpeedFactor = 0.5f; su.extraDrag = 0.6f; su.kicksDust = true;
+                su.skidColor = Palette.WithAlpha(Palette.CapeTown.FynbosDry, 0.6f);
+            }
+            G("Land", CtSeaX, 2600f, -3200f, CtSeaZ, 0f, matGround, 26f, true);
+            G("Land South-West", -3200f, CtSeaX, -3200f, CtSeaSouth, 0f, matGround, 26f, true);
+            G("Quay", -120f, 640f, 320f, CtSeaZ, 0.01f, matQuayG, 16f, false);
+            G("Atlantic North", -3200f, 2600f, CtSeaZ, 3200f, CtSeaY, matSea, 1f, false);
+            G("Atlantic West", -3200f, CtSeaX, CtSeaSouth, CtSeaZ, CtSeaY, matSea, 1f, false);
+            // quay / sea wall faces down to the water (visual only)
+            Box("Sea Wall North", gr, new Vector3(1000f, (CtSeaY - 0.6f) / 2f + 0.3f, CtSeaZ + 0.6f), Quaternion.identity, new Vector3(3200f, Mathf.Abs(CtSeaY) + 1.2f, 1.2f), matStone, false);
+            Box("Sea Wall West", gr, new Vector3(CtSeaX - 0.6f, (CtSeaY - 0.6f) / 2f + 0.3f, (CtSeaSouth + CtSeaZ) / 2f), Quaternion.identity, new Vector3(1.2f, Mathf.Abs(CtSeaY) + 1.2f, CtSeaZ - CtSeaSouth), matStone, false);
+            Box("Sea Wall South-West", gr, new Vector3((-3200f + CtSeaX) / 2f, (CtSeaY - 0.6f) / 2f + 0.3f, CtSeaSouth - 0.6f), Quaternion.identity, new Vector3(3200f + CtSeaX, Mathf.Abs(CtSeaY) + 1.2f, 1.2f), matStone, false);
+        }
+
+        // ---------- road (fresh tar / Bo-Kaap cobble), curbs, run-off ----------
+        foreach (var run in Runs(n, i => CtSectors[sector[i]].cobble ? 1 : 0))
+        {
+            bool isCob = CtSectors[sector[run.start]].cobble;
+            var road = RibbonV(isCob ? "Road (cobble)" : "Road", center, tangents, run.start, run.count, i => -hw[i], i => hw[i], 0.03f, isCob ? 4f : 12f, isCob ? matCobble : matRoad, trackRoot, true);
+            var r = road.AddComponent<Surface>(); r.grip = isCob ? 0.97f : 1f; r.topSpeedFactor = 1f; r.extraDrag = 0f; r.kicksDust = false;
+        }
+        foreach (int side in new[] { -1, 1 })
+        {
+            string sn = side < 0 ? "L" : "R";
+            var cg = side < 0
+                ? RibbonV("Curb L", center, tangents, 0, n, i => -(hw[i] + curb[i]), i => -hw[i], 0.06f, 2f, matCurb, trackRoot, true)
+                : RibbonV("Curb R", center, tangents, 0, n, i => hw[i], i => hw[i] + curb[i], 0.06f, 2f, matCurb, trackRoot, true);
+            { var c = cg.AddComponent<Surface>(); c.grip = 0.92f; c.topSpeedFactor = 0.97f; c.kicksDust = false; }
+            var go = side < 0
+                ? RibbonV("RunOff " + sn, center, tangents, 0, n, i => -WallFace(i, -1), i => -(hw[i] + curb[i]), 0.04f, 8f, matRunOff, trackRoot, true)
+                : RibbonV("RunOff " + sn, center, tangents, 0, n, i => hw[i] + curb[i], i => WallFace(i, 1), 0.04f, 8f, matRunOff, trackRoot, true);
+            var su = go.AddComponent<Surface>(); su.grip = 0.95f; su.topSpeedFactor = 1f; su.extraDrag = 0f; su.kicksDust = false;
+        }
+        var wallStats = new Dictionary<CtWall, float>();
+        foreach (int side in new[] { -1, 1 })
+        {
+            int wi = 0;
+            foreach (var run in Runs(n, i => (int)WallType(i, side)))
+            {
+                var type = WallType(run.start, side);
+                float h = type == CtWall.Tyre ? 1.2f : type == CtWall.Barrier ? 0.9f : 1.0f;
+                float th = type == CtWall.Tyre ? CtTyreThick : CtWallThick;
+                Material m = type == CtWall.Stone ? matStone : type == CtWall.Barrier ? matBarrier : matTyre;
+                float vt = type == CtWall.Stone ? 3f : type == CtWall.Barrier ? 4f : 0.6f;
+                WallV($"Wall {(side < 0 ? "L" : "R")}{wi} {type}", center, tangents, run.start, run.count, i => side * (WallFace(i, side) + th / 2f), h, th, vt, m, trackRoot);
+                wallStats[type] = (wallStats.TryGetValue(type, out var acc) ? acc : 0f) + run.count * 2f;
+                wi++;
+            }
+        }
+        log.AppendLine("walls: " + string.Join(", ", wallStats.Select(kv => $"{kv.Key} {kv.Value:F0} m")));
+        var marks = new GameObject("Road Markings").transform;
+        RibbonV("Edge Line L", center, tangents, 0, n, i => -(hw[i] - 0.3f), i => -(hw[i] - 0.5f), 0.042f, 4f, matYellow, marks, false);
+        RibbonV("Edge Line R", center, tangents, 0, n, i => hw[i] - 0.5f, i => hw[i] - 0.3f, 0.042f, 4f, matLine, marks, false);
+
+        // ---------- checkpoints (11, evenly spaced) ----------
+        int IndexAtArc(float s) { int best = 0; float bd = float.MaxValue; for (int i = 0; i < n; i++) { float d = Mathf.Abs(arc[i] - s); d = Mathf.Min(d, L - d); if (d < bd) { bd = d; best = i; } } return best; }
+        const int CtCps = 11;
+        var cps = new List<Checkpoint>();
+        var cpRoot = new GameObject("Checkpoints").transform;
+        var cpAt = new List<string>();
+        for (int k = 0; k < CtCps; k++)
+        {
+            int i = k == 0 ? 0 : IndexAtArc(WrapL(arc[0] + k * L / CtCps, L));
+            float fl = WallFace(i, -1), fr = WallFace(i, 1);
+            float pl = fl + Thick(i, -1) + 1.0f, pr = fr + Thick(i, 1) + 1.0f;
+            cps.Add(Gate(k, center[i], tangents[i], k == 0 ? matChecker : matBanner, matPole, cpRoot, pl, pr, fl + fr, (fr - fl) / 2f, true));
+            cpAt.Add($"{WrapL(arc[i] - arc[0], L):F0} ({SecName(i)})");
+        }
+        log.AppendLine($"checkpoints: {cps.Count} at lap metres " + string.Join(", ", cpAt));
+        {
+            var rot = Quaternion.LookRotation(tangents[0]);
+            Vector3 r = Vector3.Cross(Vector3.up, tangents[0]).normalized;
+            Box("Start Line", cpRoot, center[0] + Vector3.up * 0.045f, rot, new Vector3(hw[0] * 2f, 0.01f, 1.2f), matChecker, false);
+            float pl = WallFace(0, -1) + CtWallThick + 2.2f, pr = WallFace(0, 1) + CtWallThick + 2.2f;
+            Vector3 g0 = center[0] + tangents[0] * 3f;
+            var gantry = new GameObject("Start Gantry").transform; gantry.SetParent(cpRoot);
+            Box("Gantry Post L", gantry, g0 - r * pl + Vector3.up * 4.25f, rot, new Vector3(0.8f, 8.5f, 0.8f), matGantry);
+            Box("Gantry Post R", gantry, g0 + r * pr + Vector3.up * 4.25f, rot, new Vector3(0.8f, 8.5f, 0.8f), matGantry);
+            Box("Gantry Beam", gantry, g0 + r * (pr - pl) / 2f + Vector3.up * 8.2f, rot, new Vector3(pl + pr + 0.8f, 0.9f, 0.9f), matGantry);
+            for (int k = 0; k < 5; k++)
+                Box($"Start Light {k + 1}", gantry, g0 + r * ((k - 2) * 1.3f) + Vector3.up * 7.3f - tangents[0] * 0.3f, rot, new Vector3(0.8f, 0.8f, 0.5f), matPod, false);
+            MbText(gantry, "ATLANTIC CIRCUIT", g0 + r * (pr - pl) / 2f + Vector3.up * 9.4f - tangents[0] * 0.5f, rot, new Vector2(16f, 1.6f), Palette.CapeTown.Barrier, 14f);
+        }
+
+        // ---------- track path + racing line ----------
+        var trackPath = new GameObject("Track Path").AddComponent<TrackPath>();
+        trackPath.points = center.ToArray();
+        trackPath.halfWidth = Enumerable.Range(0, n).Min(i => hw[i] + curb[i]);
+        trackPath.wallOffset = Enumerable.Range(0, n).Min(i => Mathf.Min(WallFace(i, -1), WallFace(i, 1)));
+        trackPath.Init();
+        var racingLine = new GameObject("Racing Line").AddComponent<RacingLine>();
+        racingLine.source = trackPath;
+        racingLine.halfWidth = trackPath.halfWidth;
+        racingLine.halfWidths = Enumerable.Range(0, n).Select(i => hw[i] + curb[i]).ToArray();
+        racingLine.Init();
+        int corners15 = 0;
+        {   // corners > 15° of heading change, measured over a 40 m window, counted once per peak
+            bool inC = false;
+            for (int i = 0; i < n; i += 2)
+            {
+                float a = Vector3.Angle(tangents[(i - 10 + n) % n], tangents[(i + 10) % n]);
+                if (!inC && a > 15f) { inC = true; corners15++; } else if (inC && a < 8f) inC = false;
+            }
+        }
+        log.AppendLine($"racing line {racingLine.Length:F0} m, {racingLine.Corners.Length} corners detected (heading > 15°/40 m: {corners15}), half width {trackPath.halfWidth:F1}..{racingLine.halfWidths.Max():F1} m");
+
+        // ---------- grid: 6 slots behind the S/F line, 2 columns, 8 m stagger ----------
+        var roster = AIDriverProfile.Roster().OrderByDescending(p => p.cornering).ToArray();
+        float[] bias = { -1.2f, 1.0f, -0.6f, 1.4f, 0.4f };
+        int playerSlot = GameSession.For(Difficulty.Medium).playerGridSlot;
+        var allCars = new List<CarController>(); var racers = new List<Racer>();
+        CarController car = null; int ai = 0;
+        var gridMarks = new GameObject("Grid Boxes").transform;
+        float sf = trackPath.Project(center[0]);
+        for (int slot = 0; slot < 6; slot++)
+        {
+            float d = trackPath.Wrap(sf - (40f + slot * 8f));
+            Vector3 fwd = trackPath.TangentAt(d), rr = trackPath.RightAt(d);
+            float lat = slot % 2 == 0 ? 3f : -3f;
+            Vector3 pos = trackPath.PointAt(d) + rr * lat;
+            var rot = Quaternion.LookRotation(fwd);
+            Box("Grid Mark", gridMarks, pos + fwd * 3.0f + Vector3.up * 0.045f, rot, new Vector3(2.4f, 0.01f, 0.25f), matLine, false);
+            Box("Grid Mark", gridMarks, pos + fwd * 2.1f + rr * Mathf.Sign(lat) * 1.2f + Vector3.up * 0.045f, rot, new Vector3(0.25f, 0.01f, 1.8f), matLine, false);
+            if (slot == playerSlot)
+            {
+                car = BuildCar(pos, fwd, true, Palette.CarPrimary, "Player Car (Porsche 992 GT3 R)");
+                var me = AIDriverProfile.PlayerBrain();
+                var pr = car.gameObject.AddComponent<Racer>(); pr.driverName = me.driverName; pr.isPlayer = true;
+                pr.number = me.number; pr.code = me.code; pr.team = me.team;
+                racers.Add(pr); allCars.Add(car);
+                continue;
+            }
+            var prof = roster[ai];
+            var aiCar = BuildCar(pos, fwd, false, prof.paint, $"AI Car #{prof.number} {prof.code} ({prof.team})");
+            var drv = aiCar.gameObject.AddComponent<AIDriver>();
+            drv.profile = prof; drv.line = racingLine; drv.laneBias = bias[ai];
+            var ar = aiCar.gameObject.AddComponent<Racer>(); ar.driverName = prof.driverName;
+            ar.number = prof.number; ar.code = prof.code; ar.team = prof.team;
+            racers.Add(ar); allCars.Add(aiCar);
+            ai++;
+        }
+        log.AppendLine($"grid: {ai} AI + player in P{playerSlot + 1}, 40..80 m behind the S/F line");
+
+        // ---------- backdrop + props (merged, no colliders, keep-out asserted) ----------
+        CtDress(center, tangents, arc, L, WallFace, Thick, SecName, matStone);
+
+        // ---------- lighting, race ----------
+        CtLighting();
+        var trackCfg = EnsureTrackConfig(CtConfigPath, "capetown", "Cape Town — Atlantic Circuit", "CapeTown", Mathf.Ceil(L * 3 / 24f / 5f) * 5f, L);
+        SetupRace(car, cps, racers, allCars, trackPath, trackCfg, CtPost(), 3200f);
+        log.AppendLine($"TrackConfig {CtConfigPath}: aiPace {trackCfg.aiPace}, laps {trackCfg.laps}, par {trackCfg.parSeconds}");
+
+        EditorSceneManager.SaveScene(scene, CtScenePath);
+        EnsureBuildScenes(CtScenePath);
+        var order = new[] { MenuScenePath, ScenePath, MbScenePath, VfScenePath, CtScenePath };
+        EditorBuildSettings.scenes = EditorBuildSettings.scenes.Where(x => File.Exists(x.path)).OrderBy(x => { int k = System.Array.IndexOf(order, x.path); return k < 0 ? 99 : k; }).ToArray();
+        AssetDatabase.SaveAssets();
+        log.AppendLine("build scenes (ordered): " + string.Join(", ", EditorBuildSettings.scenes.Select(x => x.path)));
+        log.AppendLine("saved " + CtScenePath);
+        return log.ToString();
+    }
+
+    static void CtDress(List<Vector3> center, List<Vector3> tan, List<float> arc, float L,
+                        System.Func<int, int, float> wallFace, System.Func<int, int, float> thick, System.Func<int, string> sectorName, Material stone)
+    {
+        int n = center.Count;
+        mbGroups = new List<MbGroup>(); mbCounts = new Dictionary<string, Dictionary<string, int>>(); mbM = Matrix4x4.identity;
+        var tmpCube = GameObject.CreatePrimitive(PrimitiveType.Cube); mbCube = tmpCube.GetComponent<MeshFilter>().sharedMesh; Object.DestroyImmediate(tmpCube);
+        mbCyl = SaveMesh(MbLowCyl(8, false), "CtdCyl"); mbCone = SaveMesh(MbLowCyl(8, true), "CtdCone"); mbSph = SaveMesh(MbLowSphere(8, 6), "CtdSphere"); mbSphS = SaveMesh(MbLowSphere(5, 3), "CtdSphereS");
+        var mCyl16 = SaveMesh(MbLowCyl(16, false), "CtdCyl16"); var mCone16 = SaveMesh(MbLowCyl(16, true), "CtdCone16"); var mSphB = SaveMesh(MbLowSphere(12, 8), "CtdSphereB");
+        var rng = new System.Random(1652);   // the Cape's first fort
+        float Rnd(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+        var right = tan.Select(t => Vector3.Cross(Vector3.up, t).normalized).ToArray();
+        var grid = new Dictionary<(int, int), List<int>>();
+        (int, int) Cell(Vector3 p) => (Mathf.FloorToInt(p.x / 25f), Mathf.FloorToInt(p.z / 25f));
+        for (int i = 0; i < n; i++) { var c = Cell(center[i]); if (!grid.TryGetValue(c, out var l)) grid[c] = l = new List<int>(); l.Add(i); }
+        float Clear(Vector3 p)
+        {
+            var c = Cell(p); float best = 999f;
+            for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++)
+            {
+                if (!grid.TryGetValue((c.Item1 + dx, c.Item2 + dz), out var l)) continue;
+                foreach (int i in l)
+                {
+                    Vector3 d = p - center[i]; d.y = 0;
+                    int side = Vector3.Dot(d, right[i]) >= 0 ? 1 : -1;
+                    float m = d.magnitude - (wallFace(i, side) + thick(i, side));
+                    if (m < best) best = m;
+                }
+            }
+            return best;
+        }
+        int Idx(float s) { int best = 0; float bd = float.MaxValue; for (int i = 0; i < n; i++) { float d = Mathf.Abs(arc[i] - s); d = Mathf.Min(d, L - d); if (d < bd) { bd = d; best = i; } } return best; }
+        bool Fits(Vector3 p, float rad, bool sea = false) { for (int k = 0; k < 9; k++) { Vector3 q = k == 8 ? p : p + Quaternion.Euler(0, k * 45f, 0) * Vector3.forward * rad; if (Clear(q) < 1.6f || (!sea && CtInSea(q, 1f))) return false; } return true; }
+        var mBark = MbdMat("CtdPineBark", Palette.CapeTown.PineBark, null, 0.05f);
+        var mPine = MbdMat("CtdPine", Palette.CapeTown.Pine, null, 0.08f);
+        var mFyn = MbdMat("CtdFynbos", Palette.CapeTown.Fynbos, null, 0.05f);
+        var mFynD = MbdMat("CtdFynbosDry", Palette.CapeTown.FynbosDry, null, 0.05f);
+        var mProtea = MbdMat("CtdProtea", Palette.CapeTown.Protea, null, 0.2f);
+        var mGranite = MbdMat("CtdGranite", Palette.CapeTown.Granite, null, 0.1f);
+        var mSand = MbdMat("CtdSandstone", Palette.CapeTown.Sandstone, null, 0.05f);
+        var mSandLit = MbdMat("CtdSandstoneLit", Color.Lerp(Palette.CapeTown.SandstoneLit, Palette.CapeTown.Granite, 0.55f), null, 0.05f);   // warm, so the mesa never reads flat gray in the haze
+        var mGraaf = MbdMat("CtdGraafwater", Palette.CapeTown.Graafwater, null, 0.05f);
+        var mCloud = MbdMat("CtdTablecloth", Palette.CapeTown.Tablecloth, null, 0f);
+        mCloud.EnableKeyword("_EMISSION"); mCloud.SetColor("_EmissionColor", Palette.CapeTown.Tablecloth * 0.6f); mCloud.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+        var mWhite = MbdMat("CtdWhite", Palette.CapeTown.Barrier, null, 0.3f);
+        var mDark = MbdMat("CtdWindow", Palette.Mbare.Glass, null, 0.6f);
+        var mClock = MbdMat("CtdClockRed", Palette.CapeTown.ClockRed, null, 0.2f);
+        var mCrane = MbdMat("CtdCrane", Palette.CapeTown.CraneOrange, null, 0.3f);
+        var mQuay = MbdMat("CtdQuay", Palette.CapeTown.Quay, null, 0.1f);
+        var mGreen = MbdMat("CtdDomeGreen", Palette.CapeTown.BoKaapGreen, null, 0.3f);
+        var mBlue = MbdMat("CtdHullBlue", Palette.CapeTown.BoKaapBlue, null, 0.3f);
+        Material[] pastel =
+        {
+            MbdMat("CtdBoKaapPink", Palette.CapeTown.BoKaapPink, null, 0.2f), MbdMat("CtdBoKaapBlue", Palette.CapeTown.BoKaapBlue, null, 0.2f),
+            MbdMat("CtdBoKaapGreen", Palette.CapeTown.BoKaapGreen, null, 0.2f), MbdMat("CtdBoKaapYellow", Palette.CapeTown.BoKaapYellow, null, 0.2f),
+            MbdMat("CtdBoKaapPurple", Palette.CapeTown.BoKaapPurple, null, 0.2f), MbdMat("CtdBoKaapRed", Palette.CapeTown.BoKaapRed, null, 0.2f),
+        };
+        var root = new GameObject("Dressing").transform;
+        int skipped = 0;
+
+        void Pine(float h)
+        {
+            var lean = Quaternion.Euler(Rnd(-5, 5), 0, Rnd(-5, 5));
+            P(mBark, mbCyl, lean * new Vector3(0, h / 2f, 0), new Vector3(0.6f, h, 0.6f), lean);
+            Vector3 top = lean * new Vector3(0, h, 0);
+            P(mPine, mbSph, top, new Vector3(h * 0.95f, h * 0.22f, h * 0.95f));
+            P(mPine, mbSph, top + new Vector3(Rnd(-1.5f, 1.5f), h * 0.1f, Rnd(-1.5f, 1.5f)), new Vector3(h * 0.6f, h * 0.16f, h * 0.6f));
+        }
+        void Shrub(float s)
+        {
+            P(rng.NextDouble() < 0.6 ? mFyn : mFynD, mbSphS, new Vector3(0, s * 0.35f, 0), new Vector3(s, s * 0.8f, s));
+            if (rng.NextDouble() < 0.35) P(mProtea, mbSphS, new Vector3(Rnd(-s, s) * 0.3f, s * 0.75f, Rnd(-s, s) * 0.3f), Vector3.one * s * 0.3f);
+        }
+        bool Put(string sector, string group, string kind, Vector3 p, float rad, bool shadows, System.Action recipe)
+        {
+            if (!Fits(p, rad)) { skipped++; return false; }
+            MbBegin(sector, group, shadows);
+            mbM = Matrix4x4.TRS(p, Quaternion.Euler(0, Rnd(0, 360), 0), Vector3.one);
+            recipe(); mbM = Matrix4x4.identity; MbCount(sector, kind); return true;
+        }
+        void Scatter(string sectorLabel, string onlySector, float step, float dMin, float dMax, int sides, System.Action<Vector3, bool> make)
+        {
+            for (float s = 0; s < L; s += step * Rnd(0.6f, 1.4f))
+            {
+                int i = Idx(s); if (onlySector != null && sectorName(i) != onlySector) continue;
+                foreach (int side in new[] { -1, 1 })
+                {
+                    if (sides != 0 && side != sides) continue;
+                    float d = Rnd(dMin, dMax);
+                    Vector3 p = center[i] + right[i] * side * (wallFace(i, side) + thick(i, side) + 1.6f + d) + tan[i] * Rnd(-3f, 3f);
+                    make(p, d < 25f);
+                }
+            }
+        }
+
+        // ---------- Bo-Kaap: two-storey flat-roofed terraces, 5 m wide, alternating pastels, both sides of the cobbles ----------
+        {
+            int ci = 0;
+            for (int i = 0; i < n; i += 3)
+            {
+                if (sectorName(i) != "Bo-Kaap") continue;
+                foreach (int side in new[] { -1, 1 })
+                {
+                    float off = wallFace(i, side) + thick(i, side) + 2.2f;
+                    Vector3 front = center[i] + right[i] * side * off;
+                    Vector3 p = front + right[i] * side * 4.5f;   // house centre (9 m deep)
+                    if (!Fits(p, 5.2f)) { skipped++; continue; }
+                    MbBegin("Bo-Kaap", "Terraces", true);
+                    var face = Quaternion.LookRotation(-right[i] * side);   // local +z faces the street
+                    mbM = Matrix4x4.TRS(p, face, Vector3.one);
+                    float h = rng.NextDouble() < 0.25 ? 4.2f : 7.2f;
+                    var col = pastel[(ci++ * 7 + (side > 0 ? 3 : 0)) % pastel.Length];
+                    P(col, mbCube, new Vector3(0, h / 2f, 0), new Vector3(5.6f, h, 9f));
+                    P(mWhite, mbCube, new Vector3(0, h + 0.35f, 4.3f), new Vector3(5.8f, 0.7f, 0.5f));      // parapet / cornice
+                    P(mWhite, mbCube, new Vector3(0, h * 0.5f, 4.55f), new Vector3(5.7f, 0.25f, 0.2f));     // floor band
+                    P(mDark, mbCube, new Vector3(-1.4f, 1.1f, 4.55f), new Vector3(1.1f, 2.2f, 0.15f));     // door
+                    P(mWhite, mbCube, new Vector3(-1.4f, 2.35f, 4.6f), new Vector3(1.4f, 0.25f, 0.15f));
+                    P(mDark, mbCube, new Vector3(1.3f, 1.4f, 4.55f), new Vector3(1.3f, 1.4f, 0.15f));      // ground window
+                    if (h > 5f) foreach (float wx in new[] { -1.4f, 1.3f }) P(mDark, mbCube, new Vector3(wx, h * 0.5f + 1.6f, 4.55f), new Vector3(1.1f, 1.5f, 0.15f));
+                    mbM = Matrix4x4.identity; MbCount("Bo-Kaap", "terrace house");
+                }
+            }
+            // a white kramat with a green dome on the hill above (out of every crash zone)
+            Vector3 kp = new Vector3(640f, 0, 60f);
+            if (Fits(kp, 6f))
+            {
+                MbBegin("Bo-Kaap", "Kramat", true);
+                mbM = Matrix4x4.TRS(kp, Quaternion.identity, Vector3.one);
+                P(mWhite, mbCube, new Vector3(0, 2.5f, 0), new Vector3(7f, 5f, 7f));
+                P(mGreen, mbSph, new Vector3(0, 5f, 0), new Vector3(5.5f, 4.5f, 5.5f));
+                mbM = Matrix4x4.identity; MbCount("Bo-Kaap", "kramat (green dome)");
+            }
+        }
+
+        // ---------- Waterfront: red clock tower, the wheel, silo tower block, three harbour cranes, boats ----------
+        {
+            MbBegin("Waterfront", "Landmarks", true);
+            float qz = 352f;
+            // clock tower (fictional "Harbour Clock", 1882-style) on the quay
+            mbM = Matrix4x4.TRS(new Vector3(230f, 0, qz), Quaternion.identity, Vector3.one);
+            P(mClock, mbCube, new Vector3(0, 9f, 0), new Vector3(6f, 18f, 6f));
+            P(mWhite, mbCube, new Vector3(0, 18.4f, 0), new Vector3(7f, 0.8f, 7f));
+            P(mClock, mbCube, new Vector3(0, 21f, 0), new Vector3(4.6f, 4.4f, 4.6f));
+            foreach (var r in new[] { 0f, 90f, 180f, 270f }) P(mWhite, mCyl16, Quaternion.Euler(0, r, 0) * new Vector3(0, 21f, 2.35f), new Vector3(3.2f, 0.2f, 3.2f), Quaternion.Euler(0, r, 0) * Quaternion.Euler(90f, 0, 0));
+            P(mClock, mCone16, new Vector3(0, 23.2f, 0), new Vector3(5.2f, 6f, 5.2f));
+            MbCount("Waterfront", "clock tower (red, 29 m)");
+            // the wheel (fictional "Atlantic Wheel"): rim of 32 struts, 16 spokes, 16 gondolas, A-frame legs
+            Vector3 wc = new Vector3(40f, 24f, 362f);
+            mbM = Matrix4x4.TRS(wc, Quaternion.identity, Vector3.one);
+            float R = 20f;
+            for (int k = 0; k < 32; k++)
+            {
+                float a0 = k * Mathf.PI * 2f / 32f, a1 = (k + 1) * Mathf.PI * 2f / 32f;
+                Vector3 p0 = new Vector3(Mathf.Cos(a0) * R, Mathf.Sin(a0) * R, 0), p1 = new Vector3(Mathf.Cos(a1) * R, Mathf.Sin(a1) * R, 0);
+                P(mWhite, mbCube, (p0 + p1) / 2f, new Vector3(0.6f, 0.6f, Vector3.Distance(p0, p1) + 0.2f), Quaternion.LookRotation(p1 - p0));
+                if (k % 2 == 0)
+                {
+                    P(mWhite, mbCube, p0 / 2f, new Vector3(0.25f, 0.25f, R), Quaternion.LookRotation(p0));
+                    P(pastel[k / 2 % pastel.Length], mbCube, p0 + Vector3.down * 1.6f, new Vector3(2f, 2.2f, 2f));
+                }
+            }
+            foreach (float sx in new[] { -1f, 1f })
+                foreach (float sz in new[] { -1f, 1f })
+                {
+                    Vector3 foot = new Vector3(sx * 9f, -24f, sz * 4f), hub = Vector3.zero;
+                    P(mWhite, mbCube, (foot + hub) / 2f, new Vector3(0.9f, 0.9f, Vector3.Distance(foot, hub)), Quaternion.LookRotation(hub - foot));
+                }
+            P(mWhite, mCyl16, Vector3.zero, new Vector3(2f, 9f, 2f), Quaternion.Euler(90f, 0, 0));
+            MbCount("Waterfront", "wheel (40 m)");
+            // silo tower block (fictional "Grain Silo Hotel")
+            mbM = Matrix4x4.TRS(new Vector3(470f, 0, 350f), Quaternion.identity, Vector3.one);
+            for (int k = 0; k < 4; k++) P(mQuay, mbCyl, new Vector3(-7.5f + k * 5f, 17f, 0), new Vector3(5f, 34f, 5f));
+            P(mQuay, mbCube, new Vector3(0, 40f, 0), new Vector3(22f, 12f, 8f));
+            for (int k = 0; k < 4; k++) P(mDark, mbCube, new Vector3(-7.5f + k * 5f, 40f, 4.05f), new Vector3(4f, 9f, 0.2f));
+            MbCount("Waterfront", "silo tower");
+            mbM = Matrix4x4.identity;
+        }
+        {
+            MbBegin("Waterfront", "Harbour Cranes", true, exempt: true);   // over the water / quay edge, all far above or beyond the keep-out
+            foreach (float x in new[] { 560f, 600f, 640f })
+            {
+                mbM = Matrix4x4.TRS(new Vector3(x, 0, 372f), Quaternion.identity, Vector3.one);
+                foreach (float lx in new[] { -4f, 4f }) foreach (float lz in new[] { -3f, 3f }) P(mCrane, mbCube, new Vector3(lx, 12f, lz), new Vector3(0.8f, 24f, 0.8f));
+                P(mCrane, mbCube, new Vector3(0, 24.5f, 0), new Vector3(9f, 2.5f, 7f));
+                P(mCrane, mbCube, new Vector3(0, 27f, 14f), new Vector3(1.6f, 1.6f, 40f));
+                P(mWhite, mbCube, new Vector3(0, 26.5f, -2f), new Vector3(3f, 3f, 3f));
+                MbCount("Waterfront", "harbour crane");
+            }
+            mbM = Matrix4x4.identity;
+            for (int k = 0; k < 8; k++)
+            {
+                Vector3 bp = new Vector3(Rnd(-80f, 520f), CtSeaY, Rnd(CtSeaZ + 25f, CtSeaZ + 140f));
+                mbM = Matrix4x4.TRS(bp, Quaternion.Euler(0, Rnd(0, 360), 0), Vector3.one);
+                P(k % 2 == 0 ? mWhite : mBlue, mbCube, new Vector3(0, 0.6f, 0), new Vector3(3.2f, 1.6f, 11f));
+                P(mWhite, mbCube, new Vector3(0, 1.9f, -1f), new Vector3(2.4f, 1.4f, 4f));
+                MbCount("Waterfront", "boat");
+            }
+            mbM = Matrix4x4.identity;
+        }
+
+        // ---------- Chapman's cliff: sandstone face on granite toe beyond the right wall; granite boulders by the sea ----------
+        {
+            int built = 0;
+            for (int i = 0; i < n; i += 3)
+            {
+                if (sectorName(i) != "Chapman's Cliff Road") continue;
+                if (center[i].x > -40f) continue;   // the cliff rises only along the west coast
+                float off = wallFace(i, 1) + thick(i, 1) + 2.6f;
+                float depth = 14f;
+                Vector3 p = center[i] + right[i] * (off + depth / 2f);
+                if (center[i].z > 200f) continue;
+                bool fit = true;
+                foreach (float a in new[] { -1f, 1f }) foreach (float b in new[] { -1f, 0f, 1f })
+                    if (Clear(p + right[i] * a * (depth / 2f) + tan[i] * b * 3.8f) < 1.6f) fit = false;
+                if (!fit) { skipped++; continue; }
+                MbBegin("Chapman's Cliff", "Rock Face", true);
+                var rot = Quaternion.LookRotation(tan[i]);
+                mbM = Matrix4x4.TRS(p, rot, Vector3.one);
+                float h = 22f + 14f * Mathf.PerlinNoise(i * 0.02f, 3.3f);
+                P(mGranite, mbCube, new Vector3(0, 3f, 0), new Vector3(depth, 6f, 7.2f));
+                P(i % 9 == 0 ? mSandLit : mSand, mbCube, new Vector3(Rnd(0.5f, 2f), 6f + (h - 6f) / 2f, 0), new Vector3(depth - 2f, h - 6f, 7.0f), Quaternion.Euler(Rnd(-4f, 4f), 0, Rnd(-6f, 0f)));
+                P(mFyn, mbSphS, new Vector3(2f, h + 0.5f, 0), new Vector3(depth, 2.5f, 8f));
+                mbM = Matrix4x4.identity; built++;
+            }
+            MbCount("Chapman's Cliff", "rock-face slab", built);
+            for (int k = 0; k < 60; k++)
+            {
+                Vector3 p = new Vector3(CtSeaX + Rnd(1f, 12f), 0, Rnd(CtSeaSouth + 20f, CtSeaZ - 60f));
+                float sz = Rnd(1.5f, 4.5f);
+                if (Clear(p) < sz + 1.6f || CtInSea(p, -0.5f)) { skipped++; continue; }
+                MbBegin("Chapman's Cliff", "Granite Boulders", false);
+                mbM = Matrix4x4.TRS(p, Quaternion.Euler(0, Rnd(0, 360), 0), Vector3.one);
+                P(mGranite, mbSph, new Vector3(0, sz * 0.2f, 0), new Vector3(sz, sz * 0.7f, sz * 0.85f));
+                mbM = Matrix4x4.identity; MbCount("Chapman's Cliff", "granite boulder");
+            }
+        }
+
+        // ---------- umbrella pines + fynbos (switchbacks, hairpin, infield, cliff road) ----------
+        System.Action<Vector3, bool> pine = (p, near) => { float h = Rnd(9f, 15f); Put("Hillside", near ? "Pines" : "Pines Far", "umbrella pine", p, h * 0.5f, near, () => Pine(h)); };
+        System.Action<Vector3, bool> fyn = (p, near) => { float s = Rnd(0.8f, 2.2f); Put("Hillside", "Fynbos", "fynbos shrub", p, s * 0.6f, false, () => Shrub(s)); };
+        Scatter("Hillside", "Signal Hill Switchbacks", 16f, 2f, 40f, 0, pine);
+        Scatter("Hillside", "Table Mountain Hairpin", 14f, 2f, 40f, 0, pine);
+        Scatter("Hillside", "Chapman's Cliff Road", 22f, 0f, 20f, -1, pine);
+        Scatter("Hillside", "Waterfront Straight", 30f, 0f, 6f, 1, pine);
+        Scatter("Hillside", null, 3.5f, 0f, 30f, 0, fyn);
+        for (int k = 0; k < 220; k++)
+        {
+            Vector3 p = new Vector3(Rnd(-120f, 480f), 0, Rnd(-300f, 240f));
+            if (rng.NextDouble() < 0.4) { float h = Rnd(8f, 14f); Put("Infield", "Pines Infield", "umbrella pine (infield)", p, h * 0.5f, false, () => Pine(h)); }
+            else { float s = Rnd(1f, 2.5f); Put("Infield", "Fynbos Infield", "fynbos (infield)", p, s * 0.6f, false, () => Shrub(s)); }
+        }
+        for (int k = 0; k < 160; k++)   // south and east hills toward the mountain
+        {
+            Vector3 p = new Vector3(Rnd(-600f, 1200f), 0, Rnd(-1100f, -480f));
+            if (rng.NextDouble() < 0.5) { float h = Rnd(9f, 16f); Put("Infield", "Pines South", "umbrella pine (south)", p, h * 0.5f, false, () => Pine(h)); }
+            else { float s = Rnd(1.5f, 3f); Put("Infield", "Fynbos South", "fynbos (south)", p, s * 0.6f, false, () => Shrub(s)); }
+        }
+
+        // ---------- backdrop: Table Mountain (sheer sandstone over a maroon band over fynbos slopes) + tablecloth,
+        //            Devil's Peak, Lion's Head, Signal Hill ----------
+        var backdrop = new GameObject("Backdrop (Table Mountain)").transform; backdrop.SetParent(root);
+        {
+            Vector3 tm = new Vector3(330f, 0, -2150f);
+            void Piece(string name, Mesh mesh, Material m, Vector3 pos, Quaternion rot)
+            {
+                var go = new GameObject(name); go.transform.SetParent(backdrop); go.transform.SetPositionAndRotation(pos, rot);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = m; mr.shadowCastingMode = ShadowCastingMode.Off;
+            }
+            var slope = CtPrism(new[] { new Vector2(-1900, 0), new Vector2(1900, 0), new Vector2(1500, 260), new Vector2(-1450, 260) }, 700f, "CtTableSlope");
+            var band = CtPrism(new[] { new Vector2(-1450, 255), new Vector2(1500, 255), new Vector2(1470, 320), new Vector2(-1430, 320) }, 640f, "CtTableBand");
+            var cliff = CtPrism(new[] { new Vector2(-1430, 315), new Vector2(1470, 315), new Vector2(1450, 690), new Vector2(1380, 720), new Vector2(-1350, 720), new Vector2(-1415, 690) }, 600f, "CtTableCliff");
+            Piece("Table Mountain Slopes", slope, mFyn, tm, Quaternion.identity);
+            Piece("Table Mountain Graafwater Band", band, mGraaf, tm + new Vector3(0, 0, -10f), Quaternion.identity);
+            Piece("Table Mountain Sandstone", cliff, mSandLit, tm + new Vector3(0, 0, -20f), Quaternion.identity);
+            // Devil's Peak (east) and Lion's Head (west, a sharp peak), Signal Hill (flat-topped, low, north of Lion's Head)
+            var devil = CtPrism(new[] { new Vector2(-500, 0), new Vector2(520, 0), new Vector2(60, 640), new Vector2(-40, 640) }, 600f, "CtDevilsPeak");
+            Piece("Devil's Peak", devil, mSand, tm + new Vector3(1850f, 0, 150f), Quaternion.Euler(0, -15f, 0));
+            var lion = CtPrism(new[] { new Vector2(-430, 0), new Vector2(430, 0), new Vector2(160, 330), new Vector2(40, 480), new Vector2(-60, 470), new Vector2(-180, 300) }, 500f, "CtLionsHead");
+            Piece("Lion's Head", lion, mSand, new Vector3(-1350f, 0, -1500f), Quaternion.Euler(0, 35f, 0));
+            var signal = CtPrism(new[] { new Vector2(-700, 0), new Vector2(700, 0), new Vector2(450, 190), new Vector2(-520, 200) }, 420f, "CtSignalHill");
+            Piece("Signal Hill", signal, mFyn, new Vector3(-1150f, 0, -900f), Quaternion.Euler(0, 55f, 0));
+            // tablecloth: puffs along the plateau + a curtain pouring over the north edge
+            MbBegin("Backdrop", "Tablecloth", false, exempt: true);
+            for (int k = 0; k < 26; k++)
+            {
+                float x = -1300f + k * 105f + Rnd(-20f, 20f);
+                P(mCloud, mSphB, tm + new Vector3(x, 745f + Rnd(-8f, 12f), 120f + Rnd(-60f, 60f)), new Vector3(Rnd(220f, 300f), Rnd(70f, 100f), Rnd(250f, 380f)));
+                if (k % 2 == 0) P(mCloud, mSphB, tm + new Vector3(x + Rnd(-30f, 30f), 680f + Rnd(-20f, 10f), 288f), new Vector3(Rnd(150f, 210f), Rnd(120f, 170f), 50f));   // pouring over the north face
+            }
+            MbCount("Backdrop", "tablecloth puffs", 39);
+            log.AppendLine($"backdrop: Table Mountain 3,350 m wide x 720 m at z {tm.z:F0} (slopes / Graafwater band / sheer sandstone), tablecloth 39 puffs, Devil's Peak, Lion's Head 480 m, Signal Hill 200 m");
+        }
+
+        // ================= flush: one mesh per group; keep-out assertion per vertex =================
+        int renderers = 0, verts = 0, violations = 0; string firstViol = "";
+        var sectorRoots = new Dictionary<string, Transform>();
+        foreach (var g in mbGroups)
+        {
+            if (g.parts.Count == 0) continue;
+            if (!sectorRoots.TryGetValue(g.sector, out var sr)) { sr = new GameObject(g.sector).transform; sr.SetParent(root); sectorRoots[g.sector] = sr; }
+            var mats = g.parts.Keys.ToList();
+            var subs = new List<CombineInstance>();
+            foreach (var m in mats)
+            {
+                var sm = new Mesh { indexFormat = IndexFormat.UInt32 };
+                sm.CombineMeshes(g.parts[m].ToArray(), true, true);
+                subs.Add(new CombineInstance { mesh = sm, transform = Matrix4x4.identity });
+            }
+            var mesh = new Mesh { name = "Ctd" + g.sector + g.name, indexFormat = IndexFormat.UInt32 };
+            mesh.CombineMeshes(subs.ToArray(), false, false);
+            foreach (var s in subs) Object.DestroyImmediate(s.mesh);
+            mesh.RecalculateBounds();
+            foreach (var v in mesh.vertices)
+                if (v.y <= 4.5f && (!g.exempt || v.y > CtSeaY)) { float c = Clear(v); if (c < 1.5f - 0.02f) { violations++; if (firstViol == "") firstViol = $"{g.sector}/{g.name} ({v.x:F1},{v.z:F1}) clear {c:F2}"; } }
+            verts += mesh.vertexCount;
+            var go = new GameObject(g.name); go.transform.SetParent(sr);
+            go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, ("Ctd" + g.sector + g.name).Replace(" ", "").Replace("/", "").Replace("(", "").Replace(")", "").Replace("'", "").Replace("-", ""));
+            var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterials = mats.ToArray();
+            mr.shadowCastingMode = g.shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+            renderers++;
+        }
+        foreach (var kv in mbCounts) log.AppendLine($"dressing {kv.Key}: " + string.Join(", ", kv.Value.Select(x => $"{x.Value} {x.Key}")));
+        int matCount = mbGroups.SelectMany(g => g.parts.Keys).Distinct().Count();
+        log.AppendLine($"dressing totals: {renderers} merged renderers + 6 backdrop prisms, {verts} verts, {matCount} materials, {skipped} placements skipped (keep-out / sea), 0 colliders");
+        bool ok = violations == 0;
+        log.AppendLine($"keep-out assertion {(ok ? "PASSED" : "FAILED")}: prop vertices below 4.5 m > 1.5 m beyond the local outer wall face ({violations} violations{(ok ? "" : ", first " + firstViol)})");
+        if (!ok) throw new System.Exception("CapeTown keep-out violated: " + firstViol);
+    }
+
+    static void CtLighting()
+    {
+        var sunGo = new GameObject("Sun (Cape Town, late afternoon over the Atlantic)");
+        var sun = sunGo.AddComponent<Light>();
+        sun.type = LightType.Directional; sun.color = Palette.CapeTown.SunLight; sun.intensity = 1.35f;
+        sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.8f;
+        sunGo.transform.rotation = Quaternion.Euler(27f, 112f, 0f);   // low sun from the west-north-west
+        var sky = new Material(Shader.Find("Skybox/Procedural")) { name = "CapeTownSky" };
+        sky.SetColor("_SkyTint", Palette.CapeTown.SkyTop);
+        sky.SetColor("_GroundColor", Palette.CapeTown.AtlanticDeep);
+        sky.SetFloat("_AtmosphereThickness", 0.7f);
+        sky.SetFloat("_Exposure", 1.2f);
+        sky.SetFloat("_SunSize", 0.05f);
+        RenderSettings.skybox = Save(sky, "CapeTownSky");
+        RenderSettings.sun = sun;
+        RenderSettings.ambientMode = AmbientMode.Trilight;
+        RenderSettings.ambientSkyColor = Color.Lerp(Palette.CapeTown.SkyTop, Palette.CapeTown.Haze, 0.3f);
+        RenderSettings.ambientEquatorColor = Color.Lerp(Palette.CapeTown.Fynbos, Palette.CapeTown.Haze, 0.5f);
+        RenderSettings.ambientGroundColor = Palette.Shadow;
+        RenderSettings.fog = true;
+        RenderSettings.fogMode = FogMode.ExponentialSquared;
+        RenderSettings.fogColor = Palette.CapeTown.Haze;
+        RenderSettings.fogDensity = 0.0002f;
+    }
+
+    static VolumeProfile CtPost()
+    {
+        string path = gen + "/CapeTownPost.asset";
+        AssetDatabase.DeleteAsset(path);
+        var prof = ScriptableObject.CreateInstance<VolumeProfile>();
+        AssetDatabase.CreateAsset(prof, path);
+        var tm = prof.Add<Tonemapping>(true); tm.mode.value = TonemappingMode.ACES;
+        var bloom = prof.Add<Bloom>(true); bloom.intensity.value = 0.35f; bloom.threshold.value = 1.1f; bloom.scatter.value = 0.65f;
+        var vig = prof.Add<Vignette>(true); vig.intensity.value = 0.18f; vig.color.value = Palette.Shadow;
+        var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 12f; ca.contrast.value = 10f; ca.postExposure.value = 0.05f;
+        ca.colorFilter.overrideState = false; ca.hueShift.overrideState = false;
+        var wb = prof.Add<WhiteBalance>(true); wb.temperature.value = -3f; wb.tint.value = 0f;
         foreach (var c in prof.components) AssetDatabase.AddObjectToAsset(c, prof);
         EditorUtility.SetDirty(prof);
         return prof;
