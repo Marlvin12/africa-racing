@@ -213,40 +213,129 @@ public static class Verify
     }
 
     // ---------------- Brake100 (GAME_DESIGN_PLAN §1.5 T3) ----------------
-    public static async Task<string> Brake100()
+    // Two stops from 100 km/h on the pad.
+    // 1) Stock brakes: 30-38 m (scaled to exactly 100), heading Δ < 2°, no lock. At the stock 1300 N·m the brake sits
+    //    below the tyre limit (slip ≈ −0.25 at speed), so ABS correctly stays idle; the check asserts that no wheel
+    //    goes past −absSlip above 10 km/h without ABS engaged (slip near the stop is meaningless: v→0, brake 0).
+    // 2) Over-braked (absTestTorque, above the grip limit): ABS must engage (≥ 10 % of samples above 10 km/h),
+    //    still no lock (< 0.2 s past −0.5 above 10 km/h) and heading Δ < 2°.
+    public const float AbsTestTorque = 2000f;
+
+    public static async Task<string> Brake100(float brakeTorqueOverride = 0f)
     {
         RequirePlay();
         var c = Player();
-        var rb = c.GetComponent<Rigidbody>();
-        TestPad(c);
-        await WaitGame(0.5f);
-        bool reached = await AccelTo(c, 100f);
-        Vector3 p0 = c.transform.position; float h0 = c.transform.eulerAngles.y; float v0 = c.SpeedKmh;
-        float t0 = Time.time; int absTicks = 0, ticks = 0; float lockTime = 0f, last = Time.time;
-        float minSlip = 0f;
-        while (c.SpeedKmh > 0.5f && Time.time - t0 < 10f)
+        if (brakeTorqueOverride > 0f)
         {
-            Drive(c, -1f, 0f, false);
-            ticks++; if (c.AbsActive) absTicks++;
-            float worst = 0f;
-            foreach (var w in c.wheels) if (w.GetGroundHit(out var h)) worst = Mathf.Min(worst, h.forwardSlip);
-            minSlip = Mathf.Min(minSlip, worst);
-            if (worst < -0.5f) lockTime += Time.time - last;
-            last = Time.time;
-            if (Vector3.Dot(rb.linearVelocity, c.transform.forward) < 0.3f) break;
-            await Task.Delay(2);
+            var only = await BrakeRun(c, brakeTorqueOverride);
+            return Result("Brake100", only.reached, only.ToJson(c));
         }
-        float dist = Vector3.Distance(new Vector3(p0.x, 0, p0.z), new Vector3(c.transform.position.x, 0, c.transform.position.z));
-        float dHead = Mathf.Abs(Mathf.DeltaAngle(h0, c.transform.eulerAngles.y));
-        float stopTime = Time.time - t0;
-        Drive(c, 0f, 0f, false); Release(c);
-        // Correct to exactly 100 km/h: d scales with v^2
-        float d100 = dist * Mathf.Pow(100f / Mathf.Max(1f, v0), 2f);
-        bool pass = reached && d100 >= 30f && d100 <= 38f && dHead < 2f && lockTime < 0.2f;
-        var m = new Json().Add("v0", v0).Add("distance", dist).Add("distanceAt100", d100).Add("stopTime", stopTime)
-            .Add("headingDeltaDeg", dHead).Add("absActiveFrac", ticks > 0 ? (float)absTicks / ticks : 0f)
-            .Add("minForwardSlip", minSlip).Add("lockTimeBelowMinus05", lockTime);
-        return Result("Brake100", pass, m);
+        var stock = await BrakeRun(c, 0f);
+        var over = await BrakeRun(c, AbsTestTorque);
+        bool stockOk = stock.reached && stock.d100 >= 30f && stock.d100 <= 38f && stock.dHead < 2f && stock.lockTime < 0.2f
+            && stock.unprotectedTicks == 0;
+        bool absOk = over.reached && over.AbsFracFast >= 0.10f && over.lockTime < 0.2f && over.dHead < 2f;
+        var m = new Json().Raw("stock", stock.ToJson(c).ToString()).Raw("overBraked", over.ToJson(c).ToString())
+            .Add("stockPass", stockOk).Add("absEngagedPass", absOk);
+        return Result("Brake100", stockOk && absOk, m);
+    }
+
+    class BrakeStats
+    {
+        public bool reached; public float torque, v0, dist, d100, stopTime, dHead, lockTime, minSlip, minSlipFast;
+        public int ticks, ticksFast, absTicks, absTicksFast, unprotectedTicks;
+        public float AbsFracFast => ticksFast > 0 ? (float)absTicksFast / ticksFast : 0f;
+        public Json ToJson(CarController c) => new Json().Add("brakeTorque", torque).Add("v0", v0).Add("distance", dist)
+            .Add("distanceAt100", d100).Add("stopTime", stopTime).Add("headingDeltaDeg", dHead)
+            .Add("absActiveFrac", ticks > 0 ? (float)absTicks / ticks : 0f).Add("absActiveFracAbove10", AbsFracFast)
+            .Add("minForwardSlip", minSlip).Add("minForwardSlipAbove10", minSlipFast).Add("absSlip", c.absSlip)
+            .Add("unprotectedTicks", unprotectedTicks).Add("lockTimeBelowMinus05", lockTime);
+    }
+
+    static async Task<BrakeStats> BrakeRun(CarController c, float torque)
+    {
+        var st = new BrakeStats();
+        float brakeWas = c.brakeTorque;
+        if (torque > 0f) c.brakeTorque = torque;
+        st.torque = c.brakeTorque;
+        try
+        {
+            var rb = c.GetComponent<Rigidbody>();
+            TestPad(c);
+            await WaitGame(0.5f);
+            st.reached = await AccelTo(c, 100f);
+            Vector3 p0 = c.transform.position; float h0 = c.transform.eulerAngles.y; st.v0 = c.SpeedKmh;
+            float t0 = Time.time, last = Time.time;
+            while (c.SpeedKmh > 0.5f && Time.time - t0 < 10f)
+            {
+                Drive(c, -1f, 0f, false);
+                // Sample once per physics step: CarController sets AbsActive in FixedUpdate from the same ground hits.
+                await WaitFixed();
+                float worst = 0f;
+                foreach (var w in c.wheels) if (w.GetGroundHit(out var h)) worst = Mathf.Min(worst, h.forwardSlip);
+                bool fast = c.SpeedKmh > 10f;
+                st.ticks++; if (c.AbsActive) st.absTicks++;
+                if (fast)
+                {
+                    st.ticksFast++; if (c.AbsActive) st.absTicksFast++;
+                    st.minSlipFast = Mathf.Min(st.minSlipFast, worst);
+                    if (worst < -c.absSlip - 0.02f && !c.AbsActive) st.unprotectedTicks++;
+                }
+                st.minSlip = Mathf.Min(st.minSlip, worst);
+                if (fast && worst < -0.5f) st.lockTime += Time.time - last;   // above 10 km/h: slip ratio is meaningless near the stop
+                last = Time.time;
+                if (Vector3.Dot(rb.linearVelocity, c.transform.forward) < 0.3f) break;
+            }
+            st.dist = Vector3.Distance(new Vector3(p0.x, 0, p0.z), new Vector3(c.transform.position.x, 0, c.transform.position.z));
+            st.dHead = Mathf.Abs(Mathf.DeltaAngle(h0, c.transform.eulerAngles.y));
+            st.stopTime = Time.time - t0;
+            // Correct to exactly 100 km/h: d scales with v^2
+            st.d100 = st.dist * Mathf.Pow(100f / Mathf.Max(1f, st.v0), 2f);
+        }
+        finally
+        {
+            Drive(c, 0f, 0f, false); Release(c);
+            c.brakeTorque = brakeWas;
+        }
+        return st;
+    }
+
+    // ---------------- Restart3 (FIX-R1a) ----------------
+    // RaceLoop.Restart() three times in one Play session. After each reload: the static Collider→Surface cache
+    // must not grow (it is cleared on sceneLoaded) and hold no destroyed Colliders; the tracker has every car;
+    // the HUD shows "POS 6/6" (player on the back row) and the text fits its plate.
+    public static async Task<string> Restart3()
+    {
+        RequirePlay();
+        var counts = new List<int>(); int stale = 0; bool posOk = true, fitOk = true; string posTexts = "";
+        float worstFit = 0f;
+        for (int i = 0; i < 3; i++)
+        {
+            Object.FindFirstObjectByType<RaceLoop>().Restart();
+            await Task.Delay(300);
+            await WaitGame(1f);
+            counts.Add(CarController.SurfaceCacheCount);
+            foreach (var col in SurfaceCacheKeys()) if (!col) stale++;
+            var hud = Object.FindFirstObjectByType<RaceHUD>();
+            var tr = Object.FindFirstObjectByType<PositionTracker>();
+            await NextFrame();
+            posTexts += (i > 0 ? "," : "") + hud.PosText;
+            posOk &= tr && tr.CarCount == 6 && hud.PosText == $"POS {tr.PlayerPosition}/{tr.CarCount}";
+            float need = hud.PosTextPreferredWidth, have = hud.PosTextAvailableWidth;
+            worstFit = Mathf.Max(worstFit, need - have);
+            fitOk &= need <= have;
+        }
+        bool noGrowth = counts[2] <= counts[0] && counts[1] <= counts[0];
+        bool pass = noGrowth && stale == 0 && posOk && fitOk;
+        var m = new Json().Add("surfaceCacheCounts", string.Join("/", counts)).Add("staleKeys", stale).Add("posTexts", posTexts)
+            .Add("posOk", posOk).Add("posNeedMinusHavePx", worstFit).Add("fitOk", fitOk);
+        return Result("Restart3", pass, m);
+    }
+
+    static IEnumerable<Collider> SurfaceCacheKeys()
+    {
+        var f = typeof(CarController).GetField("surfaceCache", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        return f != null && f.GetValue(null) is Dictionary<Collider, Surface> d ? new List<Collider>(d.Keys) : new List<Collider>();
     }
 
     // ---------------- ScriptedLap ----------------
@@ -523,6 +612,7 @@ public static class Verify
     }
 
     // ---------------- T04: HUD cluster, engine audio, manual shifting ----------------
+    static async Task WaitFixed() { float f = Time.fixedTime; while (Mathf.Approximately(Time.fixedTime, f)) await Task.Delay(1); }
     static async Task NextFrame() { int f = Time.frameCount; while (Time.frameCount == f) await Task.Delay(1); }
 
     // Hud: full throttle 8 s on the pad (auto box). Gear ≥ 4; HUD gear text == gear every frame; RPM bar fill == Rpm01

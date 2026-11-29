@@ -174,6 +174,20 @@ public class CarController : MonoBehaviour
     public float MaxSteerAt(float speed) =>
         Mathf.Lerp(maxSteerLow, maxSteerHigh, Mathf.Pow(Mathf.Clamp01(speed / Mathf.Max(1f, cfg ? cfg.steerHighSpeed : 50f)), cfg ? cfg.steerSpeedExponent : 0.8f));
 
+    // The cache is keyed by Collider; a scene (re)load destroys them all, so drop the stale keys then.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void HookSurfaceCacheReset()
+    {
+        surfaceCache.Clear();
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded -= ClearSurfaceCache;
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += ClearSurfaceCache;
+    }
+
+    static void ClearSurfaceCache(UnityEngine.SceneManagement.Scene s, UnityEngine.SceneManagement.LoadSceneMode mode) => surfaceCache.Clear();
+
+    /// <summary>Entries in the shared Collider → Surface cache (cleared on every scene load).</summary>
+    public static int SurfaceCacheCount => surfaceCache.Count;
+
     static Surface SurfaceOf(Collider col)
     {
         if (!surfaceCache.TryGetValue(col, out var s))

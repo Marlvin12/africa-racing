@@ -29,8 +29,9 @@ public static class Palette
     public static readonly Color AiIndigo     = Hex("#33507A"); // indigo-dyed adire cloth
     public static readonly Color AiOchre      = Hex("#E08E2B"); // ochre clay
     public static readonly Color AiPlum       = Hex("#7A3B69"); // dusk plum
-    public static readonly Color AiMalachite  = Hex("#1F7A52"); // malachite green
-    public static readonly Color[] AiPaints   = { AiTerracotta, AiIndigo, AiOchre, AiPlum, AiMalachite };
+    public static readonly Color AiMalachite  = Hex("#1F7A52"); // malachite green (unused: reads as the player's teal at distance)
+    public static readonly Color AiZimYellow  = Hex("#FFD200"); // = ZimYellow; replaces malachite on the grid (R1)
+    public static readonly Color[] AiPaints   = { AiTerracotta, AiIndigo, AiOchre, AiPlum, AiZimYellow };
 
     // Zimbabwe flag colours (GAME_DESIGN_PLAN §6.6): RPM bar zones, call-outs, confetti
     public static readonly Color ZimGreen     = Hex("#319B42");

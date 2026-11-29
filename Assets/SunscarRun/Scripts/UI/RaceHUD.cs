@@ -21,7 +21,18 @@ public class RaceHUD : MonoBehaviour
     readonly Image[] rpmSeg = new Image[RpmSegments];
     readonly float[] rpmLit = new float[RpmSegments];
     float absHold, tcsHold;
-    int shownSpeed = -1, shownGear = int.MinValue;
+    int shownSpeed = -1, shownGear = int.MinValue, shownManual = -1;
+    // Last values written to the top texts: strings are rebuilt only when these change (centiseconds for times).
+    int shownLap = -1, shownLaps = -1, shownTime = int.MinValue, shownLeft = int.MinValue, shownBest = int.MinValue;
+    int shownPos = -1, shownCount = -1, shownHint = int.MinValue;
+
+    /// <summary>Text on the race position plate ("POS 3/6"), empty when there is no tracker.</summary>
+    public string PosText => posText ? posText.text : "";
+    /// <summary>Width the position text needs vs the width its plate gives it (preferred &lt;= available means no overflow).</summary>
+    public float PosTextPreferredWidth => posText ? posText.GetPreferredValues(posText.text).x : 0f;
+    public float PosTextAvailableWidth => posText ? posText.rectTransform.rect.width - 24f : 0f;
+
+    static int Centis(float t) => Mathf.RoundToInt(Mathf.Clamp(t, -1e6f, 1e6f) * 100f);
 
     /// <summary>Text in the gear circle ("R", "N", "1".."6").</summary>
     public string GearText => gearText ? gearText.text : "";
@@ -43,7 +54,8 @@ public class RaceHUD : MonoBehaviour
         // Next to it: race position
         if (tracker)
         {
-            var tp = UIKit.Plate(root, new Vector2(0, 1), new Vector2(420, -40), new Vector2(240, 130));
+            // 300 px wide: "POS 6/6" at 54 px bold needs ~250 px plus the 24 px inset (240 overflowed at 1280×720).
+            var tp = UIKit.Plate(root, new Vector2(0, 1), new Vector2(420, -40), new Vector2(300, 130));
             posText = UIKit.Label(tp, "POS -/-", 54, TextAlignmentOptions.TopLeft, new Vector2(24, -12), Palette.CarSecondary, FontStyles.Bold);
             UIKit.Label(tp, "POSITION", 26, TextAlignmentOptions.TopLeft, new Vector2(24, -80), Palette.Accent);
         }
@@ -109,7 +121,8 @@ public class RaceHUD : MonoBehaviour
         var d = car.Drivetrain;
         int gear = car.Gear;
         if (gear != shownGear) { shownGear = gear; gearText.text = GearLabel(gear); }
-        manualText.text = d != null && !d.Automatic ? "M" : "";
+        int manual = d != null && !d.Automatic ? 1 : 0;
+        if (manual != shownManual) { shownManual = manual; manualText.text = manual == 1 ? "M" : ""; }
 
         float rpm01 = car.Rpm01, fill = 0f;
         bool flash = rpm01 > 0.95f && Mathf.Repeat(Time.unscaledTime * 8f, 1f) < 0.5f;
@@ -204,18 +217,33 @@ public class RaceHUD : MonoBehaviour
     void Update()
     {
         if (!loop) return;
-        lapText.text = $"LAP {Mathf.Min(loop.Lap, loop.laps)}/{loop.laps}";
-        timeText.text = RaceLoop.FormatTime(Mathf.Max(0.001f, loop.RaceTime));
+        int lap = Mathf.Min(loop.Lap, loop.laps);
+        if (lap != shownLap || loop.laps != shownLaps) { shownLap = lap; shownLaps = loop.laps; lapText.text = $"LAP {lap}/{loop.laps}"; }
+        float raceT = Mathf.Max(0.001f, loop.RaceTime);
+        int cs = Centis(raceT);
+        if (cs != shownTime) { shownTime = cs; timeText.text = RaceLoop.FormatTime(raceT); }
         float left = loop.TimeLeft;
-        parText.text = $"TIME LEFT {RaceLoop.FormatTime(Mathf.Max(0.001f, left))}";
+        float leftT = Mathf.Max(0.001f, left);
+        cs = Centis(leftT);
+        if (cs != shownLeft) { shownLeft = cs; parText.text = $"TIME LEFT {RaceLoop.FormatTime(leftT)}"; }
         parText.color = left < 15f && loop.State == RaceState.Running
             ? Color.Lerp(Palette.Accent, Palette.Road, Mathf.PingPong(Time.time * 3f, 1f)) : Palette.Accent;
-        bestText.text = $"BEST LAP {RaceLoop.FormatTime(loop.BestLap)}";
-        if (posText) posText.text = $"POS {tracker.PlayerPosition}/{tracker.CarCount}";
+        cs = Centis(loop.BestLap);
+        if (cs != shownBest) { shownBest = cs; bestText.text = $"BEST LAP {RaceLoop.FormatTime(loop.BestLap)}"; }
+        if (posText)
+        {
+            int pos = tracker.PlayerPosition, count = tracker.CarCount;
+            if (pos != shownPos || count != shownCount) { shownPos = pos; shownCount = count; posText.text = $"POS {pos}/{count}"; }
+        }
         UpdateCluster(Time.unscaledDeltaTime);
 
         bool stuck = loop.State == RaceState.Running && loop.StuckSeconds > loop.stuckHintAfter;
-        hintText.text = stuck ? $"Stuck?  Hold  S  to reverse   ·   F  to reset   ({Mathf.CeilToInt(loop.autoResetAfter - loop.StuckSeconds)})" : "";
+        int hint = stuck ? Mathf.CeilToInt(loop.autoResetAfter - loop.StuckSeconds) : int.MinValue;
+        if (hint != shownHint)
+        {
+            shownHint = hint;
+            hintText.text = stuck ? $"Stuck?  Hold  S  to reverse   ·   F  to reset   ({hint})" : "";
+        }
 
         bigTimer -= Time.unscaledDeltaTime;
         bigPunch = Mathf.MoveTowards(bigPunch, 0f, Time.unscaledDeltaTime * 4f);

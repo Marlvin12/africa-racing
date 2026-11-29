@@ -44,6 +44,12 @@ public class PositionTracker : MonoBehaviour
         if (!line) line = FindFirstObjectByType<RacingLine>();
         if (!loop) loop = FindFirstObjectByType<RaceLoop>();
         if (!player && loop) player = loop.car;
+        if (!line)
+        {
+            Debug.LogWarning("PositionTracker: no RacingLine in the scene; standings disabled.", this);
+            enabled = false;
+            return;
+        }
         if (cars.Count == 0) cars.AddRange(FindObjectsByType<CarController>(FindObjectsSortMode.None));
         foreach (var c in cars)
         {
