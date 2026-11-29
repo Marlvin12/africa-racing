@@ -78,6 +78,10 @@ public class CarController : MonoBehaviour
     public bool useExternalInput;
     public float externalThrottle, externalSteer;
     public bool externalHandbrake;
+    [Tooltip("External gear request: +1 = up, -1 = down; consumed (reset to 0) on the next physics step. Switches to manual.")]
+    public int externalShift;
+
+    int pendingShift;   // keyboard / gamepad shift edges collected in Update, applied in FixedUpdate
 
     Rigidbody rb;
     VehicleConfig cfg;   // config, or a default instance when none is assigned
@@ -252,6 +256,7 @@ public class CarController : MonoBehaviour
             drivenRpm += wheels[i].rpm * sh; shareSum += sh;
         }
         drivenRpm /= Mathf.Max(0.01f, shareSum);
+        ApplyShiftRequests();
         float gearboxThrottle = throttle > 0.01f && fwd < -1f ? 0f : throttle;   // rolling backwards on throttle: brake first
         float driveTorque = Drivetrain.Step(dt, drivenRpm, fwd, gearboxThrottle);
         if (speedCap < topSpeed && fwd > 0f) driveTorque *= Mathf.Clamp01(1f - Mathf.Pow(fwd / speedCap, 3f));  // surface cap only
@@ -310,6 +315,35 @@ public class CarController : MonoBehaviour
         UpdateDust();
     }
 
+    // Manual shifting: Q/E or gamepad LB/RB (and externalShift) shift and switch the box to manual; M toggles auto.
+    void ReadShiftInput()
+    {
+        if (!InputEnabled || useExternalInput) return;
+        var kb = Keyboard.current;
+        if (kb != null)
+        {
+            if (kb.eKey.wasPressedThisFrame) pendingShift++;
+            if (kb.qKey.wasPressedThisFrame) pendingShift--;
+            if (kb.mKey.wasPressedThisFrame && Drivetrain != null) Drivetrain.Automatic = !Drivetrain.Automatic;
+        }
+        var gp = Gamepad.current;
+        if (gp != null)
+        {
+            if (gp.rightShoulder.wasPressedThisFrame) pendingShift++;
+            if (gp.leftShoulder.wasPressedThisFrame) pendingShift--;
+        }
+    }
+
+    void ApplyShiftRequests()
+    {
+        int req = pendingShift + externalShift;
+        pendingShift = 0; externalShift = 0;
+        if (req == 0 || Drivetrain == null) return;
+        Drivetrain.Automatic = false;
+        for (; req > 0; req--) Drivetrain.ShiftUp();
+        for (; req < 0; req++) Drivetrain.ShiftDown();
+    }
+
     void AntiRoll(WheelCollider left, WheelCollider right)
     {
         float travelL = 1f, travelR = 1f;
@@ -323,6 +357,7 @@ public class CarController : MonoBehaviour
 
     void Update()
     {
+        ReadShiftInput();
         // Wheel visuals follow the colliders' simulated pose (spin, steer, suspension).
         for (int i = 0; i < 4; i++)
         {

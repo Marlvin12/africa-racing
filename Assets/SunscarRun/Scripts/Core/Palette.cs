@@ -32,6 +32,14 @@ public static class Palette
     public static readonly Color AiMalachite  = Hex("#1F7A52"); // malachite green
     public static readonly Color[] AiPaints   = { AiTerracotta, AiIndigo, AiOchre, AiPlum, AiMalachite };
 
+    // Zimbabwe flag colours (GAME_DESIGN_PLAN §6.6): RPM bar zones, call-outs, confetti
+    public static readonly Color ZimGreen     = Hex("#319B42");
+    public static readonly Color ZimYellow    = Hex("#FFD200");
+    public static readonly Color ZimRed       = Hex("#D40000");
+    public static readonly Color ZimBlack     = Hex("#1C1A1A");
+    public static readonly Color Amber        = Hex("#F29F05"); // ABS / TCS pips
+    public static readonly Color White        = Hex("#FFFFFF"); // neutral tint (sprites/materials keep their own colour)
+
     public static Color Hex(string hex)
     {
         ColorUtility.TryParseHtmlString(hex, out var c);

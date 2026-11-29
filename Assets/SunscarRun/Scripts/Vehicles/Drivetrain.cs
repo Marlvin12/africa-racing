@@ -22,7 +22,8 @@ public class Drivetrain
     /// <summary>(fromGear, toGear) on every gear change.</summary>
     public event Action<int, int> Shifted;
 
-    float cutTimer, lastShiftTime = -10f;
+    float cutTimer, lastShiftTime = -10f, flare;
+    const float FlareDecay = 1000f;
 
     public Drivetrain(VehicleConfig config, float wheelRadius)
     {
@@ -77,9 +78,17 @@ public class Drivetrain
         // launch and idle at rest.
         float road = RoadRpm(Gear, speed);
         float wheelRpm = Mathf.Abs(drivenWheelRpm) * Ratio(Gear) * c.finalDrive;
-        float wheelLocked = road + Mathf.Clamp(wheelRpm - road * 1.2f, 0f, 800f);
+        // The flare decays at FlareDecay rpm/s (slower than road rpm climbs under power) so the note never dips in a gear.
+        flare = Mathf.Max(Mathf.Clamp(wheelRpm - road * 1.2f, 0f, 800f), flare - FlareDecay * dt);
+        float wheelLocked = road + flare;
         float floor = c.idleRpm;
-        if (throttle > 0.01f && Gear == 1 && Mathf.Abs(speed) < c.launchFloorSpeedKmh / 3.6f) floor = Mathf.Lerp(c.idleRpm, c.launchRpm, throttle);
+        // The clutch keeps slipping until road rpm catches the floor, so engine rpm (and the engine note) never falls
+        // while accelerating in 1st.
+        if (throttle > 0.01f && Gear == 1)
+        {
+            float clutch = Mathf.Lerp(c.idleRpm, c.launchRpm, throttle);
+            if (Mathf.Abs(speed) < c.launchFloorSpeedKmh / 3.6f || road < clutch) floor = clutch;
+        }
         float target = Mathf.Clamp(Mathf.Max(wheelLocked, floor), c.idleRpm, c.limiterRpm + 200f);
         Rpm = Mathf.MoveTowards(Rpm, target, c.rpmSlewPerSec * dt);
 
@@ -102,6 +111,6 @@ public class Drivetrain
 
     public void ResetState()
     {
-        Gear = 1; Rpm = config.idleRpm; cutTimer = 0f; Limiter = false;
+        Gear = 1; Rpm = config.idleRpm; cutTimer = 0f; Limiter = false; flare = 0f;
     }
 }

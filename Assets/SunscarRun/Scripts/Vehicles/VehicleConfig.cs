@@ -33,7 +33,7 @@ public class VehicleConfig : ScriptableObject
     public float torqueScale = 0.85f;
     public float drivetrainEfficiency = 0.9f;
     public float idleRpm = 1200f, redlineRpm = 9000f, limiterRpm = 9100f;
-    [Tooltip("Clutch-slip rpm floor under throttle in 1st below launchFloorSpeedKmh")]
+    [Tooltip("Clutch-slip rpm floor under throttle in 1st below launchFloorSpeedKmh, and until road rpm reaches it")]
     public float launchRpm = 3800f, launchFloorSpeedKmh = 20f;
     public float rpmSlewPerSec = 30000f;
 

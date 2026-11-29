@@ -521,4 +521,109 @@ public static class Verify
             .Add("endedPushedWide", lost).Add("aiGripG", c.config ? c.config.aiGripG : 0f);
         return Result("Skidpad", pass, m);
     }
+
+    // ---------------- T04: HUD cluster, engine audio, manual shifting ----------------
+    static async Task NextFrame() { int f = Time.frameCount; while (Time.frameCount == f) await Task.Delay(1); }
+
+    // Hud: full throttle 8 s on the pad (auto box). Gear ≥ 4; HUD gear text == gear every frame; RPM bar fill == Rpm01
+    // ± 0.02; EngineSynth.targetFreq never falls within a gear (> 2 Hz, outside 0.15 s after a shift) and rises across
+    // each completed gear. Then externalShift = +1 must switch to manual and add a gear; -1 takes it back.
+    public static async Task<string> Hud()
+    {
+        RequirePlay();
+        var c = Player();
+        var hud = Object.FindFirstObjectByType<RaceHUD>();
+        var audio = Object.FindFirstObjectByType<RaceAudio>();
+        var dt = c.Drivetrain;
+        dt.Automatic = true;
+        await SettleOnPad(c, PadX - 1980f);
+        int frames = 0, gearMismatch = 0, gearsRising = 0, gearsFalling = 0;
+        float maxFillErr = 0f, maxDropHz = 0f, lastShiftT = Time.time, maxSquealGain = 0f, maxEngineGain = 0f;
+        float gearStartF = -1f, gearMaxF = 0f, gearLastF = 0f; int gearNow = dt.Gear;
+        bool shiftLightSeen = false; string firstMismatch = "", dropAt = "";
+        var rises = new List<string>();
+        try
+        {
+            float t0 = Time.time;
+            while (Time.time - t0 < 8f)
+            {
+                Drive(c, 1f, HoldLaneSteer(c), false);
+                await NextFrame();
+                frames++;
+                string want = RaceHUD.GearLabel(c.Gear);
+                if (hud.GearText != want) { gearMismatch++; if (firstMismatch == "") firstMismatch = $"{hud.GearText}!={want}"; }
+                maxFillErr = Mathf.Max(maxFillErr, Mathf.Abs(hud.RpmBarFill - c.Rpm01));
+                shiftLightSeen |= hud.ShiftLightOn;
+                maxSquealGain = Mathf.Max(maxSquealGain, audio.Squeal.targetGain);
+                maxEngineGain = Mathf.Max(maxEngineGain, audio.Engine.Gain);
+                float f = audio.Engine.targetFreq;
+                if (c.Gear != gearNow)
+                {
+                    if (gearStartF >= 0f) { rises.Add($"g{gearNow}:{gearStartF:0}>{gearLastF:0}"); if (gearLastF > gearStartF + 20f) gearsRising++; else gearsFalling++; }
+                    gearNow = c.Gear; lastShiftT = Time.time; gearStartF = -1f;
+                }
+                if (Time.time - lastShiftT > 0.15f)
+                {
+                    if (gearStartF < 0f) { gearStartF = f; gearMaxF = f; }
+                    if (gearMaxF - f > maxDropHz) { maxDropHz = gearMaxF - f; dropAt = $"g{c.Gear}@{c.SpeedKmh:0}kmh {gearMaxF:0}>{f:0}"; }
+                    gearMaxF = Mathf.Max(gearMaxF, f); gearLastF = f;
+                }
+            }
+        }
+        finally { }
+        int gearAfter8 = c.Gear;
+        // Manual: +1 then -1 through externalShift (throttle still held)
+        int g0 = c.Gear;
+        c.externalShift = 1;
+        await WaitGame(0.05f, () => Drive(c, 1f, HoldLaneSteer(c), false));
+        await NextFrame();
+        int g1 = c.Gear; bool manual = !dt.Automatic; string hudAfterUp = hud.GearText;
+        c.externalShift = -1;
+        await WaitGame(0.05f, () => Drive(c, 1f, HoldLaneSteer(c), false));
+        int g2 = c.Gear;
+        dt.Automatic = true;
+        Drive(c, 0f, 0f, false); Release(c);
+        bool pass = gearAfter8 >= 4 && gearMismatch == 0 && maxFillErr <= 0.02f && maxDropHz <= 2f && gearsRising >= 3 && gearsFalling == 0
+            && g1 == g0 + 1 && manual && hudAfterUp == RaceHUD.GearLabel(g1) && g2 == g0;
+        var m = new Json().Add("frames", frames).Add("gearAfter8s", gearAfter8).Add("gearTextMismatches", gearMismatch).Add("firstMismatch", firstMismatch)
+            .Add("maxRpmFillErr", maxFillErr).Add("maxInGearFreqDropHz", maxDropHz).Add("dropAt", dropAt).Add("gearsRising", gearsRising).Add("gearsFalling", gearsFalling)
+            .Add("freqPerGear", string.Join(" ", rises)).Add("shiftLightSeen", shiftLightSeen)
+            .Add("manualUp", $"{g0}>{g1}").Add("manualDown", $"{g1}>{g2}").Add("manualMode", manual).Add("hudAfterUp", hudAfterUp)
+            .Add("maxEngineGain", maxEngineGain).Add("maxSquealGain", maxSquealGain);
+        return Result("Hud", pass, m);
+    }
+
+    // HudShot: restart, start the race and drive the track (pure pursuit at 34 m/s) for 6 s, then leave a gentle
+    // throttle on so `capture game_view` shows a live cluster. Call ReleasePlayer afterwards.
+    public static async Task<string> HudShot()
+    {
+        RequirePlay();
+        Object.FindFirstObjectByType<RaceLoop>().Restart();
+        await Task.Delay(300);
+        await WaitGame(1f);
+        var loop = Object.FindFirstObjectByType<RaceLoop>();
+        var line = Object.FindFirstObjectByType<RacingLine>();
+        var c = loop.car;
+        loop.StartRace();
+        while (loop.State == RaceState.Countdown) await Task.Delay(10);
+        int hint = -1; float t0 = Time.time;
+        while (Time.time - t0 < 6f)
+        {
+            float prog = line.Progress(c.transform.position, ref hint);
+            float v = Mathf.Max(0f, c.Speed), L = 8f + 0.6f * v;
+            Vector3 local = c.transform.InverseTransformPoint(line.PointAtDistance(prog + L));
+            float steerDeg = Mathf.Atan2(2f * 2.46f * Mathf.Sin(Mathf.Atan2(local.x, local.z)), L) * Mathf.Rad2Deg;
+            Drive(c, Mathf.Clamp((34f - v) * 0.3f, -1f, 1f), Mathf.Clamp(steerDeg / c.MaxSteerAngle, -1f, 1f), false);
+            await Task.Delay(5);
+        }
+        var hud = Object.FindFirstObjectByType<RaceHUD>();
+        return Result("HudShot", true, new Json().Add("kmh", c.SpeedKmh).Add("gear", hud.GearText).Add("rpm01", c.Rpm01).Add("fill", hud.RpmBarFill));
+    }
+
+    public static string ReleasePlayer()
+    {
+        var c = Player();
+        Drive(c, 0f, 0f, false); Release(c);
+        return Result("ReleasePlayer", true, new Json());
+    }
 }

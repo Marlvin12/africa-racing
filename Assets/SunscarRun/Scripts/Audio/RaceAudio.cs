@@ -1,18 +1,27 @@
 using UnityEngine;
 
-// Procedural audio so the first build is never silent: an engine whose pitch follows
-// speed, plus synthesized race cues (countdown beeps, checkpoint ding, lap fanfare, fail).
+// Procedural audio so the build is never silent: the player's RPM-driven engine (EngineSynth, f0 = rpm / 20, shift duck,
+// downshift blip, overrun crackle, limiter chop), a tyre-squeal layer from wheel slip (TyreSquealSynth), and
+// synthesized race cues (countdown beeps, checkpoint ding, lap fanfare, fail). Gains go through AudioMix.
 public class RaceAudio : MonoBehaviour
 {
     public RaceLoop loop;
     public CarController car;
-    [Range(0f, 1f)] public float engineVolume = 0.35f;
+    [Range(0f, 2f)] public float engineTrim = 1f;
+    [Range(0f, 2f)] public float squealTrim = 1f;
     [Range(0f, 1f)] public float sfxVolume = 0.6f;
 
     AudioSource sfx;
     AudioClip beep, go, ding, lap, win, fail;
 
     EngineSynth engine;
+    TyreSquealSynth squeal;
+    Drivetrain drivetrain;
+    float blipTimer, prevThrottle;
+    const float BlipTime = 0.08f, BlipRpm = 400f;
+
+    public EngineSynth Engine => engine;
+    public TyreSquealSynth Squeal => squeal;
 
     void Awake()
     {
@@ -23,6 +32,12 @@ public class RaceAudio : MonoBehaviour
         engineSrc.playOnAwake = false; engineSrc.loop = true; engineSrc.spatialBlend = 0f;
         engine = engineGo.AddComponent<EngineSynth>();
         engineSrc.Play(); // drives OnAudioFilterRead
+        var squealGo = new GameObject("Tyre Squeal Synth");
+        squealGo.transform.SetParent(transform, false);
+        var squealSrc = squealGo.AddComponent<AudioSource>();
+        squealSrc.playOnAwake = false; squealSrc.loop = true; squealSrc.spatialBlend = 0f;
+        squeal = squealGo.AddComponent<TyreSquealSynth>();
+        squealSrc.Play();
         sfx = gameObject.AddComponent<AudioSource>();
         sfx.playOnAwake = false; sfx.spatialBlend = 0f;
 
@@ -52,6 +67,24 @@ public class RaceAudio : MonoBehaviour
         loop.StateChanged -= OnState;
     }
 
+    void Start()
+    {
+        drivetrain = car ? car.Drivetrain : null;
+        if (drivetrain != null) drivetrain.Shifted += OnShift;
+    }
+
+    void OnDestroy()
+    {
+        if (drivetrain != null) drivetrain.Shifted -= OnShift;
+    }
+
+    void OnShift(int from, int to)
+    {
+        bool up = to > from && from > 0;
+        engine.TriggerShift(up);
+        if (to < from && to > 0) blipTimer = BlipTime;   // throttle blip on downshifts
+    }
+
     void OnTick(int t) => sfx.PlayOneShot(t == 0 ? go : beep, sfxVolume);
     void OnCheckpoint(int i) => sfx.PlayOneShot(ding, sfxVolume);
     void OnLap(int n, float t) { if (n < loop.laps) sfx.PlayOneShot(lap, sfxVolume); }
@@ -65,12 +98,32 @@ public class RaceAudio : MonoBehaviour
     void Update()
     {
         if (!car) return;
-        float s = car.Speed01;
-        // Fake gears: pitch climbs within a gear, drops a little at each shift.
-        float gearPos = s * 4.2f;
-        float inGear = gearPos - Mathf.Floor(gearPos);
-        engine.targetFreq = 42f + s * 70f + inGear * 26f;
-        engine.targetGain = (loop && loop.Paused) ? 0f : engineVolume * (0.35f + 0.45f * s + 0.2f * Mathf.Abs(car.Throttle));
+        bool paused = loop && loop.Paused;
+        float rpm = car.Rpm;
+        if (blipTimer > 0f)
+        {
+            rpm += BlipRpm * Mathf.Sin(Mathf.PI * (1f - blipTimer / BlipTime));
+            blipTimer -= Time.deltaTime;
+        }
+        float thr = Mathf.Clamp01(car.Throttle);
+        if (prevThrottle > 0.5f && thr < 0.05f && car.Rpm > 6000f) engine.TriggerOverrun();
+        prevThrottle = thr;
+
+        engine.targetFreq = rpm / EngineSynth.RpmPerHz;
+        engine.throttle = thr;
+        engine.limiter = drivetrain != null && drivetrain.Limiter;
+        float bus = AudioMix.Master * AudioMix.Sfx;
+        engine.targetGain = paused ? 0f : bus * AudioMix.Engine * engineTrim * (0.6f + 0.4f * car.Rpm01);
+
+        // Squeal from the largest tyre slip (sideways, or forward under wheelspin / lock)
+        float slip = 0f;
+        foreach (var w in car.wheels)
+            if (w && w.GetGroundHit(out var h)) slip = Mathf.Max(slip, Mathf.Abs(h.sidewaysSlip), Mathf.Abs(h.forwardSlip) * 0.75f);
+        float slipAmt = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.25f, 0.7f, slip));
+        float speedFactor = Mathf.Clamp01(Mathf.Abs(car.Speed) / 8f);
+        squeal.targetGain = paused ? 0f : bus * 0.5f * squealTrim * slipAmt * speedFactor;
+        squeal.slip01 = slipAmt;
+        squeal.absChirp = !paused && car.AbsActive && Mathf.Abs(car.Speed) > 3f;
     }
 
     AudioClip Tone(string name, float[] notes, float length, bool square = false)

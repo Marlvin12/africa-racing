@@ -619,8 +619,11 @@ public static class BuildScene
         return car;
     }
 
+    static Material dustMat;   // one shared asset: re-saving it per car deleted the previous cars' material (magenta dust)
+
     static Material DustMaterial()
     {
+        if (dustMat) return dustMat;
         var sh = Shader.Find("Universal Render Pipeline/Particles/Unlit");
         if (!sh) throw new System.Exception("URP particle shader missing");
         var m = new Material(sh) { name = "Dust" };
@@ -634,7 +637,7 @@ public static class BuildScene
             float d = Vector2.Distance(new Vector2(x, y), new Vector2(15.5f, 15.5f)) / 16f;
             return new Color(1, 1, 1, Mathf.Clamp01(1f - d) * Mathf.Clamp01(1f - d));
         }));
-        return Save(m, "Dust");
+        return dustMat = Save(m, "Dust");
     }
 
     // ================= lighting =================
