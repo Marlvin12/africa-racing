@@ -185,8 +185,8 @@ public class RewindSystem : MonoBehaviour
         bool avail = Available;
         if (avail != wasAvailable) { wasAvailable = avail; Changed?.Invoke(); }
 
-        var kb = Keyboard.current; var gp = Gamepad.current;
-        bool down = (kb != null && kb.backspaceKey.isPressed) || (gp != null && gp.buttonEast.isPressed);
+        SunscarInput.Ensure();
+        bool down = SunscarInput.Rewind.IsPressed();   // D6: Driving/Rewind (Backspace / pad B)
         bool pressed = down && !held;
         held = down;
 

@@ -474,33 +474,9 @@ public class MainMenu : MonoBehaviour
     // ================= input =================
     void Update()
     {
-        var kb = Keyboard.current; var gp = Gamepad.current;
-        int dy = 0, dx = 0; bool submit = false, back = false, tabL = false, tabR = false, viewKey = false, revHeld = false;
         bool garage = Current == Screen.Garage;
-        if (kb != null)
-        {
-            if (kb.upArrowKey.wasPressedThisFrame || (!garage && kb.wKey.wasPressedThisFrame)) dy = -1;
-            if (kb.downArrowKey.wasPressedThisFrame || (!garage && kb.sKey.wasPressedThisFrame)) dy = 1;
-            if (kb.leftArrowKey.wasPressedThisFrame || kb.aKey.wasPressedThisFrame) dx = -1;
-            if (kb.rightArrowKey.wasPressedThisFrame || kb.dKey.wasPressedThisFrame) dx = 1;
-            submit |= kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame;
-            back |= kb.escapeKey.wasPressedThisFrame || kb.backspaceKey.wasPressedThisFrame;
-            tabL |= kb.qKey.wasPressedThisFrame; tabR |= kb.eKey.wasPressedThisFrame;
-            viewKey |= kb.cKey.wasPressedThisFrame;
-            revHeld |= kb.wKey.isPressed;
-        }
-        if (gp != null)
-        {
-            if (gp.dpad.up.wasPressedThisFrame) dy = -1;
-            if (gp.dpad.down.wasPressedThisFrame) dy = 1;
-            if (gp.dpad.left.wasPressedThisFrame) dx = -1;
-            if (gp.dpad.right.wasPressedThisFrame) dx = 1;
-            submit |= gp.buttonSouth.wasPressedThisFrame || gp.startButton.wasPressedThisFrame;
-            back |= gp.buttonEast.wasPressedThisFrame;
-            tabL |= gp.leftShoulder.wasPressedThisFrame; tabR |= gp.rightShoulder.wasPressedThisFrame;
-            viewKey |= gp.buttonNorth.wasPressedThisFrame;
-            revHeld |= gp.rightTrigger.ReadValue() > 0.3f;
-        }
+        var mf = SunscarInput.ReadMenu(garage);   // D6: SunscarControls UI map (empty while a rebind is listening)
+        int dy = mf.dy, dx = mf.dx; bool submit = mf.submit, back = mf.back, tabL = mf.tabL, tabR = mf.tabR, viewKey = mf.view, revHeld = mf.revHeld;
         UIInputMode.Poll();
         if (splashT >= 0f && (submit || back) && Time.unscaledTime - splashT > 0.8f) { EndSplash(); submit = back = false; }
         if (Current == Screen.Title && (dy != 0 || dx != 0)) { dy = dx = 0; }
@@ -596,7 +572,7 @@ public class MainMenu : MonoBehaviour
                 if (garageOneShot) { var c = Resources.Load<AudioClip>("UI/Engine/oga_ggbotnet_car_engine_start_up"); if (c) garageOneShot.PlayOneShot(c, 0.55f * AudioMix.Sfx); }
                 break;
             case Screen.Settings:
-                hints.SetHints((KeyHintBar.Act.Select, "SELECT"), (KeyHintBar.Act.Back, "BACK"), (KeyHintBar.Act.TabLeft, ""), (KeyHintBar.Act.TabRight, "TAB"), (KeyHintBar.Act.NavigateH, "CHANGE"));
+                SettingsHints();
                 SetTab(settingsTab, false);
                 break;
             case Screen.Credits:
@@ -1101,15 +1077,51 @@ public class MainMenu : MonoBehaviour
         Choice(1, "CAMERA", "The camera a race starts in (C switches during a race).", () => "‹  " + CamNames[Mathf.Clamp(PlayerPrefs.GetInt(CameraController.PrefKey, 0), 0, 2)] + "  ›",
                d => { int c = (PlayerPrefs.GetInt(CameraController.PrefKey, 0) + d + CamNames.Length) % CamNames.Length; PlayerPrefs.SetInt(CameraController.PrefKey, c); PlayerPrefs.Save(); });
         Choice(1, "CAMERA SHAKE", "Shake on big hits and boost.", () => GameSettings.CameraShake ? "ON" : "OFF", d => GameSettings.CameraShake = !GameSettings.CameraShake);
-        Choice(2, "STEER", "A / D  or  ← / →  ·  left stick", () => "A D  ·  ← →", null);
-        Choice(2, "THROTTLE / BRAKE", "W / S  or  ↑ / ↓  ·  RT / LT", () => "W S  ·  ↑ ↓", null);
-        Choice(2, "BOOST · HANDBRAKE", "SUNSCAR BOOST and handbrake", () => "SHIFT  ·  SPACE", null);
-        Choice(2, "CAMERA · RESET · PAUSE", "Switch camera, reset to the road, pause", () => "C  ·  F  ·  ESC", null);
-        Choice(2, "REMAP", "Rebinding arrives with the input-actions rework.", () => "COMING SOON", null, true);
-        Choice(3, "ABS", "Anti-lock brakes: keep steering under heavy braking.", () => GameSettings.Abs ? "ON" : "OFF", d => GameSettings.Abs = !GameSettings.Abs);
-        Choice(3, "GEARBOX", "Automatic, or manual with Q / E (M toggles in a race).", () => GameSettings.AutoGearbox ? "‹  AUTO  ›" : "‹  MANUAL  ›", d => GameSettings.AutoGearbox = !GameSettings.AutoGearbox);
-        Choice(3, "TRACTION CONTROL", "Always on in this build.", () => "ON", null, true);
-        Choice(3, "RACING LINE", "Coming with the assists pass.", () => "COMING SOON", null, true);
+        // ---- CONTROLS (tab 2, D6): one row per remappable action; SUBMIT rebinds the last-used family's slot ----
+        foreach (var rr in SunscarInput.Rows)
+        {
+            var row = rr;
+            Choice(2, row.label, row.desc + "  SUBMIT, then press the new key or button (Esc / Start cancels).",
+                   () => SunscarInput.Rebinding && rebindLabel == row.label ? "PRESS A KEY…" : SunscarInput.RowText(row), null, false,
+                   () =>
+                   {
+                       rebindLabel = row.label;
+                       if (SunscarInput.StartRebind(row, SunscarInput.SlotFor(UIInputMode.Current), ok => { rebindLabel = null; UISfx.Play(ok ? UISfx.Cue.Confirm : UISfx.Cue.Back); SettingsHints(); Refresh(); }))
+                           hints.SetHints((KeyHintBar.Act.Back, "CANCEL"));
+                       Refresh();
+                   });
+        }
+        Slider(2, "STEER DEADZONE", "Pad stick: how far it moves before the car steers.", () => ControlSettings.DeadzoneStep, v => ControlSettings.DeadzoneStep = v);
+        Slider(2, "STEER CURVE", "Pad stick: left is linear, right is gentler near the centre.", () => ControlSettings.CurveStep, v => ControlSettings.CurveStep = v);
+        Slider(2, "KEYBOARD STEER SPEED", "How fast keys turn the wheel and let it return.", () => ControlSettings.KeyboardSteerStep, v => ControlSettings.KeyboardSteerStep = v);
+        Slider(2, "RUMBLE", "Controller vibration on kerbs, ABS, slides and impacts.", () => ControlSettings.RumbleStep, v => ControlSettings.RumbleStep = v);
+        Choice(2, "BOOST MODE", "Hold the button, or tap to switch boost on and off.", () => ControlSettings.NitroToggle ? "‹  TOGGLE  ›" : "‹  HOLD  ›", d => ControlSettings.NitroToggle = !ControlSettings.NitroToggle);
+        Choice(2, "HANDBRAKE MODE", "Hold the button, or tap to lock and tap again to release.", () => ControlSettings.HandbrakeToggle ? "‹  TOGGLE  ›" : "‹  HOLD  ›", d => ControlSettings.HandbrakeToggle = !ControlSettings.HandbrakeToggle);
+        if (SunscarInput.WheelConnected)
+        {
+            foreach (var rr in SunscarInput.Rows) if (rr.wheel)
+            {
+                var row = rr;
+                Choice(2, "WHEEL: " + row.label, "Press SUBMIT, then move the wheel / pedal / paddle.", () => SunscarInput.Rebinding && rebindLabel == row.label ? "MOVE IT…" : SunscarInput.BindingText(row, SunscarInput.Slot.Wheel), null, false,
+                       () => { rebindLabel = row.label; SunscarInput.StartRebind(row, SunscarInput.Slot.Wheel, ok => { rebindLabel = null; Refresh(); }); Refresh(); });
+            }
+            Choice(2, "THROTTLE PEDAL RANGE", "Flip this if the car accelerates with the pedal up.", () => "‹  " + SunscarInput.GetPedalRange(SunscarInput.Throttle).ToString().ToUpperInvariant() + "  ›",
+                   d => SunscarInput.SetPedalRange(SunscarInput.Throttle, (SunscarInput.PedalRange)(((int)SunscarInput.GetPedalRange(SunscarInput.Throttle) + d + 3) % 3)));
+            Choice(2, "BRAKE PEDAL RANGE", "Flip this if the car brakes with the pedal up.", () => "‹  " + SunscarInput.GetPedalRange(SunscarInput.Brake).ToString().ToUpperInvariant() + "  ›",
+                   d => SunscarInput.SetPedalRange(SunscarInput.Brake, (SunscarInput.PedalRange)(((int)SunscarInput.GetPedalRange(SunscarInput.Brake) + d + 3) % 3)));
+        }
+        Choice(2, "RESET CONTROLS", "Default keys, buttons and control settings.", () => "›", null, false, () => { SunscarInput.ResetBindings(); ControlSettings.ResetDefaults(); Refresh(); });
+
+        // ---- ASSISTS (tab 3, D6) ----
+        Choice(3, "PRESET", "Beginner: every aid and the full racing line. Standard: ABS, TCS, stability. Pro: none.", () => "‹  " + AssistSettings.PresetNames[(int)AssistSettings.Preset] + "  ›", d => AssistSettings.StepPreset(d));
+        Choice(3, "ABS", "Anti-lock brakes: keep steering under heavy braking.", () => AssistSettings.Abs ? "ON" : "OFF", d => AssistSettings.Abs = !AssistSettings.Abs);
+        Choice(3, "TRACTION CONTROL", "Cuts wheelspin on throttle.", () => AssistSettings.Tcs ? "ON" : "OFF", d => AssistSettings.Tcs = !AssistSettings.Tcs);
+        Choice(3, "STABILITY", "Counter-steer and yaw damping that catch a slide.", () => "‹  " + AssistSettings.LevelNames[AssistSettings.Stability] + "  ›", d => AssistSettings.Stability = (AssistSettings.Stability + d + 3) % 3);
+        Choice(3, "STEERING ASSIST", "Nudges the car away from the edge of the road.", () => "‹  " + AssistSettings.LevelNames[AssistSettings.SteeringAssist] + "  ›", d => AssistSettings.SteeringAssist = (AssistSettings.SteeringAssist + d + 3) % 3);
+        Choice(3, "BRAKING ASSIST", "Brakes for you when you arrive at a corner too fast.", () => AssistSettings.BrakingAssist ? "ON" : "OFF", d => AssistSettings.BrakingAssist = !AssistSettings.BrakingAssist);
+        Choice(3, "GEARBOX", "Automatic, or manual with Q / E (M toggles in a race).", () => AssistSettings.AutoGearbox ? "‹  AUTO  ›" : "‹  MANUAL  ›", d => AssistSettings.AutoGearbox = !AssistSettings.AutoGearbox);
+        Choice(3, "RACING LINE", "Green: go. Yellow: lift. Red: brake.", () => "‹  " + AssistSettings.LineNames[(int)AssistSettings.Line] + "  ›", d => AssistSettings.Line = (LineMode)(((int)AssistSettings.Line + d + 3) % 3));
+        Choice(3, "LINE COLOURS", "Colour-safe: blue, yellow, orange, and a wider red zone.", () => AssistSettings.LineColourSafe ? "‹  COLOUR-SAFE  ›" : "‹  STANDARD  ›", d => AssistSettings.LineColourSafe = !AssistSettings.LineColourSafe);
         Choice(4, "VIEW CREDITS", "Everyone whose work is in Sunscar Run.", () => "›", null, false, () => Show(Screen.Credits));
 
         int[] perTab = new int[SettingTabs.Length];
@@ -1146,6 +1158,9 @@ public class MainMenu : MonoBehaviour
         return tabRows;
     }
     readonly List<SRow> tabRows = new List<SRow>();
+    const int SettingsVisibleRows = 9;
+    void SettingsHints() => hints.SetHints((KeyHintBar.Act.Select, "SELECT"), (KeyHintBar.Act.Back, "BACK"), (KeyHintBar.Act.TabLeft, ""), (KeyHintBar.Act.TabRight, "TAB"), (KeyHintBar.Act.NavigateH, "CHANGE"));
+    string rebindLabel;   // the CONTROLS row whose rebind is listening (shows "PRESS A KEY…")
 
     void SetTab(int t, bool sound = true)
     {
@@ -1306,9 +1321,13 @@ public class MainMenu : MonoBehaviour
             tabTexts[i].color = on ? PaletteUI.TextOnLight : PaletteUI.TextDim;
         }
         var rows = TabRows();
+        int first = Mathf.Clamp(Selection - (SettingsVisibleRows - 1), 0, Mathf.Max(0, rows.Count - SettingsVisibleRows));
         for (int i = 0; i < rows.Count; i++)
         {
             var r = rows[i]; bool sel = i == Selection;
+            bool shown = i >= first && i < first + SettingsVisibleRows;   // D6: the CONTROLS tab scrolls (≈ 21 rows)
+            r.row.bg.gameObject.SetActive(shown);
+            var p = r.row.rt.anchoredPosition; p.y = -250f - (i - first) * 76f; r.row.rt.anchoredPosition = p;
             r.row.Set(sel);
             r.row.value.text = r.value != null ? r.value() : "";
             if (r.segs != null)

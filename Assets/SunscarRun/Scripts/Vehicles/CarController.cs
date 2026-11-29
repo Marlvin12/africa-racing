@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 // GT car on Unity's built-in WheelCollider (PhysX vehicle wheels), set up the standard way:
 // explicit low centre of mass, tyre force near CoM height (forceAppPointDistance), anti-roll
@@ -30,6 +29,10 @@ public class CarController : MonoBehaviour
     public float absSlip = 0.35f;           // just under the forward-friction extremum (0.4)
     public float absRelease = 0.35f;
     public bool abs = true;
+    [Tooltip("D6 assist: traction control on this car (AND-ed with VehicleConfig.tcs). AssistSettings sets it on the player.")]
+    public bool tractionControl = true;
+    [Tooltip("D6 assist: counter-steer + yaw-damping strength, 0 = off (VehicleConfig.stabiliser must be on)")]
+    [Range(0f, 1f)] public float stabiliserScale = 1f;
     public float handbrakeTorque = 5000f;   // rear wheels
     public float reverseSpeed = 9.5f;
     public float coastBrake = 120f;         // engine braking per wheel when off throttle
@@ -86,6 +89,17 @@ public class CarController : MonoBehaviour
     public int externalShift;
 
     int pendingShift;   // keyboard / gamepad shift edges collected in Update, applied in FixedUpdate
+
+    DriverInput driver;
+    /// <summary>D6: the player's Input System reader (added on first use; AI and tests use the external input instead).</summary>
+    public DriverInput Driver
+    {
+        get
+        {
+            if (!driver) { driver = GetComponent<DriverInput>(); if (!driver) driver = gameObject.AddComponent<DriverInput>(); }
+            return driver;
+        }
+    }
 
     Rigidbody rb;
     VehicleConfig cfg;   // config, or a default instance when none is assigned
@@ -154,23 +168,10 @@ public class CarController : MonoBehaviour
             throttle = externalThrottle; steerIn = externalSteer; handbrake = externalHandbrake;
             return;
         }
-        throttle = 0f; steerIn = 0f; handbrake = false;
-        var kb = Keyboard.current;
-        if (kb != null)
-        {
-            if (kb.wKey.isPressed || kb.upArrowKey.isPressed) throttle += 1f;
-            if (kb.sKey.isPressed || kb.downArrowKey.isPressed) throttle -= 1f;
-            if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) steerIn += 1f;
-            if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) steerIn -= 1f;
-            handbrake |= kb.spaceKey.isPressed;
-        }
-        var gp = Gamepad.current;
-        if (gp != null)
-        {
-            throttle += gp.rightTrigger.ReadValue() - gp.leftTrigger.ReadValue();
-            steerIn += gp.leftStick.ReadValue().x;
-            handbrake |= gp.buttonSouth.isPressed;
-        }
+        var d = Driver;   // D6: SunscarInput Driving map (curve, assists, hold/toggle) via DriverInput
+        throttle = d.Throttle - d.Brake;
+        steerIn = d.Steer;
+        handbrake = d.Handbrake;
         throttle = Mathf.Clamp(throttle, -1f, 1f);
         steerIn = Mathf.Clamp(steerIn, -1f, 1f);
     }
@@ -224,13 +225,15 @@ public class CarController : MonoBehaviour
 
         // Steering: keyboard-style smoothing (faster back to centre), speed-sensitive lock, counter-steer assist.
         bool toCentre = Mathf.Abs(steerIn) < Mathf.Abs(steer) && Mathf.Sign(steerIn) == Mathf.Sign(steer) || Mathf.Abs(steerIn) < 0.01f;
-        steer = Mathf.MoveTowards(steer, steerIn, (toCentre ? cfg.steerReturnSpeed : steerSpeed) * dt);
+        float rateIn = steerSpeed, rateOut = cfg.steerReturnSpeed;
+        if (!useExternalInput && driver) driver.SteerRates(ref rateIn, ref rateOut);   // D6: pad / wheel slew fast, keyboard × setting
+        steer = Mathf.MoveTowards(steer, steerIn, (toCentre ? rateOut : rateIn) * dt);
         float steerCmd = steer;
         StabiliserActive = false;
         float beta = Mathf.Abs(SlipAngleDeg);
-        if (cfg.stabiliser && Grounded && beta > cfg.stabSlipDeg && kmh > cfg.stabMinSpeedKmh)
+        if (cfg.stabiliser && stabiliserScale > 0f && Grounded && beta > cfg.stabSlipDeg && kmh > cfg.stabMinSpeedKmh)
         {
-            float scale = handbrake ? cfg.handbrakeStabiliserScale : 1f;
+            float scale = (handbrake ? cfg.handbrakeStabiliserScale : 1f) * stabiliserScale;
             // velocity to the right (β > 0) → steer right, toward the velocity direction
             steerCmd = Mathf.Clamp(steerCmd + Mathf.Sign(SlipAngleDeg) * Mathf.Clamp01(beta / cfg.stabFullDeg) * cfg.stabSteer * scale, -1f, 1f);
             rb.AddTorque(transform.up * (-Vector3.Dot(rb.angularVelocity, transform.up) * rb.mass * cfg.stabYawDamp * scale));
@@ -296,7 +299,7 @@ public class CarController : MonoBehaviour
             float t = driveTorque * share;
             bool hit = wheels[i].GetGroundHit(out var h);
             // TCS: trim drive on a wheel that's spinning up
-            if (cfg.tcs && hit && Mathf.Abs(t) > 0f && Mathf.Abs(h.forwardSlip) > tractionSlip) { t *= cfg.tractionCut; tcsNow = true; }
+            if (cfg.tcs && tractionControl && hit && Mathf.Abs(t) > 0f && Mathf.Abs(h.forwardSlip) > tractionSlip) { t *= cfg.tractionCut; tcsNow = true; }
             wheels[i].motorTorque = t;
             // Service brake split front/rear (brake is the per-wheel average); ABS-lite releases a locking wheel.
             float b = brake * 2f * (rear ? 1f - frontBrakeShare : frontBrakeShare);
@@ -339,20 +342,10 @@ public class CarController : MonoBehaviour
     // Manual shifting: Q/E or gamepad LB/RB (and externalShift) shift and switch the box to manual; M toggles auto.
     void ReadShiftInput()
     {
-        if (!InputEnabled || useExternalInput) return;
-        var kb = Keyboard.current;
-        if (kb != null)
-        {
-            if (kb.eKey.wasPressedThisFrame) pendingShift++;
-            if (kb.qKey.wasPressedThisFrame) pendingShift--;
-            if (kb.mKey.wasPressedThisFrame && Drivetrain != null) Drivetrain.Automatic = !Drivetrain.Automatic;
-        }
-        var gp = Gamepad.current;
-        if (gp != null)
-        {
-            if (gp.rightShoulder.wasPressedThisFrame) pendingShift++;
-            if (gp.leftShoulder.wasPressedThisFrame) pendingShift--;
-        }
+        if (!InputEnabled || useExternalInput) { if (driver) { driver.ConsumeShift(); driver.ConsumeToggleAuto(); } return; }
+        var d = Driver;   // D6: ShiftUp / ShiftDown / ToggleAuto actions (E / Q / M, RB / LB / D-pad right)
+        pendingShift += d.ConsumeShift();
+        if (d.ConsumeToggleAuto() && Drivetrain != null) Drivetrain.Automatic = !Drivetrain.Automatic;
     }
 
     void ApplyShiftRequests()

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
 public enum RaceState { Ready, Countdown, Running, Finished }
@@ -125,7 +124,7 @@ public class RaceManager : MonoBehaviour
             if (r.isPlayer || (car && r.GetComponent<CarController>() == car)) PlayerRacer = r;
         }
         if (!car && PlayerRacer) car = PlayerRacer.GetComponent<CarController>();
-        GameSettings.ApplyAssists(car);   // D2 Settings → Assists (only when the player changed them)
+        RaceControls.Attach(this, car);   // D6: DriverInput, rumble, braking line, look-back + AssistSettings (supersedes GameSettings.ApplyAssists)
         if (car && GameSession.Paint.HasValue)
         {
             var paint = car.GetComponent<CarPaint>();
@@ -225,25 +224,21 @@ public class RaceManager : MonoBehaviour
 
     void Update()
     {
-        var kb = Keyboard.current; var gp = Gamepad.current;
+        // D6: SunscarInput actions. Pad Start pauses while racing and restarts once finished (as before).
+        SunscarInput.Ensure();
         bool over = State == RaceState.Finished;
-        bool startPressed = (kb != null && (kb.enterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame))
-                            || (gp != null && gp.buttonSouth.wasPressedThisFrame);
-        bool restartPressed = (kb != null && kb.rKey.wasPressedThisFrame) || (gp != null && gp.startButton.wasPressedThisFrame && over);
-        bool pausePressed = (kb != null && kb.escapeKey.wasPressedThisFrame) || (gp != null && gp.startButton.wasPressedThisFrame && !over);
-        bool resetCar = (kb != null && kb.fKey.wasPressedThisFrame) || (gp != null && gp.buttonNorth.wasPressedThisFrame);
+        bool startPressed = SunscarInput.Submit.WasPressedThisFrame();                       // Enter / Space / pad A
+        bool padStart = SunscarInput.PressedByGamepad(SunscarInput.Pause);
+        bool restartPressed = SunscarInput.Restart.WasPressedThisFrame() || (padStart && over);   // R
+        bool pausePressed = SunscarInput.Pause.WasPressedThisFrame() && !(padStart && over);      // Esc / pad Start
+        bool resetCar = SunscarInput.Reset.WasPressedThisFrame();                             // F / pad Y
 
-        bool quitPressed = kb != null && kb.qKey.wasPressedThisFrame && (Paused || over);
+        bool quitPressed = SunscarInput.Quit.WasPressedThisFrame() && (Paused || over);       // Q
         if (quitPressed && MenuAvailable) { QuitToMenu(); return; }
-        if (Paused && kb != null)
+        if (Paused)
         {
-            if (kb.upArrowKey.wasPressedThisFrame || kb.wKey.wasPressedThisFrame) PauseMove(-1);
-            if (kb.downArrowKey.wasPressedThisFrame || kb.sKey.wasPressedThisFrame) PauseMove(1);
-        }
-        if (Paused && gp != null)
-        {
-            if (gp.dpad.up.wasPressedThisFrame) PauseMove(-1);
-            if (gp.dpad.down.wasPressedThisFrame) PauseMove(1);
+            if (SunscarInput.Up.WasPressedThisFrame() || SunscarInput.UpAlt.WasPressedThisFrame()) PauseMove(-1);
+            if (SunscarInput.Down.WasPressedThisFrame() || SunscarInput.DownAlt.WasPressedThisFrame()) PauseMove(1);
         }
         if (State == RaceState.Ready && startPressed) StartRace();
         else if (over && (restartPressed || startPressed)) Restart();

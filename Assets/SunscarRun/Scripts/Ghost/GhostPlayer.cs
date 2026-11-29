@@ -100,8 +100,8 @@ public class GhostPlayer : MonoBehaviour
 
     void Update()
     {
-        var kb = Keyboard.current; var gp = Gamepad.current;
-        if (allowed && !manager.Paused && ((kb != null && kb.gKey.wasPressedThisFrame) || (gp != null && gp.dpad.left.wasPressedThisFrame)))
+        SunscarInput.Ensure();
+        if (allowed && !manager.Paused && SunscarInput.Ghost.WasPressedThisFrame())   // D6: Driving/Ghost (G / D-pad left)
             SetEnabled(!Enabled);
     }
 

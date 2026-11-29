@@ -1,6 +1,5 @@
 using Unity.Cinemachine;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 public enum CameraView { Chase = 0, Hood = 1, Cockpit = 2 }
 
@@ -85,8 +84,8 @@ public class CameraController : MonoBehaviour
 
     void Update()
     {
-        var kb = Keyboard.current; var gp = Gamepad.current;
-        if ((kb != null && kb.cKey.wasPressedThisFrame) || (gp != null && gp.selectButton.wasPressedThisFrame)) Next();
+        SunscarInput.Ensure();
+        if (SunscarInput.Camera.WasPressedThisFrame()) Next();   // D6: Driving/Camera (C / pad View)
     }
 
     void LateUpdate()

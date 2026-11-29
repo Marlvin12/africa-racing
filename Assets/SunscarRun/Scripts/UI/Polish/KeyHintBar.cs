@@ -99,8 +99,9 @@ public class KeyHintBar : MonoBehaviour
         return bar;
     }
 
-    void OnEnable() { UIInputMode.Changed += OnFamily; }
-    void OnDisable() { UIInputMode.Changed -= OnFamily; }
+    void OnEnable() { UIInputMode.Changed += OnFamily; SunscarInput.BindingsChanged += OnBindings; }
+    void OnDisable() { UIInputMode.Changed -= OnFamily; SunscarInput.BindingsChanged -= OnBindings; }
+    void OnBindings() => OnFamily(UIInputMode.Current);
     void Update() { UIInputMode.Poll(); }
 
     /// <summary>Replace the hints: SetHints((Act.Select, "SELECT"), (Act.Back, "BACK"), ...). Cross-fades 0.12 s.</summary>
@@ -141,6 +142,12 @@ public class KeyHintBar : MonoBehaviour
         foreach (var it in items)
         {
             var g = Map[it.act];
+            // D6: the bound key / button from SunscarControls (follows rebinding); Buy / Look keep this table
+            if (SunscarInput.TryHint(it.act, f, out var hintKey, out var hintFile))
+            {
+                g.key = hintKey;
+                if (f == UIInputMode.Family.Xbox) g.xbox = hintFile; else if (f == UIInputMode.Family.PlayStation) g.ps = hintFile; else g.kb = hintFile;
+            }
             // keyboard: always the drawn keycap chip with text (Barlow has the arrow glyphs); pads: the Kenney glyph PNG
             string file = f == UIInputMode.Family.Xbox ? g.xbox : f == UIInputMode.Family.PlayStation ? g.ps : null;
             // Keyboard: draw the NFS-style chip with text (crisper than the PNG at 30 px); pads: the glyph PNG.

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 // "SUNSCAR BOOST" (GAME_DESIGN_PLAN §6.3). One per car; the player and the AI use the same rules and numbers
 // (VehicleConfig nitro*). Hold Left Shift / gamepad West (or externalNitro when the car is externally driven).
@@ -92,12 +91,7 @@ public class NitroSystem : MonoBehaviour
     {
         if (!car.InputEnabled) return false;
         if (car.useExternalInput) return externalNitro;
-        bool on = false;
-        var kb = Keyboard.current;
-        if (kb != null) on |= kb.leftShiftKey.isPressed;
-        var gp = Gamepad.current;
-        if (gp != null) on |= gp.buttonWest.isPressed;
-        return on;
+        return car.Driver.Nitro;   // D6: Driving/Nitro (Left Shift / pad X), hold or toggle (ControlSettings)
     }
 
     void FixedUpdate()

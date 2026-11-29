@@ -603,13 +603,32 @@ public static class VerifyFeel
 
     static float P95(List<float> v) { if (v.Count == 0) return float.NaN; var a = v.ToArray(); System.Array.Sort(a); return a[Mathf.Min(a.Length - 1, (int)(a.Length * 0.95f))]; }
 
+    // D6: actions (SunscarControls) ignore device input while the Editor is unfocused unless routed; direct
+    // Keyboard.current reads did not. Route all device input to the Game view for the simulated press; restored after.
+    static System.Action RouteInput()
+    {
+        var st = UnityEngine.InputSystem.InputSystem.settings;
+        var bg = st.backgroundBehavior;
+        st.backgroundBehavior = UnityEngine.InputSystem.InputSettings.BackgroundBehavior.IgnoreFocus;
+#if UNITY_EDITOR
+        var ed = st.editorInputBehaviorInPlayMode;
+        st.editorInputBehaviorInPlayMode = UnityEngine.InputSystem.InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+        return () => { st.backgroundBehavior = bg; st.editorInputBehaviorInPlayMode = ed; };
+#else
+        return () => { st.backgroundBehavior = bg; };
+#endif
+    }
+
     static async Task Key(UnityEngine.InputSystem.Key k, float holdReal = 0.1f)
     {
-        var kb = UnityEngine.InputSystem.Keyboard.current;
+        var restore = RouteInput();
+        var kb = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>("VerifyFeelKeyboard");   // a virtual keyboard is never focus-disabled
         UnityEngine.InputSystem.InputSystem.QueueStateEvent(kb, new UnityEngine.InputSystem.LowLevel.KeyboardState(k));
         float t = Time.realtimeSinceStartup; while (Time.realtimeSinceStartup - t < holdReal) await NextFrame();
         UnityEngine.InputSystem.InputSystem.QueueStateEvent(kb, new UnityEngine.InputSystem.LowLevel.KeyboardState());
         await NextFrame(); await NextFrame();
+        UnityEngine.InputSystem.InputSystem.RemoveDevice(kb);
+        restore();
     }
 
     // RewindHold: the real input path. Circuit Race, drive 12 s, hold Backspace ~1.6 s real (scrub at 2× → ~3.2 s), capture
@@ -623,7 +642,8 @@ public static class VerifyFeel
         var audio = Object.FindFirstObjectByType<RaceAudio>();
         Autopilot(rm); await Go(rm); await WaitGame(12f);
         float clock0 = rm.Clock; int uses0 = rw.UsesLeft; string chip0 = hud.RewindChipText;
-        var kb = UnityEngine.InputSystem.Keyboard.current;
+        var restoreRoute = RouteInput();
+        var kb = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>("VerifyFeelKeyboard");
         UnityEngine.InputSystem.InputSystem.QueueStateEvent(kb, new UnityEngine.InputSystem.LowLevel.KeyboardState(UnityEngine.InputSystem.Key.Backspace));
         float t = Time.realtimeSinceStartup; bool sawScrub = false, ts0 = false; float squeal = 0f, vig = 0f; bool shot = false;
         while (Time.realtimeSinceStartup - t < holdReal)
@@ -637,6 +657,8 @@ public static class VerifyFeel
         float scrub = rw.ScrubSeconds;
         UnityEngine.InputSystem.InputSystem.QueueStateEvent(kb, new UnityEngine.InputSystem.LowLevel.KeyboardState());
         for (int i = 0; i < 4; i++) await NextFrame();
+        UnityEngine.InputSystem.InputSystem.RemoveDevice(kb);
+        restoreRoute();
         float drop = clock0 - rm.Clock;
         for (int i = 0; i < 20; i++) await NextFrame();
         string chip1 = hud.RewindChipText;
