@@ -10,3 +10,5 @@
 *.jpg filter=lfs diff=lfs merge=lfs -text
 *.jpeg filter=lfs diff=lfs merge=lfs -text
 *.hdr filter=lfs diff=lfs merge=lfs -text
+# N2: generated SceneryV2 terrain/prop meshes are large text YAML
+Assets/Generated/SceneryV2/**/*.asset filter=lfs diff=lfs merge=lfs -text

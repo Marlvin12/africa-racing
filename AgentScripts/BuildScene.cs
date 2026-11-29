@@ -49,6 +49,7 @@ public static class BuildScene
     // Sketchfab scenery models (SceneryAssets, docs/SCENERY_INTEGRATION_PLAN.md). true = primitive recipes only
     // (fallback); each placement also falls back to its primitive recipe when its glb is not imported.
     public static bool UsePrimitiveScenery = false;
+    public static bool SceneryV2Enabled = true;   // N2: SceneryV2 terrain + haze + ground transitions in every track build
     public static bool HDEnabled = true;   // D9 HD pass in every track build (needs Art/Textures/<set> from HDVisuals.ImportAll)
     static bool UseModel(string key) => !UsePrimitiveScenery && SceneryAssets.Available(key);
 
@@ -289,7 +290,9 @@ public static class BuildScene
         SetupRace(car, cps, racers, allCars, trackPath, trackCfg, PostProfile(), 1400f);
 
         EditorSceneManager.SaveScene(scene, ScenePath);
+        if (SceneryV2Enabled) log.AppendLine(SceneryV2.Apply("savanna"));   // N2: terrain, re-seated props, ground transitions (before the HD probes)
         if (HDEnabled) log.AppendLine(HDVisuals.Track("savanna"));   // D9: HD materials / sky / probes after every rebuild
+        if (SceneryV2Enabled) log.AppendLine(SceneryV2.Haze("savanna"));    // N2: per-track haze over the HDRI sky
         EnsureBuildScenes(ScenePath);
         AssetDatabase.SaveAssets();
         log.AppendLine("saved " + ScenePath);
@@ -2209,7 +2212,9 @@ public static class BuildScene
         log.AppendLine($"TrackConfig {MbConfigPath}: aiPace {trackCfg.aiPace}, laps {trackCfg.laps}, par {trackCfg.parSeconds}");
 
         EditorSceneManager.SaveScene(scene, MbScenePath);
+        if (SceneryV2Enabled) log.AppendLine(SceneryV2.Apply("mbare"));   // N2: terrain, re-seated props, ground transitions (before the HD probes)
         if (HDEnabled) log.AppendLine(HDVisuals.Track("mbare"));   // D9: HD materials / sky / probes after every rebuild
+        if (SceneryV2Enabled) log.AppendLine(SceneryV2.Haze("mbare"));    // N2: per-track haze over the HDRI sky
         EnsureBuildScenes(MbScenePath);
         AssetDatabase.SaveAssets();
         log.AppendLine("saved " + MbScenePath);
@@ -3738,7 +3743,9 @@ public static class BuildScene
         log.AppendLine($"TrackConfig {VfConfigPath}: aiPace {trackCfg.aiPace}, laps {trackCfg.laps}, par {trackCfg.parSeconds}");
 
         EditorSceneManager.SaveScene(scene, VfScenePath);
+        if (SceneryV2Enabled) log.AppendLine(SceneryV2.Apply("vicfalls"));   // N2: terrain, re-seated props, ground transitions (before the HD probes)
         if (HDEnabled) log.AppendLine(HDVisuals.Track("vicfalls"));   // D9: HD materials / sky / probes after every rebuild
+        if (SceneryV2Enabled) log.AppendLine(SceneryV2.Haze("vicfalls"));    // N2: per-track haze over the HDRI sky
         EnsureBuildScenes(VfScenePath);
         var order = new[] { MenuScenePath, ScenePath, MbScenePath, VfScenePath, CtScenePath };
         EditorBuildSettings.scenes = EditorBuildSettings.scenes.Where(x => File.Exists(x.path)).OrderBy(x => { int k = System.Array.IndexOf(order, x.path); return k < 0 ? 99 : k; }).ToArray();
@@ -4623,7 +4630,9 @@ public static class BuildScene
         log.AppendLine($"TrackConfig {CtConfigPath}: aiPace {trackCfg.aiPace}, laps {trackCfg.laps}, par {trackCfg.parSeconds}");
 
         EditorSceneManager.SaveScene(scene, CtScenePath);
+        if (SceneryV2Enabled) log.AppendLine(SceneryV2.Apply("capetown"));   // N2: terrain, re-seated props, ground transitions (before the HD probes)
         if (HDEnabled) log.AppendLine(HDVisuals.Track("capetown"));   // D9: HD materials / sky / probes after every rebuild
+        if (SceneryV2Enabled) log.AppendLine(SceneryV2.Haze("capetown"));    // N2: per-track haze over the HDRI sky
         EnsureBuildScenes(CtScenePath);
         var order = new[] { MenuScenePath, ScenePath, MbScenePath, VfScenePath, CtScenePath };
         EditorBuildSettings.scenes = EditorBuildSettings.scenes.Where(x => File.Exists(x.path)).OrderBy(x => { int k = System.Array.IndexOf(order, x.path); return k < 0 ? 99 : k; }).ToArray();
@@ -6813,4 +6822,1051 @@ public static class HDVisuals
         AssetDatabase.SaveAssets();
         return log.ToString();
     }
+}
+
+// ==================================================================================================================
+// N2 (Night 2, Scenery V2): staged SceneryV2 runtime helpers (AgentScripts/Staging/SceneryV2/Runtime), pasted without usings.
+// Sv2Ground gained settings.reliefMul (fades relief/rim/extra to 0 near pinned props, holes and kept-flat floors).
+// ==================================================================================================================
+// SceneryV2 — track distance field (docs/SCENERY_ART_DIRECTION.md §6.1).
+// Answers "how far is this point beyond the barrier, on which side, near which centreline sample, at what track
+// height?" fast enough for ~10^5 scatter queries. Exact near the track (polyline segment projection), raster beyond.
+// Usings are a subset of BuildScene.cs so the file can be pasted at its end.
+
+public sealed class Sv2TrackField
+{
+    public struct Hit
+    {
+        public int index;          // nearest centreline segment start
+        public int side;           // +1 = right of travel, -1 = left
+        public float centreDist;   // horizontal metres to the centreline
+        public float beyond;       // metres beyond the outer face of the barrier on that side (< 0: inside the track)
+        public float arc;          // metres along the loop at the projection
+        public float trackY;       // centreline height at the projection
+        public Vector3 right;      // unit right vector at the projection
+        public bool far;           // farther than the raster reach; only beyond/centreDist are meaningful (lower bounds)
+    }
+
+    readonly Vector3[] c;
+    readonly Vector3[] rightV;
+    readonly float[] arc;
+    readonly float[] outerL, outerR;   // centre → outer barrier face, per sample, per side
+    public readonly float Length;
+    public int Count => c.Length;
+    public Vector3 Point(int i) => c[((i % c.Length) + c.Length) % c.Length];
+    public Vector3 Right(int i) => rightV[((i % c.Length) + c.Length) % c.Length];
+    public float Arc(int i) => arc[((i % c.Length) + c.Length) % c.Length];
+    public float Outer(int i, int side) { i = ((i % c.Length) + c.Length) % c.Length; return side > 0 ? outerR[i] : outerL[i]; }
+
+    // raster of nearest-segment indices (cell = res metres) covering bounds + reach
+    readonly float res, reach;
+    readonly Vector2 org;
+    readonly int w, h;
+    readonly int[] near;
+
+    /// <param name="centre">closed loop centreline (BuildScene `center` or TrackPath.points)</param>
+    /// <param name="outerFace">(sample, side) → metres from centre to the OUTER face of the barrier (wallFace + thick in BuildScene)</param>
+    /// <param name="reach">exact answers up to this many metres from the centreline; beyond that Hit.far = true</param>
+    public Sv2TrackField(IList<Vector3> centre, System.Func<int, int, float> outerFace, float reach = 220f, float res = 4f)
+    {
+        int n = centre.Count;
+        c = new Vector3[n]; rightV = new Vector3[n]; arc = new float[n]; outerL = new float[n]; outerR = new float[n];
+        for (int i = 0; i < n; i++) c[i] = centre[i];
+        float acc = 0f;
+        for (int i = 0; i < n; i++)
+        {
+            arc[i] = acc;
+            acc += Flat(c[(i + 1) % n] - c[i]).magnitude;
+            Vector3 t = Flat(c[(i + 1) % n] - c[(i - 1 + n) % n]).normalized;
+            rightV[i] = Vector3.Cross(Vector3.up, t).normalized;
+            outerL[i] = outerFace(i, -1); outerR[i] = outerFace(i, +1);
+        }
+        Length = acc;
+        this.reach = reach; this.res = res;
+
+        Vector2 mn = new Vector2(float.MaxValue, float.MaxValue), mx = new Vector2(float.MinValue, float.MinValue);
+        foreach (var p in c) { mn = Vector2.Min(mn, new Vector2(p.x, p.z)); mx = Vector2.Max(mx, new Vector2(p.x, p.z)); }
+        org = mn - Vector2.one * reach;
+        w = Mathf.CeilToInt((mx.x - mn.x + 2 * reach) / res) + 1;
+        h = Mathf.CeilToInt((mx.y - mn.y + 2 * reach) / res) + 1;
+        near = new int[w * h];
+        var best = new float[w * h];
+        for (int k = 0; k < near.Length; k++) { near[k] = -1; best[k] = float.MaxValue; }
+        // stamp each segment into the cells within reach (exact segment distance)
+        int rc = Mathf.CeilToInt(reach / res);
+        for (int i = 0; i < n; i++)
+        {
+            Vector3 a = c[i], b = c[(i + 1) % n];
+            int x0 = Mathf.FloorToInt((Mathf.Min(a.x, b.x) - org.x) / res) - rc, x1 = Mathf.CeilToInt((Mathf.Max(a.x, b.x) - org.x) / res) + rc;
+            int z0 = Mathf.FloorToInt((Mathf.Min(a.z, b.z) - org.y) / res) - rc, z1 = Mathf.CeilToInt((Mathf.Max(a.z, b.z) - org.y) / res) + rc;
+            x0 = Mathf.Max(0, x0); z0 = Mathf.Max(0, z0); x1 = Mathf.Min(w - 1, x1); z1 = Mathf.Min(h - 1, z1);
+            for (int z = z0; z <= z1; z++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    var p = new Vector3(org.x + x * res, 0, org.y + z * res);
+                    float d = SegDist2(p, a, b, out _);
+                    if (d > reach * reach) continue;
+                    int k = z * w + x;
+                    if (d < best[k]) { best[k] = d; near[k] = i; }
+                }
+        }
+    }
+
+    static Vector3 Flat(Vector3 v) { v.y = 0; return v; }
+
+    static float SegDist2(Vector3 p, Vector3 a, Vector3 b, out float t)
+    {
+        float abx = b.x - a.x, abz = b.z - a.z, apx = p.x - a.x, apz = p.z - a.z;
+        float l2 = abx * abx + abz * abz;
+        t = l2 > 1e-6f ? Mathf.Clamp01((apx * abx + apz * abz) / l2) : 0f;
+        float dx = apx - abx * t, dz = apz - abz * t;
+        return dx * dx + dz * dz;
+    }
+
+    public Hit Query(Vector3 p)
+    {
+        int x = Mathf.RoundToInt((p.x - org.x) / res), z = Mathf.RoundToInt((p.z - org.y) / res);
+        int seed = (x >= 0 && z >= 0 && x < w && z < h) ? near[z * w + x] : -1;
+        if (seed < 0)
+        {
+            // outside the raster: a lower bound is all the scatter rules need
+            float lb = reach;
+            return new Hit { index = -1, side = 1, centreDist = lb, beyond = lb - 30f, arc = 0, trackY = 0, right = Vector3.right, far = true };
+        }
+        int n = c.Length, bi = seed; float bd = float.MaxValue, bt = 0;
+        for (int k = -4; k <= 4; k++)   // refine around the raster seed (segments near a cell boundary)
+        {
+            int i = ((seed + k) % n + n) % n;
+            float d = SegDist2(p, c[i], c[(i + 1) % n], out float t);
+            if (d < bd) { bd = d; bi = i; bt = t; }
+        }
+        int j = (bi + 1) % n;
+        Vector3 proj = Vector3.Lerp(c[bi], c[j], bt);
+        Vector3 r = Vector3.Slerp(rightV[bi], rightV[j], bt).normalized;
+        Vector3 d3 = Flat(p - proj);
+        int side = Vector3.Dot(d3, r) >= 0 ? 1 : -1;
+        float cd = Mathf.Sqrt(bd);
+        float outer = Mathf.Lerp(side > 0 ? outerR[bi] : outerL[bi], side > 0 ? outerR[j] : outerL[j], bt);
+        float segLen = Flat(c[j] - c[bi]).magnitude;
+        return new Hit
+        {
+            index = bi, side = side, centreDist = cd, beyond = cd - outer,
+            arc = arc[bi] + segLen * bt, trackY = proj.y, right = r, far = false
+        };
+    }
+
+    /// Spot `beyond` metres outside the barrier at arc s on one side; rot looks at the track.
+    public Vector3 SpotAt(float s, int side, float beyond, out Quaternion faceTrack)
+    {
+        int i = IndexAtArc(s);
+        Vector3 rr = rightV[i] * side;
+        faceTrack = Quaternion.LookRotation(-rr, Vector3.up);
+        return c[i] + rr * (Outer(i, side) + beyond);
+    }
+
+    public int IndexAtArc(float s)
+    {
+        s %= Length; if (s < 0) s += Length;
+        int lo = 0, hi = arc.Length - 1;
+        while (lo < hi) { int mid = (lo + hi + 1) / 2; if (arc[mid] <= s) lo = mid; else hi = mid - 1; }
+        return lo;
+    }
+
+    public Vector3 TangentAtIndex(int i)
+    {
+        int n = c.Length; i = ((i % n) + n) % n;
+        return Flat(c[(i + 1) % n] - c[(i - 1 + n) % n]).normalized;
+    }
+
+    /// Signed heading change (deg) over the next `ahead` metres from sample i (+ = right turn).
+    public float TurnAhead(int i, float ahead)
+    {
+        Vector3 t0 = TangentAtIndex(i);
+        int j = IndexAtArc(Arc(i) + ahead);
+        Vector3 t1 = TangentAtIndex(j);
+        return Vector3.SignedAngle(t0, t1, Vector3.up);
+    }
+
+    /// Build from a scene's TrackPath when BuildScene's per-sample wall arrays are not at hand: the outer face is found
+    /// by raycasting the barrier colliders sideways from the centreline (falls back to wallOffset + 1 m).
+    public static Sv2TrackField FromTrackPath(TrackPath tp, LayerMask wallMask, float maxProbe = 60f, float reach = 220f)
+    {
+        var pts = tp.points;
+        int n = pts.Length;
+        var o = new float[n, 2];
+        for (int i = 0; i < n; i++)
+        {
+            Vector3 t = Flat(pts[(i + 1) % n] - pts[(i - 1 + n) % n]).normalized;
+            Vector3 r = Vector3.Cross(Vector3.up, t).normalized;
+            for (int s = 0; s < 2; s++)
+            {
+                Vector3 dir = r * (s == 0 ? -1 : 1);
+                Vector3 from = pts[i] + Vector3.up * 0.6f + dir * Mathf.Max(0.5f, tp.halfWidth - 1f);
+                float face = tp.wallOffset + 1f;
+                // first hit = inner face; the outer face = the exit point of a reverse ray from beyond
+                if (Physics.Raycast(from, dir, out var hit, maxProbe, wallMask, QueryTriggerInteraction.Ignore))
+                {
+                    Vector3 back = hit.point + dir * 6f;
+                    face = Vector3.Distance(Flat(pts[i]), Flat(hit.point)) + 0.6f;
+                    if (hit.collider.Raycast(new Ray(back, -dir), out var exit, 6f)) face = Vector3.Distance(Flat(pts[i]), Flat(exit.point));
+                }
+                o[i, s] = face;
+            }
+        }
+        return new Sv2TrackField(pts, (i, side) => o[i, side < 0 ? 0 : 1], reach);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Exclusion zones and an occupancy hash shared by every scatter layer (so shrubs never sit inside trees, etc.)
+// ---------------------------------------------------------------------------------------------------------------
+public interface ISv2Exclusion { bool Blocks(Vector3 p, float radius); }
+
+public sealed class Sv2CircleZone : ISv2Exclusion
+{
+    public Vector3 centre; public float radius;
+    public Sv2CircleZone(Vector3 c, float r) { centre = c; radius = r; }
+    public bool Blocks(Vector3 p, float r) { float dx = p.x - centre.x, dz = p.z - centre.z; return dx * dx + dz * dz < (radius + r) * (radius + r); }
+}
+
+public sealed class Sv2BoxZone : ISv2Exclusion   // oriented box on the ground plane
+{
+    public Vector3 centre; public float yawDeg; public Vector2 half;
+    public Sv2BoxZone(Vector3 c, float yaw, Vector2 size) { centre = c; yawDeg = yaw; half = size * 0.5f; }
+    public bool Blocks(Vector3 p, float r)
+    {
+        Vector3 l = Quaternion.Euler(0, -yawDeg, 0) * (p - centre);
+        return Mathf.Abs(l.x) < half.x + r && Mathf.Abs(l.z) < half.y + r;
+    }
+}
+
+public sealed class Sv2FuncZone : ISv2Exclusion   // e.g. BuildScene.VfInGorge(p, m) or CtInSea(p, m)
+{
+    readonly System.Func<Vector3, float, bool> f;
+    public Sv2FuncZone(System.Func<Vector3, float, bool> f) { this.f = f; }
+    public bool Blocks(Vector3 p, float r) => f(p, r);
+}
+
+public sealed class Sv2Occupancy
+{
+    readonly float cell;
+    readonly Dictionary<long, List<Vector4>> map = new Dictionary<long, List<Vector4>>();   // x, z, radius, layerTag
+    public Sv2Occupancy(float cell = 8f) { this.cell = cell; }
+    long Key(int x, int z) => ((long)x << 32) ^ (uint)z;
+
+    public void Add(Vector3 p, float r, int tag = 0)
+    {
+        int x = Mathf.FloorToInt(p.x / cell), z = Mathf.FloorToInt(p.z / cell);
+        if (!map.TryGetValue(Key(x, z), out var l)) map[Key(x, z)] = l = new List<Vector4>();
+        l.Add(new Vector4(p.x, p.z, r, tag));
+    }
+
+    /// true if a circle (p, r) overlaps any stored circle (scaled by `soft`: 0.6 lets a shrub tuck under a canopy edge)
+    public bool Overlaps(Vector3 p, float r, float soft = 1f, float maxOther = 30f)
+    {
+        int rc = Mathf.CeilToInt((r + maxOther) / cell);
+        int cx = Mathf.FloorToInt(p.x / cell), cz = Mathf.FloorToInt(p.z / cell);
+        for (int dz = -rc; dz <= rc; dz++)
+            for (int dx = -rc; dx <= rc; dx++)
+            {
+                if (!map.TryGetValue(Key(cx + dx, cz + dz), out var l)) continue;
+                foreach (var o in l)
+                {
+                    float ex = p.x - o.x, ez = p.z - o.y, rr = (r + o.z) * soft;
+                    if (ex * ex + ez * ez < rr * rr) return true;
+                }
+            }
+        return false;
+    }
+
+    public IEnumerable<Vector4> Near(Vector3 p, float radius)
+    {
+        int rc = Mathf.CeilToInt(radius / cell);
+        int cx = Mathf.FloorToInt(p.x / cell), cz = Mathf.FloorToInt(p.z / cell);
+        for (int dz = -rc; dz <= rc; dz++)
+            for (int dx = -rc; dx <= rc; dx++)
+                if (map.TryGetValue(Key(cx + dx, cz + dz), out var l))
+                    foreach (var o in l) if ((o.x - p.x) * (o.x - p.x) + (o.y - p.z) * (o.y - p.z) < radius * radius) yield return o;
+    }
+}
+// SceneryV2 — undulating ground that is flat at the track and rolls away from it (docs/SCENERY_ART_DIRECTION.md §6.2).
+// Replaces the single 4-vertex PlaneMesh(1600/1800) of every track. Produces:
+//   * chunked tiles (default 8×8 tiles of 96×96 quads) so frustum culling works and no mesh passes 65k vertices,
+//   * vertex colours R = wear (verge dirt), G = vegetation, B = macro tint noise, A = slope (for a custom blend shader),
+//   * a baked top-down macro colour texture from the same masks, so plain URP Lit + Detail Albedo (HD plan §4.1) works
+//     without a custom shader,
+//   * an optional MeshCollider per tile where cars can actually reach the ground (Savanna; elsewhere the old flat
+//     BoxCollider can stay because the ground is exactly flat inside `flatBeyond`).
+// Usings are a subset of BuildScene.cs.
+
+public sealed class Sv2GroundSettings
+{
+    public Vector2 centre = Vector2.zero;    // world XZ of the square's centre
+    public float size = 1600f;               // metres
+    public int tiles = 8;                    // tiles per side
+    public int quads = 96;                   // quads per tile side (1600 / 8 / 96 = 2.08 m)
+    public int seed = 1;
+
+    // --- height ---
+    public float flatBeyond = 3f;            // metres beyond the barrier face kept at track height (verge / service strip)
+    public float blend = 35f;                // metres over which relief fades in (smoothstep)
+    public float sink = 0.03f;               // flat zone sits this far under the track ribbons (no z-fight)
+    public float amp = 5f;                   // relief amplitude (m) once fully blended in
+    public float wavelength = 220f;          // dominant relief wavelength (m)
+    public int octaves = 4;
+    public float ridged = 0f;                // 0 = rolling, 1 = ridged (kopje country)
+    public float swaleDepth = 0.35f;         // drainage swale just outside the barrier (gives walls a grounded shadow line)
+    public float swaleAt = 6f, swaleWidth = 5f;
+    public float rimStart = 520f;            // distance from the square centre where the ground starts to rise ...
+    public float rimHeight = 45f;            // ... to this many metres at the square edge: hides the plane's edge
+    public System.Func<Vector3, float> extraHeight;   // add features: kopje mounds, gorge lips (metres, world xz)
+    public System.Func<Vector3, bool> hole;           // true = no ground here (gorges, sea); triangles are dropped
+    public System.Func<Vector3, float> baseHeight;    // far-field datum (default 0): e.g. Victoria Falls' raised East Lip
+    public System.Func<Vector3, float> reliefMul;     // N2: 0..1 multiplier on relief/rim/extra (pinned props, hole edges, kept-flat floors)
+
+    // --- colour masks ---
+    public float wearWidth = 10f;            // dirt/wear band width beyond the barrier
+    public float vegScale = 90f;             // vegetation patch size (m)
+    public float vegCover = 0.45f;           // 0..1 share of ground with vegetation
+    public float vegNearTrackFade = 14f;     // no vegetation colour within this many metres beyond the barrier
+
+    // --- output ---
+    public bool colliders = false;           // MeshCollider per tile (Savanna: the ground is drivable)
+    public bool castShadows = false;         // ground receives, never casts (cheap)
+    public bool vertexColors = true;         // masks in vertex colours (R wear, G veg, B tint, A slope) for a custom blend shader; URP Lit ignores them — false saves 25 % per tile
+}
+
+public sealed class Sv2GroundPalette
+{
+    public Color soil = new Color(0.61f, 0.31f, 0.18f);       // Mbare #9C4F2E red verge soil
+    public Color soilAlt = new Color(0.63f, 0.55f, 0.45f);    // #A08D74 grey-brown sand
+    public Color vegetation = new Color(0.55f, 0.50f, 0.30f); // dry grass
+    public Color wear = new Color(0.45f, 0.28f, 0.18f);       // compacted verge dirt
+    public Color rock = new Color(0.54f, 0.51f, 0.47f);       // granite on steep slopes
+    public float macroTint = 0.08f;                           // ± value variation of the macro noise
+}
+
+public sealed class Sv2Ground
+{
+    public readonly Sv2GroundSettings s;
+    readonly Sv2TrackField field;
+    readonly Vector2 off1, off2, off3;
+
+    public Sv2Ground(Sv2GroundSettings settings, Sv2TrackField field)
+    {
+        s = settings; this.field = field;
+        var r = new System.Random(s.seed);
+        off1 = new Vector2((float)r.NextDouble() * 1000f, (float)r.NextDouble() * 1000f);
+        off2 = new Vector2((float)r.NextDouble() * 1000f, (float)r.NextDouble() * 1000f);
+        off3 = new Vector2((float)r.NextDouble() * 1000f, (float)r.NextDouble() * 1000f);
+    }
+
+    // ------------------------------------------------------------------ sampling (also used by the scatter)
+    float Fbm(float x, float z, Vector2 o, float wl, int oct, float ridge)
+    {
+        float sum = 0, a = 1, norm = 0, f = 1f / wl;
+        for (int k = 0; k < oct; k++)
+        {
+            float n = Mathf.PerlinNoise(x * f + o.x, z * f + o.y);
+            if (ridge > 0) n = Mathf.Lerp(n, 1f - Mathf.Abs(n * 2f - 1f), ridge);
+            sum += n * a; norm += a; a *= 0.5f; f *= 2.03f;
+        }
+        return sum / norm;   // 0..1
+    }
+
+    static float Smooth(float e0, float e1, float x) { float t = Mathf.Clamp01((x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); }
+
+    public float Height(Vector3 p, out Sv2TrackField.Hit hit)
+    {
+        hit = field.Query(p);
+        float beyond = hit.beyond;
+        float wRel = Smooth(s.flatBeyond, s.flatBeyond + s.blend, beyond);
+        float datum = s.baseHeight != null ? s.baseHeight(p) : 0f;
+        float baseY = hit.far ? datum : Mathf.Lerp(hit.trackY, datum, wRel);   // track height at the barrier → datum far out
+        float mul = s.reliefMul != null ? s.reliefMul(p) : 1f;
+        float relief = (Fbm(p.x, p.z, off1, s.wavelength, s.octaves, s.ridged) - 0.45f) * 2f * s.amp * mul;
+        float y = baseY - s.sink + relief * wRel;
+        if (s.swaleDepth > 0 && !hit.far)
+        {
+            float t = (beyond - s.swaleAt) / Mathf.Max(0.1f, s.swaleWidth * 0.5f);
+            if (Mathf.Abs(t) < 1f) y -= s.swaleDepth * (1f - t * t) * Smooth(s.flatBeyond, s.swaleAt, beyond);
+        }
+        float rd = Vector2.Distance(new Vector2(p.x, p.z), s.centre);
+        float rimT = Smooth(s.rimStart, s.size * 0.5f, rd);
+        y += rimT * mul * s.rimHeight * (0.6f + 0.8f * Fbm(p.x, p.z, off3, 160f, 2, 0.3f));
+        if (s.extraHeight != null) y += mul * s.extraHeight(p) * Smooth(s.flatBeyond, s.flatBeyond + s.blend * 0.5f, beyond);
+        return y;
+    }
+
+    public float Height(Vector3 p) => Height(p, out _);
+
+    public Vector3 Normal(Vector3 p, float e = 1.5f)
+    {
+        float hx0 = Height(p - Vector3.right * e), hx1 = Height(p + Vector3.right * e);
+        float hz0 = Height(p - Vector3.forward * e), hz1 = Height(p + Vector3.forward * e);
+        return new Vector3(hx0 - hx1, 2f * e, hz0 - hz1).normalized;
+    }
+
+    /// R wear, G vegetation, B macro tint 0..1, A slope 0..1 (0 flat, 1 = 45°+)
+    public Color Masks(Vector3 p, Sv2TrackField.Hit hit, Vector3 normal)
+    {
+        float beyond = hit.far ? 999f : hit.beyond;
+        float jitter = (Fbm(p.x, p.z, off2, 9f, 2, 0) - 0.5f) * 0.6f * s.wearWidth;
+        float wear = 1f - Smooth(0f, s.wearWidth, beyond + jitter);
+        float vegN = Fbm(p.x, p.z, off2, s.vegScale, 3, 0);
+        float veg = Smooth(1f - s.vegCover - 0.08f, 1f - s.vegCover + 0.08f, vegN) * Smooth(s.vegNearTrackFade * 0.5f, s.vegNearTrackFade * 1.5f, beyond);
+        float tint = Fbm(p.x, p.z, off3, 60f, 3, 0);
+        float slope = Mathf.Clamp01((1f - normal.y) / (1f - Mathf.Cos(45f * Mathf.Deg2Rad)));
+        return new Color(wear, veg * (1f - wear), tint, slope);
+    }
+
+    public Color Albedo(Color m, Sv2GroundPalette pal)
+    {
+        Color c = Color.Lerp(pal.soil, pal.soilAlt, Smooth(0.35f, 0.75f, m.b));
+        c = Color.Lerp(c, pal.vegetation, m.g);
+        c = Color.Lerp(c, pal.wear, m.r * 0.85f);
+        c = Color.Lerp(c, pal.rock, Smooth(0.35f, 0.8f, m.a));
+        float v = 1f + (m.b - 0.5f) * 2f * pal.macroTint;
+        return new Color(c.r * v, c.g * v, c.b * v, 1f);
+    }
+
+    // ------------------------------------------------------------------ mesh build
+    public List<Mesh> BuildMeshes(string namePrefix)
+    {
+        var meshes = new List<Mesh>();
+        float tileSize = s.size / s.tiles, q = tileSize / s.quads;
+        Vector2 o = s.centre - Vector2.one * s.size * 0.5f;
+        int vpr = s.quads + 1;
+        for (int tz = 0; tz < s.tiles; tz++)
+            for (int tx = 0; tx < s.tiles; tx++)
+            {
+                var verts = new Vector3[vpr * vpr];
+                var cols = new Color[vpr * vpr];
+                var uv = new Vector2[vpr * vpr];
+                var solid = new bool[vpr * vpr];
+                for (int z = 0; z < vpr; z++)
+                    for (int x = 0; x < vpr; x++)
+                    {
+                        var p = new Vector3(o.x + tx * tileSize + x * q, 0, o.y + tz * tileSize + z * q);
+                        p.y = Height(p, out var hit);
+                        int k = z * vpr + x;
+                        verts[k] = p;
+                        uv[k] = new Vector2((p.x - o.x) / s.size, (p.z - o.y) / s.size);   // 0..1 across the whole square (macro map)
+                        solid[k] = s.hole == null || !s.hole(p);
+                        cols[k] = Masks(p, hit, Vector3.up);   // slope patched after normals
+                    }
+                var tris = new List<int>(s.quads * s.quads * 6);
+                for (int z = 0; z < s.quads; z++)
+                    for (int x = 0; x < s.quads; x++)
+                    {
+                        int a = z * vpr + x, b = a + 1, c = a + vpr, d = c + 1;
+                        if (!(solid[a] && solid[b] && solid[c] && solid[d])) continue;
+                        // split along the shorter diagonal in height → fewer ridge artefacts
+                        if (Mathf.Abs(verts[a].y - verts[d].y) <= Mathf.Abs(verts[b].y - verts[c].y))
+                        { tris.Add(a); tris.Add(c); tris.Add(d); tris.Add(a); tris.Add(d); tris.Add(b); }
+                        else
+                        { tris.Add(a); tris.Add(c); tris.Add(b); tris.Add(b); tris.Add(c); tris.Add(d); }
+                    }
+                if (tris.Count == 0) continue;
+                var m = new Mesh { name = $"{namePrefix}_{tx}_{tz}", indexFormat = verts.Length > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+                m.vertices = verts; m.uv = uv; m.SetTriangles(tris, 0);
+                m.RecalculateNormals();
+                var nrm = m.normals;
+                for (int k = 0; k < cols.Length; k++)
+                    cols[k].a = Mathf.Clamp01((1f - nrm[k].y) / (1f - Mathf.Cos(45f * Mathf.Deg2Rad)));
+                if (s.vertexColors) m.colors = cols;   // N2: the macro bake carries the masks; colours off saves 25 % of every tile
+                m.RecalculateTangents(); m.RecalculateBounds();
+                meshes.Add(m);
+            }
+        return meshes;
+    }
+
+    /// Top-down macro colour map (res² px over the whole square, ~0.8 m/px at 2048 for 1600 m). Linear RGB24.
+    public Texture2D BakeMacro(Sv2GroundPalette pal, int res = 2048)
+    {
+        var tex = new Texture2D(res, res, TextureFormat.RGB24, true, false) { name = "Sv2GroundMacro", wrapMode = TextureWrapMode.Clamp };
+        var px = new Color[res * res];
+        Vector2 o = s.centre - Vector2.one * s.size * 0.5f;
+        float step = s.size / res;
+        for (int z = 0; z < res; z++)
+            for (int x = 0; x < res; x++)
+            {
+                var p = new Vector3(o.x + (x + 0.5f) * step, 0, o.y + (z + 0.5f) * step);
+                p.y = Height(p, out var hit);
+                // cheap slope: reuse a coarse normal every 4 px would be faster; exact is fine for an offline bake
+                Vector3 nrm = (x % 2 == 0 && z % 2 == 0) ? Normal(p, step * 1.5f) : Vector3.up;
+                px[z * res + x] = Albedo(Masks(p, hit, nrm), pal);
+            }
+        // fill odd pixels' slope from neighbours is unnecessary at this scale; mipmaps smooth it
+        tex.SetPixels(px); tex.Apply(true);
+        return tex;
+    }
+
+    /// Creates the tile GameObjects under `parent` with `mat` (URP Lit with the macro map as _BaseMap, HD detail set as
+    /// Detail Albedo/Normal). Returns the root. Saving meshes as assets is the caller's job (BuildScene.SaveMesh).
+    public GameObject Spawn(Transform parent, Material mat, System.Func<Mesh, Mesh> save, int layer = 0)
+    {
+        var root = new GameObject("Ground (SceneryV2)");
+        root.transform.SetParent(parent, false);
+        root.layer = layer;
+        foreach (var m in BuildMeshes("Sv2Ground"))
+        {
+            var mesh = save != null ? save(m) : m;
+            var go = new GameObject(m.name);
+            go.transform.SetParent(root.transform, false);
+            go.layer = layer;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = s.castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            mr.receiveShadows = true;
+            if (s.colliders) go.AddComponent<MeshCollider>().sharedMesh = mesh;
+        }
+        return root;
+    }
+}
+
+// ==================================================================================================================
+// N2 (docs/NIGHT2_BACKLOG.md, docs/SCENERY_ART_DIRECTION.md §5.1/§5.3/§5.4/§5.5): rolling terrain, re-seated props, haze,
+// ground transitions. Runs inside every track build: SceneryV2.Apply(id) right after the scene's first SaveScene (before
+// HDVisuals.Track so the probes see the new ground), SceneryV2.Haze(id) after HDVisuals.Track (fog over the HDRI sky).
+//   * Terrain: Sv2Ground tiles, exactly flat (track height − 6 cm) out to flatBeyond past the barrier's outer face, then a
+//     swale, fBm relief (large + medium + small octaves) and a rising ridged rim. Relief fades to 0 near pinned big props
+//     (stadium, houses, backdrops), near holes (gorge, sea) and near kept-flat floors (quay, rainforest floor).
+//     Old ground renderers are hidden; every old collider stays (cars never touch the new terrain: it has no colliders).
+//   * Props: individual props move up/down by the terrain offset at their footprint (min of 5 samples, so nothing floats);
+//     merged scatter groups get the offset per vertex (copied meshes). Walls, road, gates, cars, gorge, sea: untouched.
+//   * Ground transitions: baked macro colour map (soil / alt soil / dry grass / wear / rock, per-track palette) with dark
+//     dirt aprons under every grounded prop + an HD detail albedo/normal set; soft contact-shadow strips at the outer foot
+//     of every barrier; grass/understorey clumps (fixed alpha-clip grass glbs) skirting props beyond the shoulder.
+// ==================================================================================================================
+public static class SceneryV2
+{
+    const string Out = "Assets/Generated/SceneryV2";
+    public const float Sink = 0.06f;
+
+    sealed class Cfg
+    {
+        public Sv2GroundSettings g; public Sv2GroundPalette pal;
+        public string detailSet; public float detailStrength = 1f; public float albedoScale = 0.8f, saturation = 0.78f;   // the HDRI sun is bright: macro colours sit a step darker than the hex refs
+        public string[] oldGround; public bool conform; public string[] keepFlat = new string[0];
+        public string[] skipRoots = new string[0];   // subtrees left exactly as built (and pinned flat around)
+        public string[] pinNames = new string[0];    // merged groups that stay rigid (relief fades to 0 around them)
+        public Color fog; public float fogDensity;
+        public string[] grassKeys; public int grassCap = 350;
+    }
+
+    static Color Hex(string h) { ColorUtility.TryParseHtmlString(h, out var c); return c; }
+
+    static Cfg For(string id)
+    {
+        switch (id)
+        {
+            case "savanna": return new Cfg
+            {
+                g = new Sv2GroundSettings { centre = Vector2.zero, size = 1800f, amp = 6f, wavelength = 260f, ridged = 0.15f, flatBeyond = 3f, blend = 40f,
+                                            rimStart = 560f, rimHeight = 55f, vegCover = 0.6f, vegScale = 110f, wearWidth = 9f, seed = 1957 },
+                pal = new Sv2GroundPalette { soil = Hex("#A8643A"), soilAlt = Hex("#B08A58"), vegetation = Hex("#A88C4C"), wear = Hex("#8A4A2A"), rock = Hex("#8A8378"), macroTint = 0.18f },
+                detailSet = "grass_dry", albedoScale = 0.72f, oldGround = new[] { "Savanna Ground" }, skipRoots = new[] { "Mountain" }, pinNames = new string[0],
+                fog = Hex("#E9D9BF"), fogDensity = 0.0016f, grassKeys = new[] { "dry_grass", "grass_yellow", "grass_mid" }
+            };
+            case "mbare": return new Cfg
+            {
+                g = new Sv2GroundSettings { centre = new Vector2(-25f, 200f), size = 1600f, amp = 2.5f, wavelength = 300f, flatBeyond = 4f, blend = 45f,
+                                            rimStart = 520f, rimHeight = 30f, ridged = 0.1f, vegCover = 0.25f, vegScale = 60f, wearWidth = 18f, seed = 1896,
+                                            swaleDepth = 0.2f },   // urban verge: shallower drain (dense dressing sits in it)
+                pal = new Sv2GroundPalette { soil = Hex("#93573A"), soilAlt = Hex("#A08D74"), vegetation = Hex("#8E8650"), wear = Hex("#6B4A32"), rock = Hex("#8A8378"), macroTint = 0.08f },
+                detailSet = "laterite_red", albedoScale = 0.72f, oldGround = new[] { "Red Earth Ground" }, skipRoots = new[] { "Backdrop" },
+                pinNames = new[] { "Rufaro Stadium", "Grandstand", "Houses", "Market Stalls", "Market Parasols", "Netball", "Mural Wall", "Rank Shelters", "Catch Fence", "Billboards", "Banner Gantry", "ZESA Poles", "ZESA Lines", "Umbrellas", "Parked Kombis", "Rank Kombis", "Flags" },
+                fog = Hex("#E6D6BE"), fogDensity = 0.0019f, grassKeys = new[] { "dry_grass", "grass_mid" }, grassCap = 250
+            };
+            case "vicfalls": return new Cfg
+            {
+                g = new Sv2GroundSettings { centre = Vector2.zero, size = 2000f, amp = 3f, wavelength = 240f, flatBeyond = 3f, blend = 40f, rimStart = 640f, rimHeight = 35f,
+                                            vegCover = 0.6f, vegScale = 80f, wearWidth = 8f, seed = 1855 },
+                pal = new Sv2GroundPalette { soil = Hex("#A65A35"), soilAlt = Hex("#7C8A3F"), vegetation = Hex("#6B7240"), wear = Hex("#7A4630"), rock = Hex("#3B3A3C"), macroTint = 0.08f },
+                detailSet = "grass_dry", oldGround = new[] { "Plateau North", "Plateau South", "Plateau West", "East Lip" }, conform = true,
+                keepFlat = new[] { "Rainforest Floor", "Rim Floor South" },
+                skipRoots = new[] { "Gorges (Batoka basalt)", "Mosi-oa-Tunya (the falls)", "Zambezi Bridge", "Gorge Rim" },
+                pinNames = new[] { "Hotel", "Border Booths", "Steel", "Basalt Boulders" },
+                fog = Hex("#F0F3F2"), fogDensity = 0.0012f, grassKeys = new[] { "grass_green", "grass_mid" }
+            };
+            case "capetown": return new Cfg
+            {
+                g = new Sv2GroundSettings { centre = Vector2.zero, size = 2400f, tiles = 10, amp = 8f, wavelength = 200f, ridged = 0.35f, flatBeyond = 3f, blend = 45f,
+                                            rimStart = 820f, rimHeight = 80f, vegCover = 0.6f, vegScale = 70f, wearWidth = 8f, seed = 1652 },
+                pal = new Sv2GroundPalette { soil = Hex("#8C7A5E"), soilAlt = Hex("#B8A48C"), vegetation = Hex("#6E7A4E"), wear = Hex("#7A6A55"), rock = Hex("#8C8C88"), macroTint = 0.08f },
+                detailSet = "grass_dry", detailStrength = 0.8f, oldGround = new[] { "Land", "Land South-West" }, conform = true, keepFlat = new[] { "Quay" },
+                skipRoots = new[] { "Backdrop (Table Mountain)", "Backdrop", "Atlantic North", "Atlantic West", "Sea Wall North", "Sea Wall West", "Sea Wall South-West", "Chapman's Cliff" },
+                pinNames = new[] { "Terraces", "Kramat", "Landmarks", "Harbour Cranes" },
+                fog = Hex("#CFE3F2"), fogDensity = 0.00042f, grassKeys = new[] { "grass_mid", "grass_yellow" }
+            };
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------ raster helper (2 m cells over the ground square)
+    sealed class Grid
+    {
+        public readonly float cell; public readonly Vector2 org; public readonly int n;
+        public Grid(Vector2 centre, float size, float cell) { this.cell = cell; org = centre - Vector2.one * size * 0.5f; n = Mathf.CeilToInt(size / cell) + 1; }
+        public int Idx(Vector3 p) { int x = Mathf.Clamp(Mathf.RoundToInt((p.x - org.x) / cell), 0, n - 1), z = Mathf.Clamp(Mathf.RoundToInt((p.z - org.y) / cell), 0, n - 1); return z * n + x; }
+        public bool Inside(Vector3 p) { float x = (p.x - org.x) / cell, z = (p.z - org.y) / cell; return x >= 0 && z >= 0 && x <= n - 1 && z <= n - 1; }
+        public Vector3 Pos(int k) => new Vector3(org.x + (k % n) * cell, 0, org.y + (k / n) * cell);
+        /// two-pass chamfer distance (metres) to the nearest seeded cell
+        public float[] Distance(bool[] seed)
+        {
+            var d = new float[n * n]; const float BIG = 1e9f; float c1 = cell, c2 = cell * 1.4142f;
+            for (int k = 0; k < d.Length; k++) d[k] = seed[k] ? 0f : BIG;
+            for (int z = 0; z < n; z++) for (int x = 0; x < n; x++)
+            {
+                int k = z * n + x; float v = d[k];
+                if (x > 0) v = Mathf.Min(v, d[k - 1] + c1);
+                if (z > 0) { v = Mathf.Min(v, d[k - n] + c1); if (x > 0) v = Mathf.Min(v, d[k - n - 1] + c2); if (x < n - 1) v = Mathf.Min(v, d[k - n + 1] + c2); }
+                d[k] = v;
+            }
+            for (int z = n - 1; z >= 0; z--) for (int x = n - 1; x >= 0; x--)
+            {
+                int k = z * n + x; float v = d[k];
+                if (x < n - 1) v = Mathf.Min(v, d[k + 1] + c1);
+                if (z < n - 1) { v = Mathf.Min(v, d[k + n] + c1); if (x < n - 1) v = Mathf.Min(v, d[k + n + 1] + c2); if (x > 0) v = Mathf.Min(v, d[k + n - 1] + c2); }
+                d[k] = v;
+            }
+            return d;
+        }
+        public void StampBox(bool[] mask, Bounds b, float pad = 0f)
+        {
+            int x0 = Mathf.Clamp(Mathf.FloorToInt((b.min.x - pad - org.x) / cell), 0, n - 1), x1 = Mathf.Clamp(Mathf.CeilToInt((b.max.x + pad - org.x) / cell), 0, n - 1);
+            int z0 = Mathf.Clamp(Mathf.FloorToInt((b.min.z - pad - org.y) / cell), 0, n - 1), z1 = Mathf.Clamp(Mathf.CeilToInt((b.max.z + pad - org.y) / cell), 0, n - 1);
+            for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) mask[z * n + x] = true;
+        }
+        public float Sample(float[] a, Vector3 p)   // bilinear
+        {
+            float fx = Mathf.Clamp((p.x - org.x) / cell, 0, n - 1.001f), fz = Mathf.Clamp((p.z - org.y) / cell, 0, n - 1.001f);
+            int x = (int)fx, z = (int)fz; float tx = fx - x, tz = fz - z;
+            float a0 = Mathf.Lerp(a[z * n + x], a[z * n + x + 1], tx), a1 = Mathf.Lerp(a[(z + 1) * n + x], a[(z + 1) * n + x + 1], tx);
+            return Mathf.Lerp(a0, a1, tz);
+        }
+    }
+
+    static float Smooth(float e0, float e1, float x) { float t = Mathf.Clamp01((x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); }
+
+    // ------------------------------------------------------------------ track field from the scene (walls by raycast)
+    static Sv2TrackField Field(TrackPath tp, out bool[,] wallHit)
+    {
+        var pts = tp.points; int n = pts.Length;
+        var o = new float[n, 2]; wallHit = new bool[n, 2];
+        float maxProbe = tp.wallOffset + 10f;
+        for (int i = 0; i < n; i++)
+        {
+            Vector3 t = pts[(i + 1) % n] - pts[(i - 1 + n) % n]; t.y = 0; t.Normalize();
+            Vector3 r = Vector3.Cross(Vector3.up, t).normalized;
+            for (int s = 0; s < 2; s++)
+            {
+                Vector3 dir = r * (s == 0 ? -1 : 1);
+                Vector3 from = pts[i] + Vector3.up * 0.5f + dir * Mathf.Max(0.5f, tp.halfWidth - 1f);
+                float face = tp.wallOffset + 1.2f;
+                var hits = Physics.RaycastAll(from, dir, maxProbe, ~0, QueryTriggerInteraction.Ignore).OrderBy(h => h.distance);
+                foreach (var h in hits)
+                {
+                    if (h.collider.attachedRigidbody || h.collider is WheelCollider) continue;
+                    Vector3 back = h.point + dir * 4f;
+                    face = HDist(pts[i], h.point) + 0.6f;
+                    if (h.collider.Raycast(new Ray(back, -dir), out var exit, 4f)) face = HDist(pts[i], exit.point);
+                    wallHit[i, s] = true;
+                    break;
+                }
+                o[i, s] = face;
+            }
+        }
+        return new Sv2TrackField(pts, (i, side) => o[i, side < 0 ? 0 : 1], 260f);
+    }
+    static float HDist(Vector3 a, Vector3 b) { a.y = 0; b.y = 0; return Vector3.Distance(a, b); }
+
+    // ------------------------------------------------------------------ prop classification
+    static readonly string[] CommonSkip = { "Road Surface", "Road Colliders", "Checkpoints", "Road Markings", "Grid Boxes", "Skidmarks", "Track Path", "Racing Line",
+                                            "Cameras", "HD Reflection Probes", "SceneryV2", "Race", "Main Camera" };
+    static bool Skipped(Transform t, Cfg c)
+    {
+        for (var x = t; x != null; x = x.parent)
+        {
+            string nm = x.name;
+            if (CommonSkip.Contains(nm) || c.skipRoots.Contains(nm) || c.oldGround.Contains(nm) || c.keepFlat.Contains(nm)) return true;
+            if (nm.StartsWith("Wall ") || nm.StartsWith("Barrier ") || nm.StartsWith("Checkpoint")) return true;
+        }
+        return t.GetComponentInParent<CarController>() != null;
+    }
+
+    static bool UnderAny(Transform t, string[] names) { for (var x = t; x != null; x = x.parent) if (names.Contains(x.name)) return true; return false; }
+
+    sealed class Unit { public Transform t; public Bounds b; public float off; public bool tree; }
+
+    // ------------------------------------------------------------------ main entry (open scene)
+    public static string Apply(string id)
+    {
+        var c = For(id); if (c == null) return "SceneryV2: unknown track " + id;
+        var log = new StringBuilder(); var sw = System.Diagnostics.Stopwatch.StartNew();
+        var scene = EditorSceneManager.GetActiveScene();
+        var tp = Object.FindFirstObjectByType<TrackPath>(); if (!tp) return "SceneryV2: no TrackPath";
+        Physics.SyncTransforms();
+        var field = Field(tp, out var wallHit);
+        var old = GameObject.Find("SceneryV2"); if (old) Object.DestroyImmediate(old);
+        var root = new GameObject("SceneryV2");
+        string dir = $"{Out}/{id}"; Directory.CreateDirectory(dir);
+        foreach (var f in Directory.GetFiles(dir).Where(x => x.EndsWith(".asset") || x.EndsWith(".mat"))) AssetDatabase.DeleteAsset(f.Replace('\\', '/'));
+        var s = c.g; var grid = new Grid(s.centre, s.size, 2f);
+        int N = grid.n * grid.n;
+
+        // 1. datum + holes from the old ground colliders (conform), kept-flat floors
+        float[] datum = new float[N]; bool[] hole = new bool[N];
+        if (c.conform)
+        {
+            var names = new HashSet<string>(c.oldGround);
+            var g4 = new Grid(s.centre, s.size, 4f); var top = new float[g4.n * g4.n];
+            for (int k = 0; k < top.Length; k++)
+            {
+                var p = g4.Pos(k); float v = float.NaN;
+                foreach (var h in Physics.RaycastAll(new Vector3(p.x, 500f, p.z), Vector3.down, 1000f, ~0, QueryTriggerInteraction.Ignore))
+                    if (names.Contains(h.collider.name)) { v = h.point.y; break; }
+                top[k] = v;
+            }
+            for (int k = 0; k < N; k++) { float v = top[g4.Idx(grid.Pos(k))]; hole[k] = float.IsNaN(v); datum[k] = hole[k] ? 0f : v; }
+        }
+        // 2. pins: skipped/pinned big things that touch the ground + holes + kept-flat floors → relief fades out around them
+        var pin = new bool[N]; var contact = new bool[N];
+        for (int k = 0; k < N; k++) if (hole[k]) pin[k] = true;
+        var units = new List<Unit>(); var merged = new List<MeshFilter>();
+        var seenUnit = new HashSet<Transform>();
+        int pinned = 0;
+        foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+        {
+            if (!r.enabled) continue;
+            var b = r.bounds; float d0 = 0f;
+            bool skip = Skipped(r.transform, c);
+            bool grounded = b.min.y < d0 + 1.5f && b.max.y > d0 - 1f;
+            if (skip)
+            {
+                bool flatFloor = UnderAny(r.transform, c.keepFlat);
+                if ((grounded || flatFloor) && (flatFloor || UnderAny(r.transform, c.skipRoots)) && b.size.x < 1200f && b.size.z < 1200f)
+                { grid.StampBox(pin, b, 2f); pinned++; }
+                continue;
+            }
+            if (!grid.Inside(b.center)) continue;
+            var mf = r.GetComponent<MeshFilter>(); if (!mf || !mf.sharedMesh) continue;
+            bool big = b.size.x > 40f || b.size.z > 40f;
+            if (big)
+            {
+                if (c.pinNames.Contains(r.name) || !mf.sharedMesh.isReadable) { if (grounded) { grid.StampBox(pin, b, 3f); grid.StampBox(contact, b, 0f); pinned++; } }
+                else merged.Add(mf);
+                continue;
+            }
+            // unit = highest ancestor whose renderers stay within 40 m (one placed prop) and is not a group node
+            Transform u = r.transform;
+            while (u.parent != null && !Skipped(u.parent, c))
+            {
+                var rs = u.parent.GetComponentsInChildren<Renderer>();
+                var pb = rs[0].bounds; foreach (var x in rs) pb.Encapsulate(x.bounds);
+                if (pb.size.x > 40f || pb.size.z > 40f || u.parent.parent == null) break;
+                u = u.parent;
+            }
+            if (c.pinNames.Contains(u.name) || c.pinNames.Contains(r.name)) { if (grounded) { grid.StampBox(pin, b, 3f); grid.StampBox(contact, b, 0f); } continue; }
+            if (seenUnit.Add(u))
+            {
+                var rs = u.GetComponentsInChildren<Renderer>(); var ub = rs[0].bounds; foreach (var x in rs) ub.Encapsulate(x.bounds);
+                string ln = u.name.ToLowerInvariant();
+                units.Add(new Unit { t = u, b = ub, tree = ln.Contains("acacia") || ln.Contains("baobab") || ln.Contains("tree") || ln.Contains("jacaranda") || ln.Contains("pine") || ln.Contains("palm") || ln.Contains("kopje") || ln.Contains("rock") || ln.Contains("boulder") || ln.Contains("bush") });
+            }
+        }
+        var pinDist = grid.Distance(pin);
+        var mulArr = new float[N];
+        for (int k = 0; k < N; k++) mulArr[k] = Smooth(3f, 45f, pinDist[k]);
+        if (c.conform) s.baseHeight = p => grid.Sample(datum, p);
+        s.reliefMul = p => grid.Sample(mulArr, p);
+        if (c.conform) s.hole = p => hole[grid.Idx(p)];
+        s.sink = Sink;
+        var g = new Sv2Ground(s, field);
+        float Datum(Vector3 p) => c.conform ? grid.Sample(datum, p) : 0f;
+        // terrain offset relative to the old flat ground; past the shoulder props also take the 6 cm corridor sink (no gap)
+        float D(Vector3 p) { var h = field.Query(p); float w = h.far ? 1f : Smooth(s.flatBeyond, s.flatBeyond + 2f, h.beyond); return g.Height(p) - Datum(p) + Sink * (1f - w); }
+        log.AppendLine($"SceneryV2 {id}: field {field.Count} samples, wall hits {Enumerable.Range(0, field.Count).Count(i => wallHit[i, 0] || wallHit[i, 1])}; {units.Count} props, {merged.Count} merged groups, {pinned} pinned");
+
+        // 3. re-seat props: individual props by the min offset over their footprint; merged groups per vertex
+        int moved = 0; float maxUp = 0, maxDown = 0;
+        foreach (var u in units)
+        {
+            var b = u.b; float off = float.MaxValue;
+            foreach (var q in Foot(b, 0.8f)) off = Mathf.Min(off, D(q));
+            u.off = off;
+            if (Mathf.Abs(off) > 0.005f) { u.t.position += Vector3.up * off; moved++; maxUp = Mathf.Max(maxUp, off); maxDown = Mathf.Min(maxDown, off); }
+            if (b.min.y < 1.5f) foreach (var q in Foot(b, 0.6f)) contact[grid.Idx(q)] = true;
+        }
+        int mv = 0; var mergedSrc = new List<(MeshFilter, Mesh)>();
+        foreach (var mf in merged)
+        {
+            var src = mf.sharedMesh; var m = Object.Instantiate(src); m.name = src.name + "_sv2";
+            var tr = mf.transform; var vs = m.vertices;
+            for (int k = 0; k < vs.Length; k++)
+            {
+                var w = tr.TransformPoint(vs[k]);
+                if (w.y < 1.2f && (k % 7 == 0)) contact[grid.Idx(w)] = true;
+                w.y += D(w);
+                vs[k] = tr.InverseTransformPoint(w);
+            }
+            m.vertices = vs; m.RecalculateBounds();
+            mv += vs.Length;
+            string path = $"{dir}/M{merged.IndexOf(mf):D3}_{Safe(src.name)}.asset";
+            AssetDatabase.CreateAsset(m, path);
+            mf.sharedMesh = m; mergedSrc.Add((mf, src));
+            var mc = mf.GetComponent<MeshCollider>(); if (mc && mc.sharedMesh == src) mc.sharedMesh = m;
+        }
+        log.AppendLine($"  re-seated {moved}/{units.Count} props (offset {maxDown:F2}..{maxUp:F2} m), {merged.Count} merged groups ({mv} verts) displaced per vertex  [{sw.ElapsedMilliseconds} ms]");
+
+        // 4. ground: macro colour bake (palette + masks + dirt aprons) and tiles
+        var cDist = grid.Distance(contact);
+        int res = 2048; var px = new Color[res * res]; float step = s.size / res;
+        Vector2 o = s.centre - Vector2.one * s.size * 0.5f;
+        var hrow = new float[res * res];
+        for (int z = 0; z < res; z++) for (int x = 0; x < res; x++) hrow[z * res + x] = g.Height(new Vector3(o.x + (x + 0.5f) * step, 0, o.y + (z + 0.5f) * step));
+        for (int z = 0; z < res; z++)
+            for (int x = 0; x < res; x++)
+            {
+                var p = new Vector3(o.x + (x + 0.5f) * step, 0, o.y + (z + 0.5f) * step);
+                var hit = field.Query(p);
+                float hx = hrow[z * res + Mathf.Min(x + 1, res - 1)] - hrow[z * res + Mathf.Max(x - 1, 0)], hz = hrow[Mathf.Min(z + 1, res - 1) * res + x] - hrow[Mathf.Max(z - 1, 0) * res + x];
+                var nrm = new Vector3(-hx, 4f * step, -hz).normalized;
+                var mk = g.Masks(p, hit, nrm);
+                var col = g.Albedo(mk, c.pal);
+                float ap = 1f - Smooth(0f, 3.5f, grid.Sample(cDist, p));   // dirt apron + soft contact darkening under props
+                col = Color.Lerp(col, c.pal.wear, 0.45f * ap); col *= (1f - 0.28f * ap) * c.albedoScale;
+                float lum = col.r * 0.3f + col.g * 0.59f + col.b * 0.11f; col = Color.Lerp(new Color(lum, lum, lum), col, c.saturation); col.a = 1f;
+                px[z * res + x] = col;
+            }
+        var macro = new Texture2D(res, res, TextureFormat.RGB24, true, false);
+        macro.SetPixels(px); macro.Apply(true);
+        string macroPath = $"{dir}/GroundMacro.png";
+        File.WriteAllBytes(macroPath, macro.EncodeToPNG()); Object.DestroyImmediate(macro);
+        AssetDatabase.ImportAsset(macroPath, ImportAssetOptions.ForceSynchronousImport);
+        var ti = (TextureImporter)AssetImporter.GetAtPath(macroPath);
+        ti.sRGBTexture = true; ti.wrapMode = TextureWrapMode.Clamp; ti.anisoLevel = 8; ti.maxTextureSize = 2048; ti.textureCompression = TextureImporterCompression.CompressedHQ; ti.SaveAndReimport();
+        var mat = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "Sv2Ground_" + id };
+        mat.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(macroPath));
+        mat.SetColor("_BaseColor", Color.white); mat.SetFloat("_Smoothness", 0.06f); mat.SetFloat("_Metallic", 0f);
+        var set = HDVisuals.Sets.FirstOrDefault(x => x.name == c.detailSet);
+        if (set != null)
+        {
+            var det = AssetDatabase.LoadAssetAtPath<Texture2D>(HDVisuals.DetailMap(set));
+            var dn = AssetDatabase.LoadAssetAtPath<Texture2D>(HDVisuals.Normal(set));
+            float rep = s.size / set.metres;
+            if (det) { mat.SetTexture("_DetailAlbedoMap", det); mat.SetFloat("_DetailAlbedoMapScale", c.detailStrength); }
+            if (dn) { mat.SetTexture("_DetailNormalMap", dn); mat.SetFloat("_DetailNormalMapScale", 0.8f); }
+            mat.SetTextureScale("_DetailAlbedoMap", new Vector2(rep, rep));
+            mat.SetTexture("_DetailMask", Texture2D.whiteTexture);
+            mat.EnableKeyword("_DETAIL_MULX2");
+        }
+        mat.enableInstancing = true;
+        AssetDatabase.CreateAsset(mat, $"{dir}/Sv2Ground.mat");
+        int nTile = 0;
+        var groundRoot = g.Spawn(root.transform, mat, m => { nTile++; AssetDatabase.CreateAsset(m, $"{dir}/{m.name}.asset"); return m; });
+        foreach (var r in groundRoot.GetComponentsInChildren<MeshRenderer>()) { r.staticShadowCaster = false; GameObjectUtility.SetStaticEditorFlags(r.gameObject, StaticEditorFlags.ReflectionProbeStatic | StaticEditorFlags.BatchingStatic); }
+        int hidden = 0;
+        foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            if (c.oldGround.Contains(t.name) && t.GetComponent<Renderer>()) { t.GetComponent<Renderer>().enabled = false; hidden++; }
+        log.AppendLine($"  ground: {nTile} tiles × {s.quads}² quads ({s.size / s.tiles / s.quads:F2} m), amp {s.amp} m λ {s.wavelength} m, rim {s.rimHeight} m, detail {c.detailSet}; hid {hidden} old ground renderers (colliders kept)  [{sw.ElapsedMilliseconds} ms]");
+
+        // 5. contact-shadow strips at the outer foot of every barrier (only where a wall was hit)
+        log.AppendLine("  " + WallStrips(id, field, wallHit, g, root.transform, dir));
+
+        // 6. grass / understorey skirts around grounded props beyond the shoulder
+        log.AppendLine("  " + Grass(c, field, g, units, root.transform));
+
+        // 7. checks: corridor intrusion + floating / buried props
+        log.AppendLine("  " + Check(id, tp, field, units, mergedSrc, Datum));
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        log.AppendLine($"  SceneryV2 {id} done in {sw.ElapsedMilliseconds / 1000f:F1} s");
+        lastReport[id] = log.ToString();
+        return log.ToString();
+    }
+
+    public static readonly Dictionary<string, string> lastReport = new Dictionary<string, string>();
+    static string Safe(string n) => new string(n.Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray());
+
+    static IEnumerable<Vector3> Foot(Bounds b, float f)
+    {
+        var cc = b.center; float ex = b.extents.x * f, ez = b.extents.z * f;
+        yield return cc;
+        yield return cc + new Vector3(ex, 0, ez); yield return cc + new Vector3(-ex, 0, ez);
+        yield return cc + new Vector3(ex, 0, -ez); yield return cc + new Vector3(-ex, 0, -ez);
+    }
+
+    static string WallStrips(string id, Sv2TrackField f, bool[,] hit, Sv2Ground g, Transform parent, string dir)
+    {
+        var tex = new Texture2D(64, 4, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = "ContactStrip" };
+        for (int x = 0; x < 64; x++) { float u = x / 63f; float a = Mathf.Pow(1f - u, 1.6f) * (1f - Mathf.Pow(1f - Mathf.Min(1f, u * 8f), 2f) * 0.3f); for (int y = 0; y < 4; y++) tex.SetPixel(x, y, new Color(1, 1, 1, a)); }
+        tex.Apply(true);
+        string texPath = $"{dir}/ContactStrip.png"; File.WriteAllBytes(texPath, tex.EncodeToPNG()); Object.DestroyImmediate(tex);
+        AssetDatabase.ImportAsset(texPath, ImportAssetOptions.ForceSynchronousImport);
+        var ti = (TextureImporter)AssetImporter.GetAtPath(texPath); ti.alphaIsTransparency = true; ti.wrapMode = TextureWrapMode.Clamp; ti.sRGBTexture = true; ti.SaveAndReimport();
+        var mat = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = "Sv2ContactStrip" };
+        mat.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(texPath));
+        mat.SetColor("_BaseColor", new Color(0.10f, 0.07f, 0.05f, 0.62f));
+        mat.SetFloat("_Surface", 1f); mat.SetFloat("_Blend", 0f); mat.SetFloat("_ZWrite", 0f);
+        mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); mat.SetOverrideTag("RenderType", "Transparent"); mat.renderQueue = 2990;
+        AssetDatabase.CreateAsset(mat, $"{dir}/Sv2ContactStrip.mat");
+        int total = 0;
+        for (int side = -1; side <= 1; side += 2)
+        {
+            var v = new List<Vector3>(); var uv = new List<Vector2>(); var t = new List<int>();
+            int n = f.Count; const float W = 1.5f;
+            for (int i = 0; i <= n; i++)
+            {
+                int k = i % n; bool on = hit[k, side < 0 ? 0 : 1] && hit[(k + 1) % n, side < 0 ? 0 : 1];
+                Vector3 c = f.Point(k), r = f.Right(k) * side; float face = f.Outer(k, side);
+                Vector3 a = c + r * face, b = c + r * (face + W);
+                a.y = g.Height(a) + 0.012f; b.y = g.Height(b) + 0.012f;
+                int bi = v.Count; v.Add(a); v.Add(b); float vv = f.Arc(k) / 6f; uv.Add(new Vector2(0, vv)); uv.Add(new Vector2(1, vv));
+                if (i > 0 && on && hit[(k - 1 + n) % n, side < 0 ? 0 : 1]) { t.Add(bi - 2); t.Add(bi); t.Add(bi + 1); t.Add(bi - 2); t.Add(bi + 1); t.Add(bi - 1); }
+            }
+            if (t.Count == 0) continue;
+            var m = new Mesh { name = "ContactStrip" + (side < 0 ? "L" : "R"), indexFormat = IndexFormat.UInt32 };
+            m.SetVertices(v); m.SetUVs(0, uv); m.SetTriangles(t, 0); m.RecalculateNormals(); m.RecalculateBounds();
+            // both windings so it shows regardless of the side's handedness
+            var tt = new List<int>(t); for (int q = 0; q < t.Count; q += 3) { tt.Add(t[q]); tt.Add(t[q + 2]); tt.Add(t[q + 1]); }
+            m.SetTriangles(tt, 0);
+            AssetDatabase.CreateAsset(m, $"{dir}/{m.name}.asset");
+            var go = new GameObject(m.name); go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = m;
+            var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = mat; mr.shadowCastingMode = ShadowCastingMode.Off; mr.receiveShadows = false;
+            total += t.Count / 6;
+        }
+        return $"contact strips: {total} quads (1.5 m, outer barrier foot)";
+    }
+
+    static string Grass(Cfg c, Sv2TrackField f, Sv2Ground g, List<Unit> units, Transform parent)
+    {
+        var keys = (c.grassKeys ?? new string[0]).Where(SceneryAssets.Available).ToArray();
+        if (keys.Length == 0) return "grass: no grass keys imported";
+        var par = new GameObject("Grass Skirts").transform; par.SetParent(parent, false);
+        var rnd = new System.Random(c.g.seed + 7); int placed = 0, anchors = 0;
+        foreach (var u in units.Where(x => x.tree && x.b.min.y < 1.5f + x.off).OrderBy(_ => rnd.Next()))
+        {
+            if (placed >= c.grassCap) break;
+            var hc = f.Query(u.b.center); if (!hc.far && hc.beyond < 3f) continue;
+            anchors++;
+            float rad = Mathf.Max(0.8f, Mathf.Max(u.b.extents.x, u.b.extents.z) * 0.6f);
+            int cnt = 2 + rnd.Next(3); float a0 = (float)rnd.NextDouble() * 360f;
+            for (int k = 0; k < cnt; k++)
+            {
+                float a = (a0 + (float)rnd.NextDouble() * 200f) * Mathf.Deg2Rad, rr = rad * (0.6f + 0.8f * (float)rnd.NextDouble());
+                var p = u.b.center + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * rr;
+                var hq = f.Query(p); if (!hq.far && hq.beyond < 2.5f) continue;
+                if (c.g.hole != null && c.g.hole(p)) continue;
+                p.y = g.Height(p) - 0.05f;
+                var go = SceneryAssets.Place(keys[rnd.Next(keys.Length)], p, (float)rnd.NextDouble() * 360f, 0.7f + 0.6f * (float)rnd.NextDouble(), par);
+                if (go) placed++;
+            }
+        }
+        return $"grass skirts: {placed} clumps around {anchors} props ({string.Join("/", keys)})";
+    }
+
+    static string Check(string id, TrackPath tp, Sv2TrackField f, List<Unit> units, List<(MeshFilter, Mesh)> mergedSrc, System.Func<Vector3, float> datum)
+    {
+        // terrain colliders only for the check (removed after)
+        var tiles = GameObject.Find("Ground (SceneryV2)").GetComponentsInChildren<MeshFilter>();
+        var cols = tiles.Select(t => t.gameObject.AddComponent<MeshCollider>()).ToList();
+        Physics.SyncTransforms();
+        bool T(Vector3 p, out float y)
+        {
+            y = 0; var ray = new Ray(new Vector3(p.x, 600f, p.z), Vector3.down);
+            foreach (var mc in cols) if (mc.bounds.min.x <= p.x && mc.bounds.max.x >= p.x && mc.bounds.min.z <= p.z && mc.bounds.max.z >= p.z && mc.Raycast(ray, out var h, 1200f)) { y = h.point.y; return true; }
+            return false;
+        }
+        float RoadY(Vector3 p)
+        {
+            float best = float.NegativeInfinity;
+            foreach (var h in Physics.RaycastAll(new Vector3(p.x, 30f, p.z), Vector3.down, 60f, ~0, QueryTriggerInteraction.Ignore))
+                if (!cols.Contains(h.collider as MeshCollider) && !h.collider.attachedRigidbody) best = Mathf.Max(best, h.point.y);
+            return float.IsNegativeInfinity(best) ? 0f : best;
+        }
+        // corridor: every 2nd centreline sample, both sides, out to the barrier's outer face + 2 m margin
+        int samples = 0, bad = 0; float worst = float.NegativeInfinity; Vector3 worstAt = Vector3.zero;
+        var pts = tp.points;
+        for (int i = 0; i < pts.Length; i += 2)
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float outer = f.Outer(i, side) + 2f;
+                for (float d = 0; d <= outer; d += 0.5f)
+                {
+                    var p = pts[i] + f.Right(i) * side * d;
+                    if (!T(p, out float ty)) continue;
+                    float ry = RoadY(p); samples++;
+                    float m = ty - (ry - 0.05f);
+                    if (m > worst) { worst = m; worstAt = p; }
+                    if (m > 0f) bad++;
+                }
+            }
+        // props
+        int fl = 0, bu = 0, chk = 0; float wf = 0, wb = 0;
+        foreach (var u in units)
+        {
+            var rs = u.t.GetComponentsInChildren<Renderer>(); var b = rs[0].bounds; foreach (var x in rs) b.Encapsulate(x.bounds);
+            float oldBase = b.min.y - u.off; float dat = datum(b.center);
+            if (oldBase - dat > 0.6f) continue;   // elevated by design (signs on walls, lamps): not a ground prop
+            float tmin = float.MaxValue, tmax = float.MinValue; bool any = false;
+            foreach (var q in Foot(b, 0.6f)) if (T(q, out float y)) { any = true; tmin = Mathf.Min(tmin, y); tmax = Mathf.Max(tmax, y); }
+            if (!any) continue; chk++;
+            float designSink = Mathf.Max(0f, dat - oldBase), designLift = Mathf.Max(0f, oldBase - dat);
+            float floatBy = b.min.y - tmax - designLift;   // gap under the prop at the highest terrain point of its footprint
+            float buryBy = (tmin - b.min.y) - designSink;  // extra burial at the lowest point, beyond the build's own sink
+            if (floatBy > 0.1f) fl++; if (buryBy > 0.3f) bu++;
+            wf = Mathf.Max(wf, floatBy); wb = Mathf.Max(wb, buryBy);
+        }
+        int vchk = 0, vfl = 0, vbu = 0; float vwf = 0, vwb = 0, vwBeyond = 0; Vector3 vwAt = Vector3.zero;
+        foreach (var (mf, src) in mergedSrc)
+        {
+            var vs = mf.sharedMesh.vertices; var ov = src.vertices; var tr = mf.transform;
+            for (int k = 0; k < vs.Length; k += 23)
+            {
+                var w = tr.TransformPoint(vs[k]); var ow = tr.TransformPoint(ov[k]);
+                float oldRel = ow.y - datum(ow);
+                if (oldRel > 0.15f || oldRel < -0.5f) continue;   // only vertices that sat on (or in) the old ground
+                if (!T(w, out float ty)) continue;
+                vchk++;
+                float fb = (w.y - ty) - Mathf.Max(0f, oldRel), bb = (ty - w.y) - Mathf.Max(0f, -oldRel);
+                if (fb > 0.1f) vfl++; if (bb > 0.3f) vbu++;
+                if (fb > vwf) { vwf = fb; vwAt = w; vwBeyond = f.Query(w).beyond; }
+                vwb = Mathf.Max(vwb, bb);
+            }
+        }
+        foreach (var mc in cols) Object.DestroyImmediate(mc);
+        Physics.SyncTransforms();
+        string r = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+            "CHECK corridor: {0} samples, {1} intrusions, worst terrain − (road − 0.05) = {2:+0.000;-0.000} m at ({3:F0},{4:F0}) | props: {5} ground props checked, floating>0.1 m: {6} (worst {7:F2}), buried>0.3 m: {8} (worst {9:F2}) | merged groups: {10} ground verts, floating>0.1 m: {11} (worst {12:F2} at ({15:F0},{16:F0}), {17:F1} m past the barrier), buried>0.3 m: {13} (worst {14:F2})",
+            samples, bad, worst, worstAt.x, worstAt.z, chk, fl, wf, bu, wb, vchk, vfl, vwf, vbu, vwb, vwAt.x, vwAt.z, vwBeyond);
+        checks[id] = (bad, worst, fl + vfl, bu + vbu, chk + vchk);
+        return r;
+    }
+    public static readonly Dictionary<string, (int bad, float worst, int floating, int buried, int checkedProps)> checks = new Dictionary<string, (int, float, int, int, int)>();
+
+    // ------------------------------------------------------------------ haze (after HDVisuals.SkyPass: atmospheric perspective tuned to the HDRI)
+    public static string Haze(string id)
+    {
+        var c = For(id); if (c == null) return "";
+        RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared;
+        RenderSettings.fogColor = c.fog; RenderSettings.fogDensity = c.fogDensity;
+        var scene = EditorSceneManager.GetActiveScene();
+        EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
+        float d300 = 1f - Mathf.Exp(-Mathf.Pow(c.fogDensity * 300f, 2)), d800 = 1f - Mathf.Exp(-Mathf.Pow(c.fogDensity * 800f, 2));
+        return string.Format(System.Globalization.CultureInfo.InvariantCulture, "haze {0}: fog #{1} exp² {2} (300 m {3:P0}, 800 m {4:P0})", id, ColorUtility.ToHtmlStringRGB(c.fog), c.fogDensity, d300, d800);
+    }
+
+    /// Retrofit on a freshly built scene that has not had SceneryV2 yet (iteration only; track builds call Apply + Haze).
+    public static string Retrofit(string id, string scenePath)
+    {
+        EditorSceneManager.OpenScene(scenePath);
+        return Apply(id) + "\n" + Haze(id);
+    }
+    public static string Report() => string.Join("\n", lastReport.Values);
 }

@@ -16,14 +16,15 @@ Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 - [x] N1 (done 13:1x: 13 models, 47.8 MB, CC-BY; swaps + grass fix in SCENERY_ART_DIRECTION.md) — Asset fetch for scenery gaps (doc's asset-gap list: woodland tree, termite mound, grass clump, cliffs,
       Table Mountain, water tower, minaret, laundry line, billboard, power pylon, warthog; ~60–90 MB) — download +
       inspect + prep (no Unity), verify licences on the model pages, credits
-- [ ] N2 — Terrain + haze + ground transitions on all 4 tracks (SceneryV2 terrain generator: flat at track, dip behind
+- [x] N2 (done 16:45; perf invalid — owner app running; looks still ~4/10, see log) — Terrain + haze + ground transitions on all 4 tracks (SceneryV2 terrain generator: flat at track, dip behind
       barrier, rising hills; per-track haze/fog colour script; dirt bands + contact shadows at wall/building bases;
       fix black grass alpha) — top-3 items of the doc
 - [ ] R-N1 — Review gate (scores re-rated by the reviewer against the doc's rubric with captures)
+- [~] N1b — Realistic trees + houses asset fetch (owner 16:31: trees look fake — primitive umbrella/lollipop trees; houses are coloured blocks) → SketchfabStaging/realism, SCENERY_ART_DIRECTION '## N1b realism assets' (no Unity)
 - [ ] N3 — Skylines + landmarks (replace primitive skylines: layered ridges, real Table Mountain + flowing tablecloth,
       Lion's Head/Signal Hill, VicFalls separate cascades + rock + visible spray column, Mbare Kopje + CBD silhouette,
       Savanna kopjes/baobab groves at a waterhole); landmark visible from every braking zone (helper reports gaps)
-- [ ] N4 — Clustered scatter + per-track set dressing (Poisson clusters of 3/5/7 with understorey, density falloff,
+- [ ] N4 — OWNER PRIORITY: replace EVERY primitive tree and block house on all tracks with the N1b realistic models (textured houses with windows/doors/roofs, real trees with leaves) · Clustered scatter + per-track set dressing (Poisson clusters of 3/5/7 with understorey, density falloff,
       no identical neighbours; Mbare roofscape + staggered flats + laundry; Cape Town Bo-Kaap terraces up a slope +
       fynbos; Savanna woodland; roadside kits: sagging power lines, distance boards, crowds at corners); remove
       leftover primitives
