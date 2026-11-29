@@ -18,30 +18,78 @@ public class VehicleConfig : ScriptableObject
     public float angularDamping = 0.3f;
 
     [Header("Drive")]
-    public float topSpeed = 46f;            // m/s (~165 km/h)
-    public float motorTorque = 2600f;       // N·m total at the wheels
+    [Tooltip("Reference top speed (m/s): AI speed cap, Speed01 normalisation, base for a surface's topSpeedFactor cap. The real vmax comes from power vs drag.")]
+    public float topSpeed = 64.5f;          // 232 km/h (GAME_DESIGN_PLAN §1.1)
     [Range(0f, 1f)] public float rearBias = 0.7f;
-    public float reverseSpeed = 14f;
+    public float reverseSpeed = 9.5f;       // m/s (34 km/h)
     public float coastBrake = 120f;         // engine braking per wheel when off throttle
+
+    [Header("Engine (T03)")]
+    [Tooltip("Engine torque (N·m) by rpm: 992 GT3 R-like, ≈421 kW at 8 500 rpm before torqueScale")]
+    public AnimationCurve torqueCurve = new AnimationCurve(
+        new Keyframe(1000f, 300f), new Keyframe(3000f, 390f), new Keyframe(5000f, 445f),
+        new Keyframe(6000f, 470f), new Keyframe(8500f, 473f), new Keyframe(9400f, 430f));
+    [Tooltip("Arcade power scale on the torque curve (tuned so 0-100 / 0-200 / vmax land on the GDD targets)")]
+    public float torqueScale = 0.85f;
+    public float drivetrainEfficiency = 0.9f;
+    public float idleRpm = 1200f, redlineRpm = 9000f, limiterRpm = 9100f;
+    [Tooltip("Clutch-slip rpm floor under throttle in 1st below launchFloorSpeedKmh")]
+    public float launchRpm = 3800f, launchFloorSpeedKmh = 20f;
+    public float rpmSlewPerSec = 30000f;
+
+    [Header("Gearbox (6-speed sequential, auto by default)")]
+    [Tooltip("Chosen so autoUpRpm lands on the GDD §1.2 band tops 78/112/146/180/212 km/h (r = 0.34 m, final 3.45)")]
+    public float[] gearRatios = { 4.19f, 2.92f, 2.24f, 1.82f, 1.54f, 1.33f };
+    public float reverseRatio = 3.0f;
+    public float finalDrive = 3.45f;
+    public float autoUpRpm = 8800f;
+    public float downshiftMarginKmh = 6f;   // downshift when 6 km/h below the lower gear's upshift speed
+    public float shiftTime = 0.10f;         // torque cut duration
+    [Range(0f, 1f)] public float shiftCut = 0.2f;
+    public float minShiftInterval = 0.5f;   // no gear hunting
 
     [Header("Brakes & assists")]
     public float brakeTorque = 1300f;       // average per wheel (front 1560 / rear 1040 at 60/40)
     [Range(0f, 1f)] public float frontBrakeShare = 0.6f;
     public bool abs = true;
-    public float absSlip = 0.35f;           // just under the forward-friction extremum (0.4)
+    public float absSlip = 0.35f;           // just under the forward-friction extremum (0.4); GDD's 0.22 cost 4 m (T01)
     public float absRelease = 0.35f;
     public float handbrakeTorque = 5000f;   // rear wheels
-    public float tractionSlip = 0.35f;
+    public bool tcs = true;
+    public float tractionSlip = 0.25f;      // TCS: forward slip above this ...
+    [Range(0f, 1f)] public float tractionCut = 0.4f; // ... multiplies that wheel's drive by this
 
     [Header("Steering")]
-    public float maxSteerLow = 32f;
-    public float maxSteerHigh = 12f;
-    public float steerSpeed = 3.5f;
+    public float maxSteerLow = 30f;
+    public float maxSteerHigh = 8f;
+    [Tooltip("Steer limit = lerp(low, high, (v / steerHighSpeed)^steerSpeedExponent)")]
+    public float steerHighSpeed = 50f;
+    public float steerSpeedExponent = 0.8f;
+    public float steerSpeed = 4f;           // toward the input, per second
+    public float steerReturnSpeed = 6f;     // back to centre, per second
+
+    [Header("Counter-steer / yaw stabiliser (GDD §1.3)")]
+    public bool stabiliser = true;
+    public float stabSlipDeg = 6f, stabFullDeg = 30f, stabSteer = 0.45f, stabYawDamp = 0.6f, stabMinSpeedKmh = 25f;
+
+    [Header("Handbrake drift (GDD §1.4)")]
+    public float driftRearStiffness = 0.45f;
+    public float handbrakeDriveScale = 0.6f;
+    public float handbrakeMinSpeedKmh = 30f;
+    public float handbrakeReleaseTime = 0.35f;
+    [Range(0f, 1f)] public float handbrakeStabiliserScale = 0.5f;
 
     [Header("Stability & aero")]
     public float antiRoll = 9000f;          // N per unit of travel difference, per axle
-    public float downforce = 2.2f;          // N per (m/s)²
-    public float driftRearStiffness = 0.45f;
+    public float downforce = 2.0f;          // N per (m/s)²
+    [Range(0f, 1f)] public float downforceFrontShare = 0.45f;
+    public float dragCdA = 1.8f;            // m², F = ½ρ·CdA·v²
+    public float airDensity = 1.225f;
+    public float rollingResistance = 0.015f;
+
+    [Header("AI")]
+    [Tooltip("Steady lateral g this car holds, measured by Verify.Skidpad (50 m radius); AIDriver scales its corner speeds by it")]
+    public float aiGripG = 1.2f;
 
     [Header("Suspension (per wheel)")]
     public float travel = 0.15f;            // WheelCollider.suspensionDistance

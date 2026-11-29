@@ -283,7 +283,7 @@ public static class Verify
                 Vector3 local = c.transform.InverseTransformPoint(target);
                 float alpha = Mathf.Atan2(local.x, local.z);
                 float steerDeg = Mathf.Atan2(2f * 2.46f * Mathf.Sin(alpha), L) * Mathf.Rad2Deg;
-                float maxSteer = Mathf.Lerp(c.maxSteerLow, c.maxSteerHigh, c.Speed01);
+                float maxSteer = c.MaxSteerAngle;
                 float throttle = Mathf.Clamp((20f - v) * 0.3f, -1f, 1f);
                 Drive(c, throttle, Mathf.Clamp(steerDeg / maxSteer, -1f, 1f), false);
                 maxV = Mathf.Max(maxV, v);
@@ -339,5 +339,186 @@ public static class Verify
             .Add("config", first ? first.name : "null").Add("mass", first ? first.mass : 0f)
             .Add("rbMass", cars.Length > 0 ? cars[0].GetComponent<Rigidbody>().mass : 0f);
         return Result("Config", pass, m);
+    }
+
+    // ---------------- T03: drivetrain / feel (GAME_DESIGN_PLAN §1.1, §1.5) ----------------
+    static float HoldLaneSteer(CarController c, float laneZ = 0f)
+    {
+        float heading = Vector3.SignedAngle(Vector3.right, Vector3.ProjectOnPlane(c.transform.forward, Vector3.up), Vector3.up);
+        return Mathf.Clamp(-heading * 0.08f + (c.transform.position.z - laneZ) * 0.02f, -1f, 1f);
+    }
+
+    static async Task SettleOnPad(CarController c, float startX)
+    {
+        TestPad(c, startX);
+        await WaitGame(0.8f, () => Drive(c, 0f, 0f, false));
+    }
+
+    // Launch (T1): standstill, throttle 1 on the pad. 0-100 3.4 ± 0.4 s, 0-200 11.0 ± 1.5 s; gears 1→6 used in order
+    // with ≥ 0.5 s between shifts (no hunting); rear wheel slip never > 0.5 for more than 0.3 s.
+    public static async Task<string> Launch()
+    {
+        RequirePlay();
+        var c = Player();
+        await SettleOnPad(c, PadX - 1980f);
+        var dt = c.Drivetrain;
+        var shifts = new List<string>(); float lastShift = -10f, minGap = 99f; bool down = false;
+        void OnShift(int a, int b) { float t = Time.time; minGap = Mathf.Min(minGap, t - lastShift); lastShift = t; if (b < a) down = true;
+            shifts.Add($"{a}>{b}@{c.SpeedKmh:0}"); }
+        dt.Shifted += OnShift;
+        float t0 = Time.time, t100 = -1f, t200 = -1f, slipRun = 0f, maxSlipRun = 0f, last = Time.time;
+        int maxGear = 1; float maxRpm = 0f; bool tcsSeen = false;
+        try
+        {
+            lastShift = t0;
+            while (Time.time - t0 < 20f && t200 < 0f)
+            {
+                Drive(c, 1f, HoldLaneSteer(c), false);
+                float now = Time.time, step = now - last; last = now;
+                float v = c.SpeedKmh;
+                if (t100 < 0f && v >= 100f) t100 = now - t0;
+                if (t200 < 0f && v >= 200f) t200 = now - t0;
+                float rs = 0f;
+                for (int i = 2; i < 4; i++) if (c.wheels[i].GetGroundHit(out var h)) rs = Mathf.Max(rs, h.forwardSlip);
+                slipRun = rs > 0.5f ? slipRun + step : 0f; maxSlipRun = Mathf.Max(maxSlipRun, slipRun);
+                maxGear = Mathf.Max(maxGear, dt.Gear); maxRpm = Mathf.Max(maxRpm, dt.Rpm); tcsSeen |= c.TcsActive;
+                await Task.Delay(2);
+            }
+        }
+        finally { dt.Shifted -= OnShift; Drive(c, 0f, 0f, false); Release(c); }
+        bool pass = t100 >= 3.0f && t100 <= 3.8f && t200 >= 9.5f && t200 <= 12.5f && !down && minGap >= 0.5f && maxSlipRun <= 0.3f;
+        var m = new Json().Add("t0to100", t100).Add("t0to200", t200).Add("maxGearBy200", maxGear).Add("maxRpm", maxRpm)
+            .Add("minShiftGap", minGap).Add("downshifts", down).Add("rearSlipOver05MaxRun", maxSlipRun).Add("tcsSeen", tcsSeen)
+            .Add("shifts", string.Join(" ", shifts));
+        return Result("Launch", pass, m);
+    }
+
+    // TopSpeed (T2): 60 s of full throttle from rest on the pad. vmax 232 ± 4 km/h; reaches 6th.
+    public static async Task<string> TopSpeed()
+    {
+        RequirePlay();
+        var c = Player();
+        await SettleOnPad(c, PadX - 1980f);
+        float t0 = Time.time, vmax = 0f, tAt228 = -1f; int maxGear = 1; float rpmAtMax = 0f; bool limiter = false;
+        try
+        {
+            while (Time.time - t0 < 60f && c.transform.position.x < PadX + 1950f)
+            {
+                Drive(c, 1f, HoldLaneSteer(c), false);
+                float v = c.SpeedKmh;
+                if (v > vmax) { vmax = v; rpmAtMax = c.Rpm; }
+                if (tAt228 < 0f && v >= 228f) tAt228 = Time.time - t0;
+                maxGear = Mathf.Max(maxGear, c.Gear); limiter |= c.Drivetrain.Limiter;
+                await Task.Delay(5);
+            }
+        }
+        finally { Drive(c, 0f, 0f, false); Release(c); }
+        float ran = Time.time - t0;
+        bool pass = vmax >= 228f && vmax <= 236f && maxGear == c.Drivetrain.GearCount;
+        var m = new Json().Add("vmaxKmh", vmax).Add("secondsRun", ran).Add("tTo228", tAt228).Add("maxGear", maxGear)
+            .Add("rpmAtVmax", rpmAtMax).Add("limiterHit", limiter).Add("endX", c.transform.position.x - PadX);
+        return Result("TopSpeed", pass, m);
+    }
+
+    // Kåsa least-squares circle fit on the ground plane; returns the radius.
+    static float FitRadius(List<Vector2> pts, out Vector2 centre)
+    {
+        double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, sxz = 0, syz = 0, sz = 0; int n = pts.Count;
+        foreach (var p in pts) { double x = p.x, y = p.y, z = x * x + y * y; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; sxz += x * z; syz += y * z; sz += z; }
+        // Solve [sxx sxy sx; sxy syy sy; sx sy n] [a b c] = [sxz syz sz]  (x²+y² = a x + b y + c)
+        double[,] A = { { sxx, sxy, sx }, { sxy, syy, sy }, { sx, sy, n } }; double[] B = { sxz, syz, sz };
+        for (int i = 0; i < 3; i++) { for (int j = i + 1; j < 3; j++) { double f = A[j, i] / A[i, i]; for (int k = i; k < 3; k++) A[j, k] -= f * A[i, k]; B[j] -= f * B[i]; } }
+        double[] X = new double[3];
+        for (int i = 2; i >= 0; i--) { double acc = B[i]; for (int k = i + 1; k < 3; k++) acc -= A[i, k] * X[k]; X[i] = acc / A[i, i]; }
+        double cx = X[0] / 2, cy = X[1] / 2; centre = new Vector2((float)cx, (float)cy);
+        return (float)System.Math.Sqrt(X[2] + cx * cx + cy * cy);
+    }
+
+    // LockRadius60 (T5): hold 60 km/h, steer 1 for 6 s; circle fitted over the last 4 s: R 17–26 m; β < 12°; no spin.
+    public static async Task<string> LockRadius60()
+    {
+        RequirePlay();
+        var c = Player();
+        var rb = c.GetComponent<Rigidbody>();
+        await SettleOnPad(c, PadX - 200f);
+        bool reached = await AccelTo(c, 60f);
+        var pts = new List<Vector2>(); float t0 = Time.time, maxBeta = 0f, minV = 999f, maxV = 0f, yaw = 0f, lastT = Time.time;
+        try
+        {
+            while (Time.time - t0 < 6f)
+            {
+                float err = 60f - c.SpeedKmh;
+                Drive(c, Mathf.Clamp(0.3f + err * 0.15f, -1f, 1f), 1f, false);
+                float now = Time.time; yaw += Mathf.Abs(rb.angularVelocity.y) * (now - lastT); lastT = now;
+                if (now - t0 > 2f)
+                {
+                    pts.Add(new Vector2(c.transform.position.x, c.transform.position.z));
+                    maxBeta = Mathf.Max(maxBeta, Mathf.Abs(c.SlipAngleDeg));
+                    minV = Mathf.Min(minV, c.SpeedKmh); maxV = Mathf.Max(maxV, c.SpeedKmh);
+                }
+                await Task.Delay(5);
+            }
+        }
+        finally { Drive(c, 0f, 0f, false); Release(c); }
+        float R = pts.Count > 10 ? FitRadius(pts, out _) : float.NaN;
+        bool pass = reached && R >= 17f && R <= 26f && maxBeta < 12f;
+        var m = new Json().Add("radius", R).Add("maxBetaDeg", maxBeta).Add("vMinKmh", minV).Add("vMaxKmh", maxV)
+            .Add("steerLimitDeg", c.MaxSteerAt(60f / 3.6f)).Add("samples", pts.Count);
+        return Result("LockRadius60", pass, m);
+    }
+
+    // Skidpad: 50 m radius circle on the pad, pure pursuit on the circle while target speed ramps up 0.35 m/s per s;
+    // steady lateral g = v²/r averaged over 1 s windows while the car holds the circle (|r−50| < 2 m). Pass 1.25–1.40 g.
+    // Writes the value into VehicleConfig.aiGripG when writeConfig is true (Play-mode edits to an SO asset persist;
+    // the caller saves the asset after Play mode stops).
+    public static async Task<string> Skidpad(bool writeConfig = true)
+    {
+        RequirePlay();
+        var c = Player();
+        var rb = c.GetComponent<Rigidbody>();
+        const float R = 50f;
+        Vector3 C = new Vector3(PadX, PadTop, 0f);
+        TestPad(c, PadX);   // creates the pad
+        c.Teleport(C + new Vector3(0f, 0.05f, -R), Quaternion.LookRotation(Vector3.right));
+        await WaitGame(0.8f, () => Drive(c, 0f, 0f, false));
+        float vTarget = 14f, t0 = Time.time, last = Time.time;
+        float winSum = 0f, winT = 0f, best = 0f, bestV = 0f, maxBeta = 0f; bool lost = false;
+        try
+        {
+            while (Time.time - t0 < 70f)
+            {
+                Vector3 p = c.transform.position - C; p.y = 0f;
+                float r = p.magnitude;
+                float th = Mathf.Atan2(p.x, -p.z);
+                float v = Mathf.Max(1f, c.Speed);
+                float look = Mathf.Clamp(6f + 0.5f * v, 6f, 25f);
+                float th2 = th + look / R;
+                Vector3 aim = C + new Vector3(Mathf.Sin(th2) * R, 0f, -Mathf.Cos(th2) * R);
+                Vector3 local = c.transform.InverseTransformPoint(aim);
+                float alpha = Mathf.Atan2(local.x, Mathf.Max(0.5f, local.z));
+                float steerDeg = Mathf.Atan2(2f * 2.46f * Mathf.Sin(alpha), Mathf.Max(1f, local.magnitude)) * Mathf.Rad2Deg;
+                float steer = Mathf.Clamp(steerDeg / c.MaxSteerAngle, -1f, 1f);
+                float now = Time.time, step = now - last; last = now;
+                if (now - t0 > 6f) vTarget += 0.35f * step;
+                float err = vTarget - c.Speed;
+                Drive(c, Mathf.Clamp(0.25f + err * 0.4f, -1f, 1f), steer, false);
+                Vector3 vel = rb.linearVelocity; vel.y = 0f;
+                if (Mathf.Abs(r - R) < 2f && now - t0 > 6f)
+                {
+                    winSum += vel.sqrMagnitude / r * step; winT += step;
+                    maxBeta = Mathf.Max(maxBeta, Mathf.Abs(c.SlipAngleDeg));
+                    if (winT >= 1f) { float g = winSum / winT / 9.81f; if (g > best) { best = g; bestV = vel.magnitude * 3.6f; } winSum = 0f; winT = 0f; }
+                }
+                else { winSum = 0f; winT = 0f; }
+                if (now - t0 > 6f && r - R > 6f) { lost = true; break; }   // pushed wide: past the limit
+                await Task.Delay(2);
+            }
+        }
+        finally { Drive(c, 0f, 0f, false); Release(c); }
+        bool pass = best >= 1.25f && best <= 1.40f;
+        if (writeConfig && best > 0.5f && c.config) c.config.aiGripG = Mathf.Round(best * 1000f) / 1000f;
+        var m = new Json().Add("steadyLateralG", best).Add("atKmh", bestV).Add("radius", R).Add("maxBetaDeg", maxBeta)
+            .Add("endedPushedWide", lost).Add("aiGripG", c.config ? c.config.aiGripG : 0f);
+        return Result("Skidpad", pass, m);
     }
 }

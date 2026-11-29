@@ -22,8 +22,7 @@ public class CarController : MonoBehaviour
     public Vector3 centerOfMass = new Vector3(0f, 0.3f, 0.1f); // local, root is at ground level
 
     [Header("Drive")]
-    public float topSpeed = 46f;            // m/s (~165 km/h)
-    public float motorTorque = 2600f;       // N·m total at the wheels
+    public float topSpeed = 64.5f;          // reference vmax (m/s): AI cap, Speed01, surface cap base
     [Range(0f, 1f)] public float rearBias = 0.7f;
     public float brakeTorque = 1300f;       // average per wheel (front 1560 / rear 1040 at 60/40): 100-0 in ~34 m
     [Range(0f, 1f)] public float frontBrakeShare = 0.6f;
@@ -32,21 +31,21 @@ public class CarController : MonoBehaviour
     public float absRelease = 0.35f;
     public bool abs = true;
     public float handbrakeTorque = 5000f;   // rear wheels
-    public float reverseSpeed = 14f;
+    public float reverseSpeed = 9.5f;
     public float coastBrake = 120f;         // engine braking per wheel when off throttle
 
     [Header("Steering")]
-    public float maxSteerLow = 32f;
-    public float maxSteerHigh = 12f;
-    public float steerSpeed = 3.5f;         // full lock per second (input smoothing)
+    public float maxSteerLow = 30f;
+    public float maxSteerHigh = 8f;
+    public float steerSpeed = 4f;           // toward the input, per second (keyboard smoothing)
 
     [Header("Stability")]
     public float antiRoll = 9000f;          // N per unit of travel difference, per axle
-    public float downforce = 2.2f;          // N per (m/s)²
+    public float downforce = 2.0f;          // N per (m/s)²
     [Tooltip("Rear sideways stiffness multiplier while the handbrake is held")]
     public float driftRearStiffness = 0.45f;
     [Tooltip("Traction control: cut drive when a wheel's forward slip exceeds this")]
-    public float tractionSlip = 0.35f;
+    public float tractionSlip = 0.25f;
 
     [Header("Feel")]
     public Transform bodyVisual;
@@ -62,6 +61,17 @@ public class CarController : MonoBehaviour
     public bool Grounded { get; private set; }
     public bool Drifting { get; private set; }
     public bool AbsActive { get; private set; }
+    public bool TcsActive { get; private set; }
+    public bool StabiliserActive { get; private set; }
+    /// <summary>Slip angle β between heading and velocity (deg, signed: + = velocity to the car's right).</summary>
+    public float SlipAngleDeg { get; private set; }
+    /// <summary>Engine + gearbox (Gear, Rpm, Rpm01, Shifted, Automatic, ShiftUp/ShiftDown). Created in Awake.</summary>
+    public Drivetrain Drivetrain { get; private set; }
+    public int Gear => Drivetrain != null ? Drivetrain.Gear : 1;
+    public float Rpm => Drivetrain != null ? Drivetrain.Rpm : 0f;
+    public float Rpm01 => Drivetrain != null ? Drivetrain.Rpm01 : 0f;
+    /// <summary>Speed-sensitive full-lock angle (deg) at the current speed.</summary>
+    public float MaxSteerAngle => MaxSteerAt(Mathf.Abs(Speed));
     public bool Flipped => Vector3.Dot(transform.up, Vector3.up) < 0.3f;
 
     // External input override (tests, scripted drivers, future network input).
@@ -70,7 +80,10 @@ public class CarController : MonoBehaviour
     public bool externalHandbrake;
 
     Rigidbody rb;
-    float steer;
+    VehicleConfig cfg;   // config, or a default instance when none is assigned
+    float steer, handbrakeBlend;
+    static readonly System.Collections.Generic.Dictionary<Collider, Surface> surfaceCache =
+        new System.Collections.Generic.Dictionary<Collider, Surface>();
     readonly float[] baseSideStiffness = new float[4];
     readonly float[] baseFwdStiffness = new float[4];
     Surface lastSurface;
@@ -78,6 +91,8 @@ public class CarController : MonoBehaviour
     void Awake()
     {
         if (config) ApplyConfig();
+        cfg = config ? config : ScriptableObject.CreateInstance<VehicleConfig>();
+        Drivetrain = new Drivetrain(cfg, wheels[0] ? wheels[0].radius : wheelRadius);
         rb = GetComponent<Rigidbody>();
         rb.centerOfMass = centerOfMass;
         rb.interpolation = RigidbodyInterpolation.Interpolate;
@@ -96,7 +111,7 @@ public class CarController : MonoBehaviour
         if (!config) return;
         var c = config;
         centerOfMass = c.centerOfMass;
-        topSpeed = c.topSpeed; motorTorque = c.motorTorque; rearBias = c.rearBias;
+        topSpeed = c.topSpeed; rearBias = c.rearBias;
         reverseSpeed = c.reverseSpeed; coastBrake = c.coastBrake;
         brakeTorque = c.brakeTorque; frontBrakeShare = c.frontBrakeShare;
         abs = c.abs; absSlip = c.absSlip; absRelease = c.absRelease;
@@ -150,6 +165,19 @@ public class CarController : MonoBehaviour
         steerIn = Mathf.Clamp(steerIn, -1f, 1f);
     }
 
+    public float MaxSteerAt(float speed) =>
+        Mathf.Lerp(maxSteerLow, maxSteerHigh, Mathf.Pow(Mathf.Clamp01(speed / Mathf.Max(1f, cfg ? cfg.steerHighSpeed : 50f)), cfg ? cfg.steerSpeedExponent : 0.8f));
+
+    static Surface SurfaceOf(Collider col)
+    {
+        if (!surfaceCache.TryGetValue(col, out var s))
+        {
+            s = col.GetComponentInParent<Surface>();
+            surfaceCache[col] = s;
+        }
+        return s;
+    }
+
     void FixedUpdate()
     {
         float throttle = 0f, steerIn = 0f; bool handbrake = false;
@@ -158,14 +186,37 @@ public class CarController : MonoBehaviour
 
         float dt = Time.fixedDeltaTime;
         float fwd = Speed;
-        steer = Mathf.MoveTowards(steer, steerIn, steerSpeed * dt);
-        float steerAngle = steer * Mathf.Lerp(maxSteerLow, maxSteerHigh, Speed01);
+        float kmh = Mathf.Abs(fwd) * 3.6f;
+
+        // Slip angle β (velocity vs heading, ground plane)
+        Vector3 vFlat = Vector3.ProjectOnPlane(rb.linearVelocity, transform.up);
+        SlipAngleDeg = vFlat.magnitude > 3f ? Vector3.SignedAngle(transform.forward, vFlat, transform.up) : 0f;
+        if (fwd < 0f) SlipAngleDeg = 0f;
+
+        // Handbrake: on above handbrakeMinSpeed; on release the rear grip ramps back over handbrakeReleaseTime.
+        bool hbActive = handbrake && kmh > cfg.handbrakeMinSpeedKmh;
+        handbrakeBlend = hbActive ? 1f : Mathf.MoveTowards(handbrakeBlend, 0f, dt / Mathf.Max(0.01f, cfg.handbrakeReleaseTime));
+        Drifting = handbrake && Mathf.Abs(fwd) > 8f;
+
+        // Steering: keyboard-style smoothing (faster back to centre), speed-sensitive lock, counter-steer assist.
+        bool toCentre = Mathf.Abs(steerIn) < Mathf.Abs(steer) && Mathf.Sign(steerIn) == Mathf.Sign(steer) || Mathf.Abs(steerIn) < 0.01f;
+        steer = Mathf.MoveTowards(steer, steerIn, (toCentre ? cfg.steerReturnSpeed : steerSpeed) * dt);
+        float steerCmd = steer;
+        StabiliserActive = false;
+        float beta = Mathf.Abs(SlipAngleDeg);
+        if (cfg.stabiliser && Grounded && beta > cfg.stabSlipDeg && kmh > cfg.stabMinSpeedKmh)
+        {
+            float scale = handbrake ? cfg.handbrakeStabiliserScale : 1f;
+            // velocity to the right (β > 0) → steer right, toward the velocity direction
+            steerCmd = Mathf.Clamp(steerCmd + Mathf.Sign(SlipAngleDeg) * Mathf.Clamp01(beta / cfg.stabFullDeg) * cfg.stabSteer * scale, -1f, 1f);
+            rb.AddTorque(transform.up * (-Vector3.Dot(rb.angularVelocity, transform.up) * rb.mass * cfg.stabYawDamp * scale));
+            StabiliserActive = true;
+        }
+        float steerAngle = steerCmd * MaxSteerAngle;
         wheels[0].steerAngle = steerAngle;
         wheels[1].steerAngle = steerAngle;
 
-        Drifting = handbrake && Mathf.Abs(fwd) > 8f;
-
-        // Surfaces: grip scales tyre stiffness; off-road also caps speed and adds drag.
+        // Surfaces (cached per collider): grip scales tyre stiffness; off-road caps speed and adds drag.
         float speedCap = topSpeed, extraDrag = 0f;
         int grounded = 0;
         for (int i = 0; i < 4; i++)
@@ -175,17 +226,17 @@ public class CarController : MonoBehaviour
             if (w.GetGroundHit(out var hit))
             {
                 grounded++;
-                var s = hit.collider.GetComponentInParent<Surface>();
+                var s = SurfaceOf(hit.collider);
                 if (s)
                 {
                     lastSurface = s; grip = s.grip;
-                    speedCap = Mathf.Min(speedCap, topSpeed * s.topSpeedFactor);
+                    if (s.topSpeedFactor < 1f) speedCap = Mathf.Min(speedCap, topSpeed * s.topSpeedFactor);
                     extraDrag = Mathf.Max(extraDrag, s.extraDrag);
                 }
             }
             bool rear = i >= 2;
             var side = w.sidewaysFriction;
-            side.stiffness = baseSideStiffness[i] * grip * (rear && handbrake ? driftRearStiffness : 1f);
+            side.stiffness = baseSideStiffness[i] * grip * (rear ? Mathf.Lerp(1f, driftRearStiffness, handbrakeBlend) : 1f);
             w.sidewaysFriction = side;
             var fwdF = w.forwardFriction;
             fwdF.stiffness = baseFwdStiffness[i] * grip;
@@ -193,29 +244,33 @@ public class CarController : MonoBehaviour
         }
         Grounded = grounded > 0;
 
-        // Drive / brake
-        float driveTorque = 0f, brake = 0f;
-        if (throttle > 0.01f)
+        // Engine + gearbox → total wheel torque
+        float drivenRpm = 0f, shareSum = 0f;
+        for (int i = 0; i < 4; i++)
         {
-            if (fwd < -1f) brake = brakeTorque * throttle;                 // rolling backwards: brake first
-            else driveTorque = throttle * motorTorque * Mathf.Clamp01(1f - Mathf.Pow(Mathf.Max(0f, fwd) / speedCap, 3f));
+            float sh = i >= 2 ? rearBias : 1f - rearBias;
+            drivenRpm += wheels[i].rpm * sh; shareSum += sh;
         }
-        else if (throttle < -0.01f)
-        {
-            if (fwd > 1f) brake = brakeTorque * -throttle;                  // rolling forwards: brake
-            else if (fwd > -reverseSpeed) driveTorque = throttle * motorTorque * 0.6f;
-        }
+        drivenRpm /= Mathf.Max(0.01f, shareSum);
+        float gearboxThrottle = throttle > 0.01f && fwd < -1f ? 0f : throttle;   // rolling backwards on throttle: brake first
+        float driveTorque = Drivetrain.Step(dt, drivenRpm, fwd, gearboxThrottle);
+        if (speedCap < topSpeed && fwd > 0f) driveTorque *= Mathf.Clamp01(1f - Mathf.Pow(fwd / speedCap, 3f));  // surface cap only
+        if (hbActive) driveTorque *= cfg.handbrakeDriveScale;
+
+        float brake = 0f;
+        if (throttle > 0.01f) { if (fwd < -1f) brake = brakeTorque * throttle; }
+        else if (throttle < -0.01f) { if (fwd > 1f || (Drivetrain.Gear > 0 && fwd > -0.5f)) brake = brakeTorque * -throttle; }  // brake to a stop, then reverse
         else brake = coastBrake;
 
-        bool absNow = false;
+        bool absNow = false, tcsNow = false;
         for (int i = 0; i < 4; i++)
         {
             bool rear = i >= 2;
             float share = (rear ? rearBias : 1f - rearBias) * 0.5f;
             float t = driveTorque * share;
             bool hit = wheels[i].GetGroundHit(out var h);
-            // Traction control: trim torque on a wheel that's spinning up
-            if (hit && Mathf.Abs(h.forwardSlip) > tractionSlip) t *= 0.5f;
+            // TCS: trim drive on a wheel that's spinning up
+            if (cfg.tcs && hit && Mathf.Abs(t) > 0f && Mathf.Abs(h.forwardSlip) > tractionSlip) { t *= cfg.tractionCut; tcsNow = true; }
             wheels[i].motorTorque = t;
             // Service brake split front/rear (brake is the per-wheel average); ABS-lite releases a locking wheel.
             float b = brake * 2f * (rear ? 1f - frontBrakeShare : frontBrakeShare);
@@ -223,15 +278,26 @@ public class CarController : MonoBehaviour
             wheels[i].brakeTorque = b + (rear && handbrake ? handbrakeTorque : 0f);
         }
         AbsActive = absNow;
+        TcsActive = tcsNow;
 
         // Anti-roll bars (front and rear axles)
         AntiRoll(wheels[0], wheels[1]);
         AntiRoll(wheels[2], wheels[3]);
 
-        // Aero: downforce grows with speed², plus off-road drag
-        float v2 = rb.linearVelocity.sqrMagnitude;
-        if (Grounded) rb.AddForce(-transform.up * downforce * v2);
-        if (extraDrag > 0f) rb.AddForce(-rb.linearVelocity * extraDrag * rb.mass * 0.25f);
+        // Aero: downforce (speed², split front/rear at the axles), drag ½ρCdA v², rolling resistance, off-road drag
+        Vector3 vel = rb.linearVelocity;
+        float v2 = vel.sqrMagnitude;
+        if (Grounded)
+        {
+            float df = downforce * v2;
+            Vector3 front = (wheels[0].transform.position + wheels[1].transform.position) * 0.5f;
+            Vector3 back = (wheels[2].transform.position + wheels[3].transform.position) * 0.5f;
+            rb.AddForceAtPosition(-transform.up * df * cfg.downforceFrontShare, front);
+            rb.AddForceAtPosition(-transform.up * df * (1f - cfg.downforceFrontShare), back);
+            if (v2 > 1f) rb.AddForce(-vel.normalized * cfg.rollingResistance * rb.mass * Physics.gravity.magnitude);
+        }
+        if (v2 > 0.01f) rb.AddForce(-vel * (0.5f * cfg.airDensity * cfg.dragCdA * Mathf.Sqrt(v2)));
+        if (extraDrag > 0f) rb.AddForce(-vel * extraDrag * rb.mass * 0.25f);
 
         // Airborne / tipped: settle toward upright (never fights normal driving)
         float tilt = Vector3.Angle(transform.up, Vector3.up);
@@ -270,6 +336,7 @@ public class CarController : MonoBehaviour
             float lateral = rb ? Vector3.Dot(rb.linearVelocity, transform.right) : 0f;
             float roll = Mathf.Clamp(-lateral * 0.3f, -2.5f, 2.5f);
             float pitch = -Throttle * 0.8f * (1f - Speed01);
+            if (Throttle < -0.9f && Speed > 1f) pitch = 1.2f;   // brake dive (GDD §1.3)
             bodyVisual.localRotation = Quaternion.Slerp(bodyVisual.localRotation,
                 Quaternion.Euler(pitch, 0f, roll), 1f - Mathf.Exp(-8f * Time.deltaTime));
         }
@@ -292,6 +359,7 @@ public class CarController : MonoBehaviour
         rb.rotation = rotation;
         transform.SetPositionAndRotation(position, rotation);
         foreach (var w in wheels) { w.motorTorque = 0f; w.brakeTorque = brakeTorque; }
-        steer = 0f;
+        steer = 0f; handbrakeBlend = 0f;
+        Drivetrain?.ResetState();
     }
 }

@@ -21,8 +21,11 @@ public class AIDriver : MonoBehaviour
     public float minLookahead = 7f, maxLookahead = 32f, lookaheadPerMps = 0.55f;
     public float horizonExtra = 25f;     // scan this far past the braking distance
     public float scanStep = 4f;
-    [Tooltip("Profile lateral g is what the driver dares; this maps it onto what this car's tyres hold (~1.2 g measured)")]
+    [Tooltip("Profile lateral g is what the driver dares; this maps it onto what this car's tyres hold. Set in Start from " +
+             "VehicleConfig.aiGripG (Verify.Skidpad): calibration = aiGripG / ReferenceProfileG")]
     public float gripCalibration = 0.88f;
+    // B1 tuned 0.88 against a car holding ~1.2 g, i.e. the Ace's ~1.36 g maps onto the car's limit.
+    const float ReferenceProfileG = 1.2f / 0.88f;
 
     // ---- state (read by tests / debug) ----
     public bool Driving { get; private set; }
@@ -57,6 +60,7 @@ public class AIDriver : MonoBehaviour
             if (c != car) others.Add(c);
         car.useExternalInput = true;
         car.InputEnabled = false;
+        if (car.config && car.config.aiGripG > 0.1f) gripCalibration = car.config.aiGripG / ReferenceProfileG;
         // Start from the grid lane we're actually in, then drift toward laneBias.
         if (line && line.Count >= 3)
         {
@@ -137,7 +141,7 @@ public class AIDriver : MonoBehaviour
         float alpha = Mathf.Atan2(local.x, Mathf.Max(0.5f, local.z));
         if (local.z < 0f) alpha = Mathf.Sign(local.x) * Mathf.PI * 0.5f; // target behind: full lock toward it
         float steerDeg = Mathf.Atan2(2f * wheelbase * Mathf.Sin(alpha), Mathf.Max(1f, local.magnitude)) * Mathf.Rad2Deg;
-        float maxSteer = Mathf.Lerp(car.maxSteerLow, car.maxSteerHigh, car.Speed01);
+        float maxSteer = car.MaxSteerAngle;
         float steer = Mathf.Clamp(steerDeg / maxSteer, -1f, 1f);
 
         // ---- target speed: corner limits, discounted by braking distance ----
