@@ -117,21 +117,21 @@ public class KeyHintBar : MonoBehaviour
     Item Build(Act act, string label)
     {
         var it = new Item { act = act };
-        it.root = UIShapes.RT(strip, "Hint " + act, new Vector2(0f, 0.5f), Vector2.zero, new Vector2(10f, 32f));
+        it.root = UIShapes.RT(strip, "Hint " + act, new Vector2(0f, 0.5f), Vector2.zero, new Vector2(10f, 40f));
         var row = it.root.gameObject.AddComponent<HorizontalLayoutGroup>();
         row.spacing = 8f; row.childAlignment = TextAnchor.MiddleLeft; row.childControlWidth = true; row.childControlHeight = false; row.childForceExpandWidth = false;
         var fit = it.root.gameObject.AddComponent<ContentSizeFitter>(); fit.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-        it.chip = UIShapes.Img(it.root, "Chip", new Vector2(0f, 0.5f), Vector2.zero, new Vector2(40f, 30f), PaletteUI.A(PaletteUI.Text, 0.14f), UIShapes.Keycap(), true);
-        var chipLe = it.chip.gameObject.AddComponent<LayoutElement>(); chipLe.minWidth = 30f; chipLe.preferredHeight = 30f;
+        it.chip = UIShapes.Img(it.root, "Chip", new Vector2(0f, 0.5f), Vector2.zero, new Vector2(48f, 38f), PaletteUI.A(PaletteUI.Text, 0.14f), UIShapes.Keycap(), true);
+        var chipLe = it.chip.gameObject.AddComponent<LayoutElement>(); chipLe.minWidth = 40f; chipLe.preferredHeight = 38f;
         it.key = UIShapes.Text(it.chip.transform, "", UITheme.Role.Micro, TextAlignmentOptions.Center);
-        it.key.fontSize = 15f; it.key.characterSpacing = 2f;
-        it.glyph = UIShapes.Img(it.chip.transform, "Glyph", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(34f, 34f), PaletteUI.Text);
+        it.key.fontSize = 22f; it.key.characterSpacing = 1f; it.key.fontStyle = FontStyles.Bold;   // R-D: legible at 1280x720
+        it.glyph = UIShapes.Img(it.chip.transform, "Glyph", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(40f, 40f), PaletteUI.Text);
         it.glyph.preserveAspect = true;
 
-        var lab = UIShapes.RT(it.root, "Label", new Vector2(0f, 0.5f), Vector2.zero, new Vector2(10f, 30f));
+        var lab = UIShapes.RT(it.root, "Label", new Vector2(0f, 0.5f), Vector2.zero, new Vector2(10f, 38f));
         it.label = UIShapes.Text(lab, label, UITheme.Role.Caption, TextAlignmentOptions.Left, PaletteUI.Text);
-        it.label.characterSpacing = 6f;
+        it.label.characterSpacing = 6f; it.label.fontSize = 24f;
         var le = lab.gameObject.AddComponent<LayoutElement>(); le.preferredWidth = it.label.GetPreferredValues(label).x + 4f;
         return it;
     }
@@ -150,7 +150,7 @@ public class KeyHintBar : MonoBehaviour
             it.glyph.gameObject.SetActive(useGlyph);
             it.chip.color = useGlyph ? PaletteUI.A(PaletteUI.Text, 0f) : PaletteUI.A(PaletteUI.Text, 0.14f);
             it.key.text = useGlyph ? "" : g.key;
-            float w = useGlyph ? 34f : Mathf.Max(30f, it.key.GetPreferredValues(g.key).x + 18f);
+            float w = useGlyph ? 40f : Mathf.Max(40f, it.key.GetPreferredValues(g.key).x + 22f);
             var le = it.chip.GetComponent<LayoutElement>(); le.preferredWidth = w; le.minWidth = w;
         }
         LayoutRebuilder.MarkLayoutForRebuild(strip);

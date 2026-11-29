@@ -68,7 +68,7 @@ public static class UITheme
     public const float SkewDeg = 12f;             // slant of banners / wipes (positive leans right, like italic type)
     public static readonly Vector2 TileBig = new Vector2(300f, 220f);   // main-menu tiles
     public static readonly Vector2 TileGarage = new Vector2(250f, 160f);// garage CUSTOMIZE row (NFS ref ~205x112 @1200 -> 1920)
-    public const float KeyHintHeight = 44f;
+    public const float KeyHintHeight = 54f;
 
     // ---- motion (seconds, unscaled) ----
     public const float TFast = 0.12f;     // hover in, press

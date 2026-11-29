@@ -17,7 +17,7 @@ public class CarPaint : MonoBehaviour
     static readonly int GltfTex = Shader.PropertyToID("baseColorTexture");
     static readonly int UrpTex = Shader.PropertyToID("_BaseMap");
 
-    void Awake() => Apply();
+    void Awake() { CarGlass.Fix(gameObject); Apply(); }
     void OnValidate() => Apply();
 
     bool IsPaint(string n)

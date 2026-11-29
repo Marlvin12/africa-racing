@@ -98,6 +98,7 @@ public class CarController : MonoBehaviour
 
     void Awake()
     {
+        CarGlass.Fix(gameObject);
         if (config) ApplyConfig();
         cfg = config ? config : ScriptableObject.CreateInstance<VehicleConfig>();
         Drivetrain = new Drivetrain(cfg, wheels[0] ? wheels[0].radius : wheelRadius);
