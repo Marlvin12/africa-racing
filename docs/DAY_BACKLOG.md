@@ -12,7 +12,7 @@ Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 - [x] D1 (c87b3d1; perf numbers invalid — measured with game app running + on battery; re-measure in R-D) — Phase 2/3 assets integration (docs/PHASE23_INTEGRATION_PLAN.md) — builder running since 08:05
 - [x] D2-prep (done 08:45; defaults for §10 recorded in UI_POLISH_PLAN §10a) — UI + UI-sound design and asset gathering (docs/UI_POLISH_PLAN.md, UIStaging/) — design agent running
 - [~] D2 — UI + sound overhaul, start to finish (title, main menu tiles, NFS-style 3D garage, quick race, loading, grid intro, countdown, HUD with circular speedo/tach + minimap + slanted banner, pause, results/podium, settings, credits) per docs/UI_POLISH_PLAN.md; owner references: ~/Desktop/garage.jpg, ~/Desktop/ui.jpg
-- [ ] D3 — World audio (RESEARCH_RACING_POLISH #1): 3D engines on nearest 3 AI cars, wind, surface rumble, crowd/ambience per track, Master/Music/SFX/Ambient sliders; real engine samples layered if D2-prep found licence-safe ones
+- [ ] D3 (prep done 09:4x: AgentScripts/Staging/Audio + docs/WORLD_AUDIO_PLAN.md; builder next after D2) — World audio (RESEARCH_RACING_POLISH #1): 3D engines on nearest 3 AI cars, wind, surface rumble, crowd/ambience per track, Master/Music/SFX/Ambient sliders; real engine samples layered if D2-prep found licence-safe ones
 - [ ] R-D — Review gate (D1–D3): full regression, perf per track, screenshots, code review
 - [ ] D4 — Camera & speed feel (research #3): look-into-corner, speed-based distance/FOV, wall avoidance, high-speed shake, motion blur excluding player car
 - [ ] D5 — Time Trial ghost + 10 s rewind (research #2)
