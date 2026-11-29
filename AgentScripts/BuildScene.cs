@@ -18,6 +18,7 @@ public static class BuildScene
     const string Gen = "Assets/Generated";
     const string ScenePath = "Assets/SunscarRun/Scenes/SavannaCircuit.unity";
     const string CarConfigPath = "Assets/SunscarRun/ScriptableObjects/Vehicles/GT3R.asset";
+    const string TrackConfigPath = "Assets/SunscarRun/ScriptableObjects/Tracks/Savanna.asset";
     const string CarModel = "Assets/Models/Porsche992GT3R/porsche_992_gt3_r.glb";
     const float RoadWidth = 16f;
     const float CurbWidth = 1.4f;
@@ -144,10 +145,16 @@ public static class BuildScene
             m.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
         }
 
-        // ---------- racing line ----------
+        // ---------- track path (centreline, serialized) + racing line built from it ----------
+        var pathGo = new GameObject("Track Path");
+        var trackPath = pathGo.AddComponent<TrackPath>();
+        trackPath.points = center.ToArray();
+        trackPath.halfWidth = RoadWidth / 2 + CurbWidth;
+        trackPath.wallOffset = RoadWidth / 2 + CurbWidth + RunOff;
+        trackPath.Init();
         var lineGo = new GameObject("Racing Line");
         var racingLine = lineGo.AddComponent<RacingLine>();
-        racingLine.points = center.ToArray();
+        racingLine.source = trackPath;
         racingLine.halfWidth = RoadWidth / 2 + CurbWidth;
         racingLine.Init();
 
@@ -158,6 +165,7 @@ public static class BuildScene
         float[] bias = { -1.2f, 1.0f, -0.6f, 1.4f, 0.4f };
         const int playerSlot = 5;
         var allCars = new List<CarController>();
+        var racers = new List<Racer>();
         CarController car = null;
         int ai = 0;
         for (int slot = 0; slot < 6; slot++)
@@ -170,6 +178,8 @@ public static class BuildScene
             if (slot == playerSlot)
             {
                 car = BuildCar(pos, fwd, true, Palette.CarPrimary, "Player Car (Porsche 992 GT3 R)");
+                var pr = car.gameObject.AddComponent<Racer>(); pr.driverName = "You"; pr.isPlayer = true;
+                racers.Add(pr);
                 allCars.Add(car);
                 continue;
             }
@@ -177,6 +187,8 @@ public static class BuildScene
             var aiCar = BuildCar(pos, fwd, false, prof.paint, $"AI Car {ai + 1} ({prof.driverName}, {skill[ai]})");
             var drv = aiCar.gameObject.AddComponent<AIDriver>();
             drv.profile = prof; drv.line = racingLine; drv.laneBias = bias[ai];
+            var ar = aiCar.gameObject.AddComponent<Racer>(); ar.driverName = prof.driverName;
+            racers.Add(ar);
             allCars.Add(aiCar);
             ai++;
         }
@@ -241,16 +253,20 @@ public static class BuildScene
         camCtl.Bind(car);
         camCtl.Set(CameraView.Chase, false);
 
-        // ---------- race loop ----------
+        // ---------- race manager ----------
+        var trackCfg = EnsureTrackConfig(Mathf.Ceil(length * 3 / 24f / 5f) * 5f, length); // par: ~24 m/s average + margin
         var raceGo = new GameObject("Race");
-        var loop = raceGo.AddComponent<RaceLoop>();
+        var loop = raceGo.AddComponent<RaceManager>();
+        loop.track = trackCfg;
+        loop.mode = RaceMode.CircuitRace;
         loop.car = car;
         loop.checkpoints = cps.ToArray();
-        loop.laps = 3;
-        loop.parSeconds = Mathf.Ceil(length * loop.laps / 24f / 5f) * 5f; // ~24 m/s average + margin
+        loop.racers = racers;
+        loop.laps = trackCfg.laps;
+        loop.parSeconds = trackCfg.parSeconds;
         var tracker = raceGo.AddComponent<PositionTracker>();
-        tracker.line = racingLine; tracker.loop = loop; tracker.player = car; tracker.cars = allCars;
-        foreach (var c in allCars) { var drv = c.GetComponent<AIDriver>(); if (drv) drv.loop = loop; }
+        tracker.path = trackPath; tracker.manager = loop;
+        foreach (var c in allCars) { var drv = c.GetComponent<AIDriver>(); if (drv) drv.manager = loop; }
         var hud = raceGo.AddComponent<RaceHUD>(); hud.loop = loop; hud.car = car; hud.tracker = tracker;
         var audio = raceGo.AddComponent<RaceAudio>(); audio.loop = loop; audio.car = car;
         fx.car = car; fx.loop = loop;
@@ -534,6 +550,23 @@ public static class BuildScene
 
     // The GT3R tuning asset. Created with VehicleConfig's defaults (today's behaviour) only when missing, so
     // tuning done on the asset survives scene rebuilds.
+    // Creates Savanna.asset only if missing (later tuning on the asset survives rebuilds); length is refreshed.
+    public static TrackConfig EnsureTrackConfig(float par, float length)
+    {
+        var cfg = AssetDatabase.LoadAssetAtPath<TrackConfig>(TrackConfigPath);
+        if (!cfg)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(TrackConfigPath));
+            cfg = ScriptableObject.CreateInstance<TrackConfig>();
+            cfg.trackId = "savanna"; cfg.displayName = "Savanna Circuit"; cfg.sceneName = "SavannaCircuit";
+            cfg.laps = 3; cfg.gridSize = 6; cfg.parSeconds = par;
+            AssetDatabase.CreateAsset(cfg, TrackConfigPath);
+            log.AppendLine("created " + TrackConfigPath);
+        }
+        if (!Mathf.Approximately(cfg.lengthMetres, length)) { cfg.lengthMetres = length; EditorUtility.SetDirty(cfg); }
+        return cfg;
+    }
+
     public static VehicleConfig EnsureVehicleConfig()
     {
         var cfg = AssetDatabase.LoadAssetAtPath<VehicleConfig>(CarConfigPath);

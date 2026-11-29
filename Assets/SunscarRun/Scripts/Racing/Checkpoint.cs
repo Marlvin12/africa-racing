@@ -7,7 +7,7 @@ public class Checkpoint : MonoBehaviour
     public Renderer[] banners;
     public Transform respawnPoint;
 
-    RaceLoop loop;
+    RaceManager manager;
     MaterialPropertyBlock mpb;
     bool isNext;
     float punch;
@@ -20,12 +20,12 @@ public class Checkpoint : MonoBehaviour
         mpb = new MaterialPropertyBlock();
     }
 
-    public void Bind(RaceLoop owner) { loop = owner; }
+    public void Bind(RaceManager owner) { manager = owner; }
 
     void OnTriggerEnter(Collider other)
     {
         var car = other.GetComponentInParent<CarController>();
-        if (car && loop) loop.OnCheckpoint(this, car);
+        if (car && manager) manager.OnCheckpoint(this, car); // routed by car: each car has its own LapTracker
     }
 
     public void SetNext(bool next)

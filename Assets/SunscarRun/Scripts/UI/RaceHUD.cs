@@ -2,10 +2,10 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// uGUI + TextMeshPro HUD, built at runtime from the palette. Subscribes to RaceLoop.
+// uGUI + TextMeshPro HUD, built at runtime from the palette. Subscribes to RaceManager.
 public class RaceHUD : MonoBehaviour
 {
-    public RaceLoop loop;
+    public RaceManager loop;
     public CarController car;
     public PositionTracker tracker;
 
@@ -154,6 +154,7 @@ public class RaceHUD : MonoBehaviour
         loop.CountdownTick += OnTick;
         loop.CheckpointPassed += OnCheckpoint;
         loop.LapCompleted += OnLap;
+        loop.RacerFinished += OnRacerFinished;
     }
 
     void OnDisable()
@@ -163,6 +164,7 @@ public class RaceHUD : MonoBehaviour
         loop.CountdownTick -= OnTick;
         loop.CheckpointPassed -= OnCheckpoint;
         loop.LapCompleted -= OnLap;
+        loop.RacerFinished -= OnRacerFinished;
     }
 
     void OnState(RaceState s)
@@ -172,7 +174,8 @@ public class RaceHUD : MonoBehaviour
         {
             case RaceState.Ready:
                 ShowPanel("AFRICA RACING",
-                    $"Savanna Circuit  ·  {loop.laps} laps  ·  beat the clock: {RaceLoop.FormatTime(loop.parSeconds)}\n" +
+                    $"{TrackName}  ·  {loop.laps} laps  ·  " +
+                    (loop.HasPar ? $"beat the clock: {RaceManager.FormatTime(loop.parSeconds)}\n" : $"{(tracker ? tracker.CarCount : 1)} cars, podium = P1–P{loop.podiumPlaces}\n") +
                     "W/S or ↑/↓  throttle & brake     A/D or ←/→  steer\nSpace  handbrake     Q/E  shift (M  auto)     F  reset\nC  camera     Esc  pause",
                     "Press  ENTER  to race");
                 break;
@@ -180,17 +183,48 @@ public class RaceHUD : MonoBehaviour
             case RaceState.Running:
                 panel.SetActive(false);
                 break;
-            case RaceState.Won:
-                ShowPanel(loop.NewBest ? "NEW RECORD!" : "FINISHED!",
-                    PositionLine("Finished") + $"Race  {RaceLoop.FormatTime(loop.RaceTime)}\nBest race  {RaceLoop.FormatTime(loop.BestRace)}     Best lap  {RaceLoop.FormatTime(loop.BestLap)}",
-                    "Press  R  or  ENTER  to race again");
-                break;
-            case RaceState.Lost:
-                ShowPanel("OUT OF TIME",
-                    PositionLine("Position") + $"Reached lap {loop.Lap} of {loop.laps}\nBest lap  {RaceLoop.FormatTime(loop.BestLap)}",
-                    "Press  R  or  ENTER  to try again");
+            case RaceState.Finished:
+                ShowResults();
                 break;
         }
+    }
+
+    string TrackName => loop.track ? loop.track.displayName : "Savanna Circuit";
+
+    // End panel: the player's finish position, their times and the standings (refreshed as the AI finish).
+    void ShowResults()
+    {
+        string title;
+        if (loop.HasPar) title = loop.Result == PlayerResult.Won ? (loop.NewBest ? "NEW RECORD!" : "INSIDE PAR!") : "OVER PAR";
+        else
+        {
+            int p = loop.PlayerRacer ? loop.PlayerRacer.FinishPosition : 0;
+            title = p == 1 ? "YOU WIN!" : loop.Result == PlayerResult.Won ? $"PODIUM  P{p}" : $"FINISHED  P{p}";
+        }
+        ShowPanel(title,
+            PositionLine("Finished") + $"Race  {RaceManager.FormatTime(loop.RaceTime)}     Best lap  {RaceManager.FormatTime(loop.BestLap)}" +
+            (loop.HasPar ? $"     Par  {RaceManager.FormatTime(loop.parSeconds)}" : "") + "\n" + StandingsText(),
+            "Press  R  or  ENTER  to race again", 700f, 30f);
+    }
+
+    readonly System.Text.StringBuilder sb = new System.Text.StringBuilder();
+    public string StandingsText()
+    {
+        sb.Clear();
+        if (!tracker) return "";
+        foreach (var e in tracker.Standings)
+        {
+            var r = e.racer;
+            string name = r.isPlayer ? "YOU" : r.driverName;
+            string time = r.Finished ? RaceManager.FormatTime(r.Laps.FinishTime) : $"lap {Mathf.Min(r.Laps.Lap, loop.laps)}/{loop.laps}";
+            sb.Append(r.isPlayer ? "<b>" : "").Append($"P{e.position}  {name}  ·  {time}").Append(r.isPlayer ? "</b>" : "").Append('\n');
+        }
+        return sb.ToString();
+    }
+
+    void OnRacerFinished(Racer r, int position)
+    {
+        if (loop.State == RaceState.Finished && !loop.Paused) ShowResults();
     }
 
     string PositionLine(string verb) =>
@@ -200,7 +234,7 @@ public class RaceHUD : MonoBehaviour
     void OnCheckpoint(int i) => Call("", $"CHECKPOINT  {i}/{loop.checkpoints.Length - 1}", 0.9f);
     void OnLap(int n, float t)
     {
-        if (n < loop.laps) Call($"LAP {n + 1}", $"lap time {RaceLoop.FormatTime(t)}" + (Mathf.Approximately(t, loop.BestLap) ? "  ·  best!" : ""), 1.6f);
+        if (n < loop.laps) Call($"LAP {n + 1}", $"lap time {RaceManager.FormatTime(t)}" + (Mathf.Approximately(t, loop.BestLap) ? "  ·  best!" : ""), 1.6f);
     }
 
     void Call(string big, string sub, float seconds)
@@ -208,9 +242,11 @@ public class RaceHUD : MonoBehaviour
         bigText.text = big; subText.text = sub; bigTimer = seconds; bigPunch = 1f;
     }
 
-    void ShowPanel(string title, string body, string hint)
+    void ShowPanel(string title, string body, string hint, float height = 460f, float bodySize = 34f)
     {
         panel.SetActive(true);
+        ((RectTransform)panel.transform).sizeDelta = new Vector2(900, height);
+        panelBody.fontSize = bodySize;
         panelTitle.text = title; panelBody.text = body; panelHint.text = hint;
     }
 
@@ -221,15 +257,16 @@ public class RaceHUD : MonoBehaviour
         if (lap != shownLap || loop.laps != shownLaps) { shownLap = lap; shownLaps = loop.laps; lapText.text = $"LAP {lap}/{loop.laps}"; }
         float raceT = Mathf.Max(0.001f, loop.RaceTime);
         int cs = Centis(raceT);
-        if (cs != shownTime) { shownTime = cs; timeText.text = RaceLoop.FormatTime(raceT); }
-        float left = loop.TimeLeft;
-        float leftT = Mathf.Max(0.001f, left);
-        cs = Centis(leftT);
-        if (cs != shownLeft) { shownLeft = cs; parText.text = $"TIME LEFT {RaceLoop.FormatTime(leftT)}"; }
+        if (cs != shownTime) { shownTime = cs; timeText.text = RaceManager.FormatTime(raceT); }
+        // Time Trial: the par countdown. Circuit Race: the current lap's time (no par pressure).
+        float left = loop.HasPar ? loop.TimeLeft : float.MaxValue;
+        float leftT = loop.HasPar ? Mathf.Max(0.001f, left) : Mathf.Max(0.001f, loop.State == RaceState.Running ? loop.RaceTime - loop.LapStartTime : loop.LastLapTime);
+        cs = Centis(leftT) * (loop.HasPar ? 1 : -1);
+        if (cs != shownLeft) { shownLeft = cs; parText.text = loop.HasPar ? $"TIME LEFT {RaceManager.FormatTime(leftT)}" : $"LAP TIME {RaceManager.FormatTime(leftT)}"; }
         parText.color = left < 15f && loop.State == RaceState.Running
             ? Color.Lerp(Palette.Accent, Palette.Road, Mathf.PingPong(Time.time * 3f, 1f)) : Palette.Accent;
         cs = Centis(loop.BestLap);
-        if (cs != shownBest) { shownBest = cs; bestText.text = $"BEST LAP {RaceLoop.FormatTime(loop.BestLap)}"; }
+        if (cs != shownBest) { shownBest = cs; bestText.text = $"BEST LAP {RaceManager.FormatTime(loop.BestLap)}"; }
         if (posText)
         {
             int pos = tracker.PlayerPosition, count = tracker.CarCount;

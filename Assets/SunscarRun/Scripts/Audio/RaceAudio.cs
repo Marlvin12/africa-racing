@@ -5,7 +5,7 @@ using UnityEngine;
 // synthesized race cues (countdown beeps, checkpoint ding, lap fanfare, fail). Gains go through AudioMix.
 public class RaceAudio : MonoBehaviour
 {
-    public RaceLoop loop;
+    public RaceManager loop;
     public CarController car;
     [Range(0f, 2f)] public float engineTrim = 1f;
     [Range(0f, 2f)] public float squealTrim = 1f;
@@ -91,8 +91,7 @@ public class RaceAudio : MonoBehaviour
     void OnState(RaceState s)
     {
         if (loop.Paused) return;
-        if (s == RaceState.Won) sfx.PlayOneShot(win, sfxVolume);
-        if (s == RaceState.Lost) sfx.PlayOneShot(fail, sfxVolume);
+        if (s == RaceState.Finished) sfx.PlayOneShot(loop.Result == PlayerResult.Won ? win : fail, sfxVolume);
     }
 
     void Update()

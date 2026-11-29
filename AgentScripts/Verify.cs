@@ -36,7 +36,7 @@ public static class Verify
 
     static CarController Player()
     {
-        var loop = Object.FindFirstObjectByType<RaceLoop>();
+        var loop = Object.FindFirstObjectByType<RaceManager>();
         if (loop && loop.car) return loop.car;
         return Object.FindObjectsByType<CarController>(FindObjectsSortMode.None).First(c => !c.GetComponent<AIDriver>());
     }
@@ -301,7 +301,7 @@ public static class Verify
     }
 
     // ---------------- Restart3 (FIX-R1a) ----------------
-    // RaceLoop.Restart() three times in one Play session. After each reload: the static Collider→Surface cache
+    // RaceManager.Restart() three times in one Play session. After each reload: the static Collider→Surface cache
     // must not grow (it is cleared on sceneLoaded) and hold no destroyed Colliders; the tracker has every car;
     // the HUD shows "POS 6/6" (player on the back row) and the text fits its plate.
     public static async Task<string> Restart3()
@@ -311,7 +311,7 @@ public static class Verify
         float worstFit = 0f;
         for (int i = 0; i < 3; i++)
         {
-            Object.FindFirstObjectByType<RaceLoop>().Restart();
+            Object.FindFirstObjectByType<RaceManager>().Restart();
             await Task.Delay(300);
             await WaitGame(1f);
             counts.Add(CarController.SurfaceCacheCount);
@@ -345,10 +345,10 @@ public static class Verify
     {
         RequirePlay();
         // Always start from a freshly loaded scene (earlier checks may have moved the car to the test pad).
-        Object.FindFirstObjectByType<RaceLoop>().Restart();
+        Object.FindFirstObjectByType<RaceManager>().Restart();
         await Task.Delay(300);
         await WaitGame(1f);
-        var loop = Object.FindFirstObjectByType<RaceLoop>();
+        var loop = Object.FindFirstObjectByType<RaceManager>();
         var line = Object.FindFirstObjectByType<RacingLine>();
         var tracker = Object.FindFirstObjectByType<PositionTracker>();
         var c = loop.car;
@@ -405,6 +405,119 @@ public static class Verify
         var m = new Json().Add("lapDone", lapDone).Add("lapTime", lapTime).Add("maxSpeedMs", maxV).Add("state", loop.State.ToString())
             .Add("aiChecked", aiChecked).Add("aiOk", aiOk).Raw("ai", aiJson);
         return Result("ScriptedLap", pass, m);
+    }
+
+    // ---------------- T06: RaceManager / LapTracker / PositionTracker ----------------
+    // Full 3-lap Circuit Race with the player on autopilot (an AIDriver with a Pro profile on the player car).
+    // Before GO: every car's progress < 0 (grid behind the line). At 5 Hz: positions are a permutation of 1..N and
+    // every car's progress never drops by more than 2 m (samples across a ResetRacer are skipped and counted).
+    // End: State == Finished, the player's LapTracker.CompletedLaps == 3 and every AI completed 3 laps by checkpoints.
+    public static async Task<string> Race3Laps(float timeoutS = 260f)
+    {
+        RequirePlay();
+        Object.FindFirstObjectByType<RaceManager>().Restart();
+        await Task.Delay(300);
+        await WaitGame(1.3f);
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        var line = Object.FindFirstObjectByType<RacingLine>();
+        var racers = rm.Racers.ToList();
+        float worstGrid = racers.Max(r => r.Progress);
+        bool gridNeg = racers.All(r => r.Progress < 0f);
+        var auto = rm.car.gameObject.AddComponent<AIDriver>();
+        auto.profile = AIDriverProfile.Preset(AIDifficulty.Pro, "Autopilot", Color.white);
+        auto.line = line; auto.manager = rm;
+        await WaitGame(0.1f);
+        rm.StartRace();
+        while (rm.State == RaceState.Countdown) await Task.Delay(10);
+        float t0 = Time.time, nextSample = Time.time;
+        var last = racers.ToDictionary(r => r, r => r.Progress);
+        var resets = racers.ToDictionary(r => r, r => r.Laps.Resets);
+        int samples = 0, permFails = 0, monoFails = 0, resetSkips = 0; float worstDrop = 0f; string monoAt = "";
+        int lapEvents = 0; void OnRacerLap(Racer r, int n, float t) => lapEvents++;
+        rm.RacerLap += OnRacerLap;
+        try
+        {
+            while (Time.time - t0 < timeoutS && !racers.All(r => r.Finished))
+            {
+                if (Time.time >= nextSample)
+                {
+                    nextSample += 0.2f; samples++;
+                    var pos = racers.Select(r => r.Position).OrderBy(x => x).ToArray();
+                    for (int i = 0; i < pos.Length; i++) if (pos[i] != i + 1) { permFails++; break; }
+                    foreach (var r in racers)
+                    {
+                        if (r.Laps.Resets != resets[r]) { resets[r] = r.Laps.Resets; resetSkips++; last[r] = r.Progress; continue; }
+                        float drop = last[r] - r.Progress;
+                        if (drop > worstDrop) worstDrop = drop;
+                        if (drop > 2f) { monoFails++; if (monoAt == "") monoAt = $"{r.driverName}@{Time.time - t0:F1}s {last[r]:F1}->{r.Progress:F1}"; }
+                        last[r] = r.Progress;
+                    }
+                }
+                await Task.Delay(10);
+            }
+        }
+        finally { rm.RacerLap -= OnRacerLap; if (auto) Object.Destroy(auto); }
+        var pl = rm.PlayerRacer;
+        var rows = new List<string>();
+        foreach (var r in racers.OrderBy(r => r.Position))
+            rows.Add(new Json().Add("name", r.driverName).Add("pos", r.Position).Add("laps", r.Laps.CompletedLaps)
+                .Add("finish", r.Laps.FinishTime).Add("best", r.Laps.BestLap).Add("resets", r.Laps.Resets).ToString());
+        bool aiLaps = racers.Where(r => !r.isPlayer).All(r => r.Laps.CompletedLaps == 3 && r.Finished);
+        bool pass = gridNeg && rm.State == RaceState.Finished && pl.Laps.CompletedLaps == 3 && aiLaps && permFails == 0 && monoFails == 0
+                    && racers.Count == 6;
+        var m = new Json().Add("gridAllNegative", gridNeg).Add("gridMaxProgress", worstGrid).Add("state", rm.State.ToString())
+            .Add("result", rm.Result.ToString()).Add("playerLaps", pl.Laps.CompletedLaps).Add("playerFinishPos", pl.FinishPosition)
+            .Add("playerRaceTime", rm.RaceTime).Add("aiAll3Laps", aiLaps).Add("samples", samples).Add("permFails", permFails)
+            .Add("monoFails", monoFails).Add("worstDropM", worstDrop).Add("monoAt", monoAt).Add("resetSkips", resetSkips)
+            .Add("lapEvents", lapEvents).Add("standingsText", Object.FindFirstObjectByType<RaceHUD>().StandingsText().Replace("\n", " | "))
+            .Raw("racers", "[" + string.Join(",", rows) + "]");
+        return Result("Race3Laps", pass, m);
+    }
+
+    // Teleports the player 15 m before gate 3 (skipping gates 1–2) and drives through it: gate 3 must not count
+    // and progress stays capped at gate 1. Positive control: then from 15 m before gate 1, gate 1 must count.
+    public static async Task<string> OutOfOrder()
+    {
+        RequirePlay();
+        Object.FindFirstObjectByType<RaceManager>().Restart();
+        await Task.Delay(300);
+        await WaitGame(1f);
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        var path = Object.FindFirstObjectByType<TrackPath>();
+        var c = rm.car; var lt = rm.PlayerLaps;
+        int cpEvents = 0; void OnCp(int i) => cpEvents++;
+        rm.CheckpointPassed += OnCp;
+        rm.StartRace();
+        while (rm.State == RaceState.Countdown) await Task.Delay(10);
+        float s0 = path.Project(rm.checkpoints[0].transform.position);
+        float GateS(int i) => path.Project(rm.checkpoints[i].transform.position);
+        float cp1 = path.Wrap(GateS(1) - s0);
+        async Task DriveThrough(int gate)
+        {
+            float s = GateS(gate) - 15f;
+            c.Teleport(path.PointAt(s) + Vector3.up * 0.6f, Quaternion.LookRotation(path.TangentAt(s)));
+            int hint = -1;
+            await WaitGame(2.5f, () =>
+            {
+                float p = path.Project(c.transform.position, ref hint);
+                Vector3 local = c.transform.InverseTransformPoint(path.PointAt(p + 12f));
+                Drive(c, Mathf.Clamp((14f - c.Speed) * 0.3f, -1f, 1f), Mathf.Clamp(Mathf.Atan2(local.x, local.z) * 2f, -1f, 1f), false);
+            });
+        }
+        int nextAfterSkip, lapsAfterSkip, eventsAfterSkip, lastAfterSkip; float progAfterSkip;
+        try
+        {
+            await DriveThrough(3);
+            nextAfterSkip = lt.NextCheckpoint; lapsAfterSkip = lt.CompletedLaps; eventsAfterSkip = cpEvents;
+            lastAfterSkip = lt.LastPassed.index; progAfterSkip = rm.PlayerRacer.Progress;
+            await DriveThrough(1);
+        }
+        finally { rm.CheckpointPassed -= OnCp; Drive(c, 0f, 0f, false); Release(c); }
+        bool skipIgnored = nextAfterSkip == 1 && lapsAfterSkip == 0 && eventsAfterSkip == 0 && lastAfterSkip == 0 && progAfterSkip <= cp1 + 2.01f;
+        bool controlCounted = lt.NextCheckpoint == 2 && lt.LastPassed.index == 1 && cpEvents == 1;
+        var m = new Json().Add("nextAfterSkip", nextAfterSkip).Add("lastPassedAfterSkip", lastAfterSkip).Add("cpEventsAfterSkip", eventsAfterSkip)
+            .Add("progressAfterSkip", progAfterSkip).Add("gate1S", cp1).Add("nextAfterGate1", lt.NextCheckpoint).Add("cpEventsTotal", cpEvents);
+        return Result("OutOfOrder", skipIgnored && controlCounted, m);
     }
 
     // ---------------- Config (T02) ----------------
@@ -688,10 +801,10 @@ public static class Verify
     public static async Task<string> HudShot()
     {
         RequirePlay();
-        Object.FindFirstObjectByType<RaceLoop>().Restart();
+        Object.FindFirstObjectByType<RaceManager>().Restart();
         await Task.Delay(300);
         await WaitGame(1f);
-        var loop = Object.FindFirstObjectByType<RaceLoop>();
+        var loop = Object.FindFirstObjectByType<RaceManager>();
         var line = Object.FindFirstObjectByType<RacingLine>();
         var c = loop.car;
         loop.StartRace();
@@ -757,7 +870,7 @@ public static class Verify
         var ctl = Object.FindFirstObjectByType<CameraController>();
         var before = ctl.Current;
         ctl.Set((CameraView)view);
-        Object.FindFirstObjectByType<RaceLoop>().Restart();
+        Object.FindFirstObjectByType<RaceManager>().Restart();
         await Task.Delay(500);
         for (int f = 0; f < 5; f++) await NextFrame();
         var ctl2 = Object.FindFirstObjectByType<CameraController>();

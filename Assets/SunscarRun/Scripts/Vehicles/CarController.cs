@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 // GT car on Unity's built-in WheelCollider (PhysX vehicle wheels), set up the standard way:
 // explicit low centre of mass, tyre force near CoM height (forceAppPointDistance), anti-roll
 // bars per axle, speed² downforce, vehicle sub-steps, speed-sensitive steering, and
-// traction/stability assists. Public API is what RaceLoop / HUD / audio / camera read.
+// traction/stability assists. Public API is what RaceManager / HUD / audio / camera read.
 [RequireComponent(typeof(Rigidbody))]
 public class CarController : MonoBehaviour
 {

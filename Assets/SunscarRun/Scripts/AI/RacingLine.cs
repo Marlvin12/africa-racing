@@ -1,10 +1,12 @@
 using UnityEngine;
 
 // A closed loop of points the AI follows and the standings measure progress along.
-// BuildScene writes the track centreline into it; an apex-cutting line can replace it later.
+// Backed by the scene's TrackPath (the centreline BuildScene serializes); an apex-cutting line can replace it later.
 // Distances are metres along the loop, measured from points[0] (the start/finish line).
 public class RacingLine : MonoBehaviour
 {
+    [Tooltip("Centreline this line is built from; when set, points are taken from it in Init")]
+    public TrackPath source;
     public Vector3[] points = new Vector3[0];
     [Tooltip("Half the drivable width either side of the line (road + curbs), metres")]
     public float halfWidth = 9.4f;
@@ -19,6 +21,7 @@ public class RacingLine : MonoBehaviour
 
     public void Init()
     {
+        if (source && source.points != null && source.points.Length >= 3) points = source.points;
         int n = points.Length;
         if (n < 3) { dist = new float[n]; curvature = new float[n]; Length = 0f; return; }
         dist = new float[n];

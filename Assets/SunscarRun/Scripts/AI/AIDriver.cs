@@ -6,13 +6,14 @@ using UnityEngine;
 // Speed: the lowest curvature-limited speed over the braking horizon, discounted by distance
 // (v² = v_target² + 2·decel·d), then a simple throttle/brake controller.
 // Also: side-step around nearby cars, reverse out when stuck, teleport back when lost/flipped,
-// and the occasional small mistake. Drives only while RaceLoop is Running.
+// and the occasional small mistake. Drives while RaceManager says this racer is racing (the AI keep
+// going after the player finishes and stop at their own finish). Resets go through RaceManager.ResetRacer.
 [RequireComponent(typeof(CarController))]
 public class AIDriver : MonoBehaviour
 {
     public AIDriverProfile profile = new AIDriverProfile();
     public RacingLine line;
-    public RaceLoop loop;
+    public RaceManager manager;
     [Tooltip("Preferred lateral offset from the line (m, + = right). Spreads the pack out.")]
     public float laneBias;
 
@@ -36,6 +37,7 @@ public class AIDriver : MonoBehaviour
     public int Reversals { get; private set; }
 
     CarController car;
+    Racer racer;
     Rigidbody rb;
     readonly List<CarController> others = new List<CarController>();
     int hint = -1;
@@ -48,6 +50,7 @@ public class AIDriver : MonoBehaviour
     void Awake()
     {
         car = GetComponent<CarController>();
+        racer = GetComponent<Racer>();
         rb = GetComponent<Rigidbody>();
         rng = new System.Random(GetInstanceID());
     }
@@ -55,7 +58,7 @@ public class AIDriver : MonoBehaviour
     void Start()
     {
         if (!line) line = FindFirstObjectByType<RacingLine>();
-        if (!loop) loop = FindFirstObjectByType<RaceLoop>();
+        if (!manager) manager = FindFirstObjectByType<RaceManager>();
         foreach (var c in FindObjectsByType<CarController>(FindObjectsSortMode.None))
             if (c != car) others.Add(c);
         car.useExternalInput = true;
@@ -67,18 +70,26 @@ public class AIDriver : MonoBehaviour
             ProgressOnLine = line.Progress(transform.position, ref hint);
             offset = Mathf.Clamp(line.LateralOffset(transform.position, ProgressOnLine), -(line.halfWidth - 2f), line.halfWidth - 2f);
         }
-        if (loop)
+        if (manager)
         {
-            loop.StateChanged += OnState;
-            OnState(loop.State);
+            manager.StateChanged += OnState;
+            manager.RacerFinished += OnRacerFinished;
+            OnState(manager.State);
         }
     }
 
-    void OnDestroy() { if (loop) loop.StateChanged -= OnState; }
+    void OnDestroy()
+    {
+        if (!manager) return;
+        manager.StateChanged -= OnState;
+        manager.RacerFinished -= OnRacerFinished;
+    }
+
+    void OnRacerFinished(Racer r, int position) { if (r == racer) OnState(manager.State); }
 
     void OnState(RaceState s)
     {
-        bool drive = s == RaceState.Running;
+        bool drive = racer ? manager.IsRacing(racer) : s == RaceState.Running;
         if (drive && !Driving) startDelay = profile.reactionTime * (0.7f + 0.6f * (float)rng.NextDouble());
         Driving = drive;
         car.InputEnabled = drive;
@@ -230,6 +241,13 @@ public class AIDriver : MonoBehaviour
 
     public void TeleportToLine()
     {
+        if (manager && racer && racer.Laps && racer.Laps.LastPassed)
+        {
+            // Same rule as the player: back to the last checkpoint passed, so no gate is ever skipped.
+            manager.ResetRacer(racer);
+            ResetState();
+            return;
+        }
         float d = ProgressOnLine;
         // Don't land on top of someone: step back until the spot is clear.
         for (int tries = 0; tries < 6; tries++)
@@ -243,6 +261,11 @@ public class AIDriver : MonoBehaviour
         }
         Vector3 at = line.PointAtDistance(d) + Vector3.up * 0.6f;
         car.Teleport(at, Quaternion.LookRotation(line.TangentAt(d)));
+        ResetState();
+    }
+
+    void ResetState()
+    {
         hint = -1;
         lostTimer = 0f; stuckTimer = 0f; reverseTimer = 0f;
         avoidOffset = 0f; offset = 0f;

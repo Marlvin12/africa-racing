@@ -6,7 +6,7 @@ using UnityEngine;
 public class ChaseCamFX : MonoBehaviour
 {
     public CarController car;
-    public RaceLoop loop;
+    public RaceManager loop;
     public float baseFov = 60f;
     public float speedFov = 12f;
     public float kickFov = 6f;

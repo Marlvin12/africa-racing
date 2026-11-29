@@ -2,27 +2,23 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-// Race standings for every car (player + AI). Each car's distance along the RacingLine is
-// unwrapped frame to frame (so crossing the start line forward adds a lap and backing over it
-// takes one away). AI laps come from that distance; the player's laps stay RaceLoop's
-// (checkpoint-validated), and the player's distance is capped so it can never run ahead of them.
+// Race standings for every car, player and AI alike (TECH_PLAN §2). Each car's distance along the
+// TrackPath centreline, d = wrap(s − s_start), is unwrapped against its own LapTracker: the expected
+// window is [cpS[next−1], cpS[next]] and d + kL (k ∈ {−1,0,1}) nearest that window wins, so cars on the
+// grid behind the line read slightly negative, not 0.99 lap. progress = completedLaps·L + d, capped at
+// the end of the window (skipping gates gains nothing). Order: finished cars by finish order, then
+// everyone else by progress.
 public class PositionTracker : MonoBehaviour
 {
-    public RacingLine line;
-    public RaceLoop loop;
-    public CarController player;
-    public List<CarController> cars = new List<CarController>();
+    public TrackPath path;
+    public RaceManager manager;
 
     public class Entry
     {
+        public Racer racer;
         public CarController car;
         public int hint = -1;
-        public float progress;      // [0, Length)
-        public float unwrapped;     // metres since the start line, negative on the grid
-        public int lapsDone;
-        public bool finished;
-        public int finishOrder;
-        public float finishTime;
+        public float progress;      // metres since the start line (negative on the grid)
         public int position;
         public float Score;
     }
@@ -30,103 +26,100 @@ public class PositionTracker : MonoBehaviour
     readonly List<Entry> entries = new List<Entry>();
     readonly Dictionary<CarController, Entry> byCar = new Dictionary<CarController, Entry>();
     readonly List<Entry> order = new List<Entry>();
-    int finishedCount;
+    float[] cpS;     // checkpoint distances from the start line, cpS[0] = 0
+    float sStart, L;
 
-    public IReadOnlyList<CarController> Cars => cars;
     public int CarCount => entries.Count;
-    public event Action<int> PlayerPositionChanged;            // new 1-based position
-    public event Action<CarController, int> CarFinished;       // car, finishing position
-
-    public int PlayerPosition => player ? Position(player) : 0;
+    public float Length => L;
+    public event Action<int> PlayerPositionChanged;   // new 1-based position
+    public CarController Player => manager ? manager.car : null;
+    public int PlayerPosition => Position(Player);
 
     void Start()
     {
-        if (!line) line = FindFirstObjectByType<RacingLine>();
-        if (!loop) loop = FindFirstObjectByType<RaceLoop>();
-        if (!player && loop) player = loop.car;
-        if (!line)
+        if (!path) path = FindFirstObjectByType<TrackPath>();
+        if (!manager) manager = FindFirstObjectByType<RaceManager>();
+        if (!path || !manager || path.Count < 3)
         {
-            Debug.LogWarning("PositionTracker: no RacingLine in the scene; standings disabled.", this);
+            Debug.LogWarning("PositionTracker: needs a TrackPath and a RaceManager; standings disabled.", this);
             enabled = false;
             return;
         }
-        if (cars.Count == 0) cars.AddRange(FindObjectsByType<CarController>(FindObjectsSortMode.None));
-        foreach (var c in cars)
+        L = path.Length;
+        var cps = manager.checkpoints;
+        sStart = path.Project(cps[0].transform.position);
+        cpS = new float[cps.Length];
+        for (int i = 0; i < cps.Length; i++) cpS[i] = i == 0 ? 0f : path.Wrap(path.Project(cps[i].transform.position) - sStart);
+        foreach (var r in manager.Racers)
         {
+            var c = r ? r.GetComponent<CarController>() : null;
             if (!c || byCar.ContainsKey(c)) continue;
-            var e = new Entry { car = c };
-            e.progress = line.Progress(c.transform.position, ref e.hint);
-            // Cars on the grid sit behind the line: count that as negative distance.
-            e.unwrapped = e.progress > line.Length * 0.5f ? e.progress - line.Length : e.progress;
+            var e = new Entry { racer = r, car = c };
             entries.Add(e); byCar[c] = e; order.Add(e);
         }
-        if (loop) loop.StateChanged += OnState;
+        Sample();
         Rank(true);
-    }
-
-    void OnDestroy() { if (loop) loop.StateChanged -= OnState; }
-
-    void OnState(RaceState s)
-    {
-        if (s == RaceState.Won && player && byCar.TryGetValue(player, out var e) && !e.finished)
-            Finish(e);
     }
 
     void Update()
     {
-        if (!line || entries.Count == 0) return;
-        float L = line.Length;
-        bool running = loop == null || loop.State == RaceState.Running;
-        foreach (var e in entries)
-        {
-            if (!e.car) continue;
-            float p = line.Progress(e.car.transform.position, ref e.hint);
-            float delta = p - e.progress;
-            if (delta < -L * 0.5f) delta += L;
-            else if (delta > L * 0.5f) delta -= L;
-            e.progress = p;
-            if (e.finished || !running) continue;   // standings freeze at the end
-            e.unwrapped += delta;
-
-            if (e.car == player && loop)
-            {
-                e.lapsDone = loop.State == RaceState.Won ? loop.laps : loop.Lap - 1;
-                // Never let the line distance outrun the checkpoint-validated laps.
-                e.unwrapped = Mathf.Min(e.unwrapped, (e.lapsDone + 1) * L - 0.5f);
-            }
-            else
-            {
-                int laps = Mathf.Max(0, Mathf.FloorToInt(e.unwrapped / L));
-                if (laps > e.lapsDone) e.lapsDone = laps;   // monotonic
-                if (loop && e.lapsDone >= loop.laps) Finish(e);
-            }
-        }
+        if (entries.Count == 0) return;
+        Sample();
         Rank(false);
     }
 
-    void Finish(Entry e)
+    void Sample()
     {
-        e.finished = true;
-        e.finishOrder = ++finishedCount;
-        e.finishTime = loop ? loop.RaceTime : Time.time;
-        CarFinished?.Invoke(e.car, e.finishOrder);
+        foreach (var e in entries)
+        {
+            if (!e.car || e.racer.Finished) continue;   // a finished car's standing is frozen
+            e.progress = Unwrap(e);
+            e.racer.Progress = e.progress;
+        }
+    }
+
+    float Unwrap(Entry e)
+    {
+        var lt = e.racer.Laps;
+        int n = cpS.Length, next = lt.NextCheckpoint;
+        float lo = next == 0 ? cpS[n - 1] : cpS[next - 1];
+        float hi = next == 0 ? L : cpS[next];
+        float d = path.Wrap(path.Project(e.car.transform.position, ref e.hint) - sStart);
+        float best = d, bestGap = float.MaxValue;
+        for (int k = -1; k <= 1; k++)
+        {
+            float c = d + k * L;
+            float gap = c < lo ? lo - c : c > hi ? c - hi : 0f;
+            if (gap < bestGap) { bestGap = gap; best = c; }
+        }
+        // Cap at the gate it has not passed yet (+ a little for trigger depth).
+        best = Mathf.Min(best, hi + 2f);
+        return lt.CompletedLaps * L + best;
     }
 
     void Rank(bool force)
     {
-        int before = player && byCar.TryGetValue(player, out var pe) ? pe.position : 0;
+        var pc = Player;
+        int before = pc && byCar.TryGetValue(pc, out var pe) ? pe.position : 0;
         foreach (var e in order)
-            e.Score = e.finished ? 1e7f - e.finishOrder : e.unwrapped;
+            e.Score = e.racer.Finished ? 1e7f - e.racer.FinishPosition : e.progress;
         order.Sort((a, b) => b.Score.CompareTo(a.Score));
-        for (int i = 0; i < order.Count; i++) order[i].position = i + 1;
-        if (player && byCar.TryGetValue(player, out pe) && (force || pe.position != before))
+        bool changed = force;
+        for (int i = 0; i < order.Count; i++)
+        {
+            if (order[i].position != i + 1) changed = true;
+            order[i].position = i + 1;
+            order[i].racer.Position = i + 1;
+        }
+        if (changed) manager.NotifyPositions();
+        if (pc && byCar.TryGetValue(pc, out pe) && (force || pe.position != before))
             PlayerPositionChanged?.Invoke(pe.position);
     }
 
     public int Position(CarController c) => c && byCar.TryGetValue(c, out var e) ? e.position : 0;
-    public int LapsCompleted(CarController c) => c && byCar.TryGetValue(c, out var e) ? e.lapsDone : 0;
-    public float Distance(CarController c) => c && byCar.TryGetValue(c, out var e) ? e.unwrapped : 0f;
-    public bool Finished(CarController c) => c && byCar.TryGetValue(c, out var e) && e.finished;
+    public int LapsCompleted(CarController c) => c && byCar.TryGetValue(c, out var e) ? e.racer.Laps.CompletedLaps : 0;
+    public float Distance(CarController c) => c && byCar.TryGetValue(c, out var e) ? e.progress : 0f;
+    public bool Finished(CarController c) => c && byCar.TryGetValue(c, out var e) && e.racer.Finished;
     public Entry Get(CarController c) => c && byCar.TryGetValue(c, out var e) ? e : null;
     public IReadOnlyList<Entry> Standings => order;
 }
