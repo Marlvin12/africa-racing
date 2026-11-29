@@ -7,7 +7,7 @@ using UnityEngine.SceneManagement;
 
 public enum RaceState { Ready, Countdown, Running, Finished }
 // Circuit Race: Won = podium (P1–P3), Lost = P4–P6 (GAME_DESIGN_PLAN §4.1).
-// Time Trial: Won = inside the par time, Lost = over it (the par never stops the race).
+// Time Trial: Won = a medal lap (GAME_DESIGN_PLAN §4.2), Lost = none.
 public enum PlayerResult { None, Won, Lost }
 
 // Owns the race: state machine, countdown, rules, checkpoint routing per car, finish order, resets.
@@ -40,13 +40,36 @@ public class RaceManager : MonoBehaviour
     public float Clock { get; private set; }             // race clock for everyone (keeps running)
     public float LapStartTime => PlayerLaps ? PlayerLaps.LapStartTime : 0f;
     public float LastLapTime => PlayerLaps ? PlayerLaps.LastLapTime : 0f;
-    public float BestLap { get; private set; }           // record (saved), includes this race
+    public float BestLap { get; private set; }           // record for this track + mode + car (saved), includes this race
     public float BestRace { get; private set; }
     public bool NewBest { get; private set; }
     public bool Paused { get; private set; }
     public float CountdownLeft { get; private set; }
     public float TimeLeft => Mathf.Max(0f, parSeconds - RaceTime);
-    public bool HasPar => mode == RaceMode.TimeTrial;
+    /// <summary>Par countdown on the HUD: off since T10 (Time Trial = laps vs your PB + medals, Circuit Race = opponents).</summary>
+    public bool HasPar => false;
+    public bool TimeTrial => mode == RaceMode.TimeTrial;
+    public const int UnlimitedLaps = 9999;
+    /// <summary>Time Trial with no lap count: runs until Esc → END SESSION.</summary>
+    public bool Unlimited => TimeTrial && laps >= UnlimitedLaps;
+    public string TrackId => track ? track.trackId : "savanna";
+    public string ModeId => RaceRecords.ModeId(mode);
+    /// <summary>The saved record for this track + mode + car (an empty one when there is none).</summary>
+    public TrackRecord Record => RaceRecords.Get(TrackId, ModeId, GameSession.CarId);
+    // ---- Time Trial sectors (3, split at the checkpoints nearest 1/3 and 2/3 of the gates) ----
+    public int[] SectorGates { get; private set; } = new int[0];
+    /// <summary>sector 1..3, lap time at the sector end, delta vs the PB lap's split (NaN = no PB yet),
+    /// kind: 0 slower, 1 faster, 2 best-ever sector.</summary>
+    public event Action<int, float, float, int> SplitPassed;
+    public string LastSplitText { get; private set; } = "";
+    readonly float[] lapSplits = new float[RaceRecords.Sectors];
+    public int PersonalBests { get; private set; }       // Time Trial PB laps this session
+    public int Medal { get; private set; }               // Time Trial medal of the saved best lap (0..3)
+    public bool NewMedal { get; private set; }
+    // ---- credits (GAME_DESIGN_PLAN §4.4): earned this race, saved with the records ----
+    public int CreditsEarned { get; private set; }
+    public int CreditsBefore { get; private set; }
+    public string CreditsNote { get; private set; } = "";
     public float StuckSeconds { get; private set; }      // how long the player car has been crawling
     public float stuckHintAfter = 2f, autoResetAfter = 6f;
     public int FinishedCount { get; private set; }
@@ -72,12 +95,20 @@ public class RaceManager : MonoBehaviour
     int lastTick = -1;
     PositionTracker tracker;
 
-    [Serializable] class BestTimes { public float bestLap; public float bestRace; }
-    const string PrefLap = "africa_racing.bestLap", PrefRace = "africa_racing.bestRace";
-
     void Awake()
     {
         if (track) { laps = track.laps; parSeconds = track.parSeconds; }
+        mode = GameSession.Mode;
+        if (mode != RaceMode.TimeTrial) return;
+        // Time Trial is solo: the AI cars never wake up (before their Awake; this runs at order -50).
+        laps = GameSession.TimeTrialLaps > 0 ? GameSession.TimeTrialLaps : UnlimitedLaps;
+        foreach (var r in racers)
+        {
+            if (!r || r.isPlayer || (car && r.GetComponent<CarController>() == car)) continue;
+            r.gameObject.SetActive(false);
+            Destroy(r.gameObject);
+        }
+        racers.RemoveAll(r => !r || !r.gameObject.activeSelf);
     }
 
     void Start()
@@ -95,20 +126,33 @@ public class RaceManager : MonoBehaviour
         if (!car && PlayerRacer) car = PlayerRacer.GetComponent<CarController>();
         tracker = FindFirstObjectByType<PositionTracker>();
         if (car) car.InputEnabled = false;
-        BestLap = PlayerPrefs.GetFloat(PrefLap, 0f);
-        BestRace = PlayerPrefs.GetFloat(PrefRace, 0f);
+        int n = checkpoints.Length;
+        SectorGates = n >= 3 ? new[] { Mathf.RoundToInt(n / 3f), Mathf.RoundToInt(2f * n / 3f) } : new int[0];
+        var rec = Record;
+        BestLap = rec.bestLap; BestRace = rec.bestRace; Medal = rec.medal;
+        recordAtStart = rec.bestLap;
+        CreditsBefore = RaceRecords.Credits;
         _ = LoadCloudBest();
         HighlightNext();
         Set(RaceState.Ready);
     }
 
+    // Signed out: SyncFromCloud returns false (PlayerSave only warns); records stay local.
     async Task LoadCloudBest()
     {
-        if (!await PlayerAuthentication.SignedIn) return;
-        var b = await PlayerSave.LoadAsync(new BestTimes());
-        if (this == null || b == null) return;
-        if (b.bestLap > 0 && (BestLap <= 0 || b.bestLap < BestLap)) BestLap = b.bestLap;
-        if (b.bestRace > 0 && (BestRace <= 0 || b.bestRace < BestRace)) BestRace = b.bestRace;
+        if (!await RaceRecords.SyncFromCloud() || this == null) return;
+        var rec = Record;
+        if (rec.bestLap > 0 && (BestLap <= 0 || rec.bestLap < BestLap)) BestLap = rec.bestLap;
+        if (rec.bestRace > 0 && (BestRace <= 0 || rec.bestRace < BestRace)) BestRace = rec.bestRace;
+        if (State == RaceState.Ready) CreditsBefore = RaceRecords.Credits;
+    }
+
+    /// <summary>Time Trial: ends the session now (Esc → ENTER on the pause panel) and shows the results.</summary>
+    public void EndSession()
+    {
+        if (!TimeTrial || State != RaceState.Running) return;
+        if (Paused) { Paused = false; Time.timeScale = 1f; }
+        FinishPlayer();
     }
 
     public void StartRace()
@@ -146,6 +190,7 @@ public class RaceManager : MonoBehaviour
         if (State == RaceState.Ready && startPressed) StartRace();
         else if (over && (restartPressed || startPressed)) Restart();
         else if (restartPressed && Paused) Restart();
+        else if (startPressed && Paused && TimeTrial && State == RaceState.Running) EndSession();
         if (pausePressed) TogglePause();
         if (resetCar && State == RaceState.Running && !Paused) ResetRacer(PlayerRacer);
 
@@ -193,7 +238,12 @@ public class RaceManager : MonoBehaviour
         bool player = r == PlayerRacer;
         if (pass == LapTracker.Pass.Checkpoint)
         {
-            if (player) { CheckpointPassed?.Invoke(cp.index); HighlightNext(); }
+            if (player)
+            {
+                int s = Array.IndexOf(SectorGates, cp.index);
+                if (s >= 0 && TimeTrial) Split(s + 1, Clock - r.Laps.LapStartTime);
+                CheckpointPassed?.Invoke(cp.index); HighlightNext();
+            }
             return;
         }
         int lapNo = r.Laps.CompletedLaps;
@@ -201,7 +251,8 @@ public class RaceManager : MonoBehaviour
         RacerLap?.Invoke(r, lapNo, lapTime);
         if (player)
         {
-            if (BestLap <= 0f || lapTime < BestLap) BestLap = lapTime;
+            if (TimeTrial) { Split(RaceRecords.Sectors, lapTime); RecordTimeTrialLap(lapTime); }
+            else RecordRaceLap(lapTime);
             LapCompleted?.Invoke(lapNo, lapTime);
             HighlightNext();
         }
@@ -220,13 +271,25 @@ public class RaceManager : MonoBehaviour
     void FinishPlayer()
     {
         if (State != RaceState.Running) return;
-        RaceTime = PlayerLaps.FinishTime;
-        Result = mode == RaceMode.TimeTrial
-            ? (RaceTime <= parSeconds ? PlayerResult.Won : PlayerResult.Lost)
-            : (PlayerRacer.FinishPosition <= podiumPlaces ? PlayerResult.Won : PlayerResult.Lost);
-        NewBest = BestRace <= 0f || RaceTime < BestRace;
-        if (NewBest) BestRace = RaceTime;
-        SaveBest();
+        RaceTime = PlayerLaps.Finished ? PlayerLaps.FinishTime : Clock;
+        if (TimeTrial)
+        {
+            Result = Medal > 0 ? PlayerResult.Won : PlayerResult.Lost;
+            NewBest = PersonalBests > 0;
+            if (PlayerLaps.Finished && !Unlimited)
+            {
+                var rec = RaceRecords.GetOrAdd(TrackId, ModeId, GameSession.CarId);
+                if (rec.bestRace <= 0f || RaceTime < rec.bestRace) rec.bestRace = BestRace = RaceTime;
+            }
+            RaceRecords.Save();
+        }
+        else
+        {
+            Result = PlayerRacer.FinishPosition <= podiumPlaces ? PlayerResult.Won : PlayerResult.Lost;
+            NewBest = BestRace <= 0f || RaceTime < BestRace;
+            if (NewBest) BestRace = RaceTime;
+            SaveRace();
+        }
         PlayerFinishClock = Clock;
         // The player's car keeps rolling: the AI brain takes over (GAME_DESIGN_PLAN §4.1).
         if (car)
@@ -290,17 +353,80 @@ public class RaceManager : MonoBehaviour
 
     internal void NotifyPositions() => PositionsChanged?.Invoke();
 
-    void SaveBest()
+    // ---- records + credits ----
+    static readonly int[] PlaceCredits = { 5000, 3500, 2500, 1500, 1000, 500 };
+    static readonly int[] MedalCredits = { 0, 500, 1000, 2000 };
+    bool raceLapRecord;
+    float recordAtStart;
+
+    void Earn(int amount, string why)
     {
-        PlayerPrefs.SetFloat(PrefLap, BestLap);
-        PlayerPrefs.SetFloat(PrefRace, BestRace);
-        PlayerPrefs.Save();
-        _ = SaveCloudBest(new BestTimes { bestLap = BestLap, bestRace = BestRace });
+        if (amount <= 0) return;
+        CreditsEarned += amount;
+        RaceRecords.AddCredits(amount);
+        CreditsNote += (CreditsNote.Length > 0 ? "  ·  " : "") + $"{why} +{amount:N0}";
     }
 
-    static async Task SaveCloudBest(BestTimes b)
+    // Sector split vs the PB lap (Time Trial). Sector times feed the best-ever sector record.
+    void Split(int sector, float t)
     {
-        if (await PlayerAuthentication.SignedIn) await PlayerSave.SaveAsync(b);
+        int i = sector - 1;
+        if (i < 0 || i >= RaceRecords.Sectors) return;
+        lapSplits[i] = t;
+        float secT = t - (i > 0 ? lapSplits[i - 1] : 0f);
+        var rec = RaceRecords.GetOrAdd(TrackId, ModeId, GameSession.CarId);
+        float pb = rec.bestSplits[i];
+        float delta = pb > 0f ? t - pb : float.NaN;
+        bool bestSector = rec.bestSectors[i] > 0f && secT < rec.bestSectors[i];
+        if (rec.bestSectors[i] <= 0f || secT < rec.bestSectors[i]) rec.bestSectors[i] = secT;
+        int kind = bestSector ? 2 : (!float.IsNaN(delta) && delta < 0f) ? 1 : 0;
+        LastSplitText = float.IsNaN(delta) ? $"S{sector}  {FormatTime(t)}" : $"S{sector}  {(delta < 0f ? "-" : "+")}{Mathf.Abs(delta):0.00}";
+        SplitPassed?.Invoke(sector, t, delta, kind);
+    }
+
+    void RecordTimeTrialLap(float lapTime)
+    {
+        var rec = RaceRecords.GetOrAdd(TrackId, ModeId, GameSession.CarId);
+        if (rec.bestLap <= 0f || lapTime < rec.bestLap)
+        {
+            rec.bestLap = lapTime;
+            rec.bestSplits = (float[])lapSplits.Clone();
+            PersonalBests++;
+            Earn(250, "personal best");
+        }
+        int medal = RaceRecords.MedalFor(TrackId, rec.bestLap);
+        for (int m = rec.medal + 1; m <= medal; m++) Earn(MedalCredits[m], RaceRecords.MedalName(m).ToLowerInvariant() + " medal");
+        if (medal > rec.medal) { rec.medal = medal; NewMedal = true; }
+        Medal = rec.medal;
+        BestLap = rec.bestLap;
+        for (int k = 0; k < lapSplits.Length; k++) lapSplits[k] = 0f;
+        RaceRecords.Save();
+    }
+
+    void RecordRaceLap(float lapTime)
+    {
+        var rec = RaceRecords.GetOrAdd(TrackId, ModeId, GameSession.CarId);
+        if (rec.bestLap <= 0f || lapTime < rec.bestLap)
+        {
+            rec.bestLap = lapTime;
+        }
+        // Lap record bonus only for beating the record held before this race (a first-ever race sets, not beats, it).
+        if (recordAtStart > 0f && lapTime < recordAtStart) raceLapRecord = true;
+        BestLap = rec.bestLap;
+    }
+
+    void SaveRace()
+    {
+        var rec = RaceRecords.GetOrAdd(TrackId, ModeId, GameSession.CarId);
+        if (BestRace > 0f && (rec.bestRace <= 0f || BestRace < rec.bestRace)) rec.bestRace = BestRace;
+        float mult = Difficulty == Difficulty.Easy ? 0.75f : Difficulty == Difficulty.Hard ? 1.5f : 1f;
+        int p = Mathf.Clamp(PlayerRacer.FinishPosition, 1, PlaceCredits.Length);
+        Earn(Mathf.RoundToInt(PlaceCredits[p - 1] * mult), $"P{p}");
+        float fastest = float.MaxValue;
+        foreach (var r in racers) if (r && r.Laps.BestLap > 0f) fastest = Mathf.Min(fastest, r.Laps.BestLap);
+        if (PlayerLaps.BestLap > 0f && PlayerLaps.BestLap <= fastest) Earn(500, "fastest lap");
+        if (raceLapRecord) Earn(1000, "lap record");
+        RaceRecords.Save();
     }
 
     /// <summary>Puts a car back at its last-passed checkpoint's respawn, on a spot clear of other cars.</summary>

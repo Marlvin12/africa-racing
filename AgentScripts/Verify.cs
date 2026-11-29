@@ -415,7 +415,7 @@ public static class Verify
     public static async Task<string> Race3Laps(float timeoutS = 260f, float timeScale = 2f, int maxResets = 3)
     {
         RequirePlay();
-        GameSession.Difficulty = Difficulty.Medium; GameSession.CatchUp = true;
+        GameSession.Difficulty = Difficulty.Medium; GameSession.CatchUp = true; GameSession.Mode = RaceMode.CircuitRace;
         Object.FindFirstObjectByType<RaceManager>().Restart();
         await Task.Delay(300);
         await WaitGame(1.3f);
@@ -1179,5 +1179,167 @@ public static class Verify
         if (hud && pf?.GetValue(hud) is GameObject pg && pg.activeSelf) { pg.SetActive(false); hidden++; }
         await WaitGame(0.1f);
         return Result("RaceShot", true, new Json().Add("d", d).Add("kmh", rm.car.SpeedKmh).Add("x", rm.car.transform.position.x).Add("z", rm.car.transform.position.z).Add("panelsHidden", hidden));
+    }
+
+    // ---------------- T10: modes + records ----------------
+    // Loads a track scene in Play mode with the given mode (0 Circuit Race, 1 Time Trial); returns the racer count.
+    public static async Task<string> LoadTrack(string scene, int mode = 0)
+    {
+        RequirePlay();
+        GameSession.Mode = (RaceMode)mode;
+        UnityEngine.SceneManagement.SceneManager.LoadScene(scene);
+        await Task.Delay(300); await WaitGame(1f);
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        int cars = Object.FindObjectsByType<CarController>(FindObjectsSortMode.None).Length;
+        return Result("LoadTrack", rm && rm.mode == (RaceMode)mode, new Json().Add("scene", scene).Add("mode", rm ? rm.mode.ToString() : "?")
+            .Add("racers", rm ? rm.Racers.Count : 0).Add("cars", cars));
+    }
+
+    static string Arr(float[] a) => "[" + string.Join(",", (a ?? new float[0]).Select(F)) + "]";
+
+    // Time Trial on a track (default Mbare): 1 racer only; an autopilot lap stores RaceRecords.Get(track,"TT").bestLap > 0;
+    // a split delta text shows on lap 2; END SESSION shows the results + credits; after a scene reload (and a fresh read
+    // of PlayerPrefs) the record is still there; the other track's record is not what this HUD shows.
+    public static async Task<string> TimeTrial(string scene = "MbareStreet", float timeScale = 2f, float timeoutS = 400f)
+    {
+        RequirePlay();
+        GameSession.Difficulty = Difficulty.Medium; GameSession.TimeTrialLaps = 0;
+        string load = await LoadTrack(scene, 1);
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        var hud = Object.FindFirstObjectByType<RaceHUD>();
+        string track = rm.TrackId;
+        int racers = rm.Racers.Count, cars = Object.FindObjectsByType<CarController>(FindObjectsSortMode.None).Length;
+        int aiDrivers = Object.FindObjectsByType<AIDriver>(FindObjectsSortMode.None).Length;
+        float before = RaceRecords.Get(track, "TT").bestLap;
+        string otherTrack = track == "mbare" ? "savanna" : "mbare";
+        int creditsBefore = RaceRecords.Credits;
+        var auto = rm.car.gameObject.AddComponent<AIDriver>();
+        auto.profile = AIDriverProfile.PlayerBrain(); auto.line = Object.FindFirstObjectByType<RacingLine>(); auto.manager = rm;
+        await WaitGame(0.1f);
+        rm.StartRace();
+        while (rm.State == RaceState.Countdown) await Task.Delay(10);
+        Time.timeScale = timeScale;
+        var splits = new List<string>(); string lap2Split = ""; float lap1 = 0f, lap2 = 0f;
+        void OnSplit(int sec, float t, float d, int kind) { splits.Add($"L{rm.Lap}:{rm.LastSplitText}:{kind}"); }
+        rm.SplitPassed += OnSplit;
+        float t0 = Time.time; string hudSplitSeen = "";
+        try
+        {
+            while (Time.time - t0 < timeoutS && rm.PlayerLaps.CompletedLaps < 2)
+            {
+                if (rm.PlayerLaps.CompletedLaps == 1 && lap1 <= 0f) lap1 = rm.PlayerLaps.LastLapTime;
+                if (rm.Lap == 2 && hud.SplitText.Length > 0 && (hud.SplitText.Contains("+") || hud.SplitText.Contains("-")) && hudSplitSeen == "")
+                    hudSplitSeen = hud.SplitText;
+                await Task.Delay(10);
+            }
+            lap2 = rm.PlayerLaps.LastLapTime;
+        }
+        finally { rm.SplitPassed -= OnSplit; Time.timeScale = 1f; }
+        lap2Split = string.Join(" ", splits.Where(x => x.StartsWith("L2:") || x.StartsWith("L3:")));
+        var rec = RaceRecords.Get(track, "TT");
+        float stored = rec.bestLap;
+        string storedSplits = Arr(rec.bestSplits), storedSectors = Arr(rec.bestSectors);
+        rm.TogglePause(); await NextFrame();
+        rm.EndSession();
+        await WaitGame(2.5f);
+        string title = ((TMPro.TMP_Text)typeof(RaceHUD).GetField("resultsTitle", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(hud)).text;
+        string credits = hud.CreditsText.Replace("\n", " | ");
+        var rows = hud.ResultRowsText.ToList();
+        int earned = rm.CreditsEarned;
+        bool ended = rm.State == RaceState.Finished;
+        // persistence: drop the in-memory copy, reload the scene, read again
+        RaceRecords.ReloadLocal();
+        rm.Restart(); await Task.Delay(300); await WaitGame(1f);
+        rm = Object.FindFirstObjectByType<RaceManager>(); hud = Object.FindFirstObjectByType<RaceHUD>();
+        await NextFrame();
+        float reloaded = RaceRecords.Get(track, "TT").bestLap;
+        string bestHud = ((TMPro.TMP_Text)typeof(RaceHUD).GetField("bestText", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(hud)).text;
+        float other = RaceRecords.Get(otherTrack, "TT").bestLap, otherRace = RaceRecords.Get(otherTrack, "Race").bestLap;
+        bool hudOwn = bestHud == $"BEST LAP {RaceManager.FormatTime(reloaded)}";
+        bool noLeak = (other <= 0f || bestHud != $"BEST LAP {RaceManager.FormatTime(other)}") && (otherRace <= 0f || bestHud != $"BEST LAP {RaceManager.FormatTime(otherRace)}");
+        int racersAfter = rm.Racers.Count;
+        GameSession.Mode = RaceMode.CircuitRace;
+        bool pass = racers == 1 && cars == 1 && aiDrivers == 0 && stored > 0f && Mathf.Approximately(reloaded, stored) && hudSplitSeen != ""
+                    && ended && rows.Count == 1 && (before > 0f || earned > 0) && RaceRecords.Credits == creditsBefore + earned && hudOwn && noLeak && racersAfter == 1;
+        var m = new Json().Raw("load", load).Add("track", track).Add("racers", racers).Add("cars", cars).Add("aiDrivers", aiDrivers)
+            .Add("recordBefore", before).Add("lap1", lap1).Add("lap2", lap2).Add("storedBestLap", stored).Add("bestSplits", storedSplits)
+            .Add("bestSectors", storedSectors).Add("reloadedBestLap", reloaded).Add("splitsLap2", lap2Split).Add("hudSplitLap2", hudSplitSeen)
+            .Add("allSplits", string.Join(" ", splits)).Add("ended", ended).Add("title", title).Add("rows", string.Join(" / ", rows))
+            .Add("creditsEarned", earned).Add("creditsLine", credits).Add("creditsTotal", RaceRecords.Credits).Add("hudBest", bestHud)
+            .Add("hudShowsOwnRecord", hudOwn).Add("otherTrackTT", other).Add("otherTrackRace", otherRace).Add("noLeak", noLeak)
+            .Add("racersAfterReload", racersAfter).Add("medal", RaceRecords.Get(track, "TT").medal);
+        return Result("TimeTrial", pass, m);
+    }
+
+    // FIX-R2a soak: Medium Circuit Race on the open track, autopilot player. Until every car finishes lap 1: min distance
+    // (xz) of every car centre to every gate pole, pole-to-road-edge clearance, car-car min distance in the first 400 m,
+    // positions a permutation of 1..N at 5 Hz. Pass: no car within 2.0 m of a pole centre, positions valid, 0 resets.
+    public static async Task<string> PillarSoak(float timeoutS = 90f)
+    {
+        RequirePlay();
+        GameSession.Difficulty = Difficulty.Medium; GameSession.CatchUp = true; GameSession.Mode = RaceMode.CircuitRace;
+        Object.FindFirstObjectByType<RaceManager>().Restart();
+        await Task.Delay(300); await WaitGame(1.3f);
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        var path = Object.FindFirstObjectByType<TrackPath>();
+        var racers = rm.Racers.ToList();
+        var poles = new List<Vector3>();
+        float minPoleLat = float.MaxValue;
+        foreach (var cp in rm.checkpoints)
+            foreach (Transform ch in cp.transform)
+                if (ch.name == "Pole")
+                {
+                    poles.Add(ch.position);
+                    float s = path.Project(ch.position);
+                    minPoleLat = Mathf.Min(minPoleLat, Mathf.Abs(Vector3.Dot(ch.position - path.PointAt(s), path.RightAt(s))));
+                }
+        var auto = rm.car.gameObject.AddComponent<AIDriver>();
+        auto.profile = AIDriverProfile.PlayerBrain(); auto.line = Object.FindFirstObjectByType<RacingLine>(); auto.manager = rm;
+        await WaitGame(0.1f);
+        rm.StartRace();
+        while (rm.State == RaceState.Countdown) await Task.Delay(10);
+        float t0 = Time.time, next = t0, minPole = float.MaxValue, minCarCar = float.MaxValue; string minPoleWho = "", carCarWho = "";
+        int samples = 0, permFails = 0;
+        var rows = new List<string>();
+        foreach (var r in racers) { var d = r.GetComponent<AIDriver>(); rows.Add($"{r.code}:row{(d ? d.GridRow : -1)}"); }
+        while (Time.time - t0 < timeoutS && !racers.All(r => r.Laps.CompletedLaps >= 1))
+        {
+            foreach (var r in racers)
+            {
+                if (r.Laps.CompletedLaps >= 1) continue;
+                Vector3 p = r.transform.position; p.y = 0f;
+                foreach (var q in poles)
+                {
+                    Vector3 qq = q; qq.y = 0f;
+                    float d = (p - qq).magnitude;
+                    if (d < minPole) { minPole = d; minPoleWho = $"{r.code}@{Time.time - t0:F1}s"; }
+                }
+                if (r.Progress < 400f)
+                    foreach (var o in racers)
+                        if (o != r && o.Progress < 400f)
+                        {
+                            float d = (r.transform.position - o.transform.position).magnitude;
+                            if (d < minCarCar) { minCarCar = d; carCarWho = $"{r.code}-{o.code}@{Time.time - t0:F1}s"; }
+                        }
+            }
+            if (Time.time >= next)
+            {
+                next += 0.2f; samples++;
+                var pos = racers.Select(r => r.Position).OrderBy(x => x).ToArray();
+                for (int i = 0; i < pos.Length; i++) if (pos[i] != i + 1) { permFails++; break; }
+            }
+            await Task.Delay(5);
+        }
+        float lap1All = Time.time - t0;
+        int resets = racers.Sum(r => r.Laps.Resets);
+        bool allLap1 = racers.All(r => r.Laps.CompletedLaps >= 1);
+        if (auto) Object.Destroy(auto);
+        bool pass = allLap1 && minPole > 2.0f && permFails == 0 && resets == 0 && racers.Count == 6;
+        var m = new Json().Add("track", rm.TrackId).Add("racers", racers.Count).Add("poles", poles.Count).Add("minPoleLateralFromCentre", minPoleLat)
+            .Add("halfWidthPlusRunOff", path.wallOffset).Add("minCarPoleDist", minPole).Add("minCarPoleWho", minPoleWho)
+            .Add("minCarCarFirst400m", minCarCar).Add("carCarWho", carCarWho).Add("samples", samples).Add("permFails", permFails)
+            .Add("resets", resets).Add("allLap1", allLap1).Add("lap1AllS", lap1All).Add("gridRows", string.Join(" ", rows))
+            .Add("lap1Times", string.Join(" ", racers.Select(r => $"{r.code}:{r.Laps.LastLapTime:F1}")));
+        return Result("PillarSoak", pass, m);
     }
 }

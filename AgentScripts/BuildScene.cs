@@ -111,7 +111,8 @@ public static class BuildScene
         for (int k = 0; k < CheckpointCount; k++)
         {
             int i = k * center.Count / CheckpointCount;
-            float gh = RoadWidth / 2 + CurbWidth + 1.2f;
+            // Poles stand outside the barrier (FIX-R2a: MUT hit a pole that sat 1.2 m into the 7 m run-off).
+            float gh = RoadWidth / 2 + CurbWidth + RunOff + 0.9f;
             cps.Add(Gate(k, center[i], tangents[i], k == 0 ? matChecker : matBanner, matPole, cpRoot, gh, gh, RoadWidth + 2 * (CurbWidth + RunOff), 0f, false));
         }
         // Start line painted across the road

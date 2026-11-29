@@ -24,6 +24,12 @@ public struct DifficultyPreset
 public static class GameSession
 {
     public static Difficulty Difficulty = Difficulty.Medium;
+    /// <summary>Circuit Race (6 cars, track laps) or Time Trial (solo). RaceManager reads it on scene load.</summary>
+    public static RaceMode Mode = RaceMode.CircuitRace;
+    /// <summary>Time Trial lap count; 0 = unlimited (the session ends with Esc → END SESSION).</summary>
+    public static int TimeTrialLaps = 0;
+    /// <summary>Car id the records are keyed on (one car tonight).</summary>
+    public static string CarId = "gt3r";
     /// <summary>Cornering catch-up band on/off (calibration runs turn it off).</summary>
     public static bool CatchUp = true;
 

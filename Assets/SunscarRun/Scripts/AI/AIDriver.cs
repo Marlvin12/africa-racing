@@ -43,6 +43,12 @@ public class AIDriver : MonoBehaviour
     public string LastMistake { get; private set; } = "";
     public string LastRecovery { get; private set; } = "";
     public float StuckSeconds => stuckTotal;
+    /// <summary>Grid row at the start (0 = front), from the distance behind the line; -1 when not on the grid.</summary>
+    public int GridRow { get; private set; } = -1;
+    [Tooltip("Launch stagger: extra throttle-release delay per grid row (T08 mitigation vs first-corner contact)")]
+    public float launchStaggerPerRow = 0.3f;
+    [Tooltip("Start phase (metres of race progress): lift for a car < 6 m ahead within ±2.5 m")]
+    public float startPhaseMetres = 400f;
 
     CarController car;
     Racer racer;
@@ -77,6 +83,9 @@ public class AIDriver : MonoBehaviour
         {
             ProgressOnLine = line.Progress(transform.position, ref hint);
             offset = Mathf.Clamp(line.LateralOffset(transform.position, ProgressOnLine), -(line.HalfWidthAt(ProgressOnLine) - 2f), line.HalfWidthAt(ProgressOnLine) - 2f);
+            // Grid slots sit 10 m + 10 m·row (+5 m for the right column) behind the line.
+            float behind = line.Length - ProgressOnLine;
+            if (behind > 0f && behind < 80f) GridRow = Mathf.Max(0, Mathf.FloorToInt((behind - 10f) / 10f + 0.01f));
         }
         if (manager)
         {
@@ -104,7 +113,8 @@ public class AIDriver : MonoBehaviour
         if (drive && !Driving)
         {
             var ps = GameSession.Preset;
-            startDelay = cool ? 0f : Mathf.Max(0f, (profile.reactionTime + ps.reactionAdd) * profile.launchReactionScale + ((float)rng.NextDouble() - 0.5f) * 0.1f);
+            startDelay = cool ? 0f : Mathf.Max(0f, (profile.reactionTime + ps.reactionAdd) * profile.launchReactionScale + ((float)rng.NextDouble() - 0.5f) * 0.1f)
+                                     + (s == RaceState.Running && GridRow > 0 && manager.Clock < 1f ? GridRow * launchStaggerPerRow : 0f);
         }
         if (drive != Driving) { stuckTotal = 0f; slowTimer = 0f; }
         Driving = drive;
@@ -144,6 +154,7 @@ public class AIDriver : MonoBehaviour
         Vector3 fwd = transform.forward;
         Vector3 right = transform.right;
         float followGap = Mathf.Lerp(14f, 7f, aggression);
+        bool startPhase = racer && racer.Laps && racer.Laps.CompletedLaps == 0 && racer.Progress < startPhaseMetres;
         foreach (var o in others)
         {
             if (!o) continue;
@@ -160,6 +171,9 @@ public class AIDriver : MonoBehaviour
             if (ahead > 0f && ahead < followGap && Mathf.Abs(side) < 2.4f && closing > 0f)
                 followCap = Mathf.Min(followCap, Mathf.Max(0f, o.Speed - 1f + (ahead - followGap * 0.5f) * 0.4f));
             if (ahead > 4f && closing > 1.5f) lateBrakeTimer = 3f; // an overtake attempt: brake a bit later into the next corner
+            // Start phase: lift if a car is close ahead in our lane (no divebombs into the first corner).
+            if (startPhase && ahead > 0f && ahead < 6f && Mathf.Abs(side) < 2.5f)
+                followCap = Mathf.Min(followCap, Mathf.Max(0f, o.Speed - 0.5f));
         }
         lateBrakeTimer -= dt;
         float react = 1f / Mathf.Max(0.05f, profile.reactionTime);

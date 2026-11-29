@@ -9,7 +9,12 @@ public class RaceHUD : MonoBehaviour
     public CarController car;
     public PositionTracker tracker;
 
-    TMP_Text posText, lapText, timeText, parText, speedText, bestText, bigText, subText, hintText;
+    TMP_Text posText, lapText, timeText, parText, speedText, bestText, bigText, subText, hintText, splitText;
+    float splitTimer;
+    /// <summary>The Time Trial split popup ("S2  −0.31"), empty when hidden.</summary>
+    public string SplitText => splitText && splitTimer > 0f ? splitText.text : "";
+    /// <summary>The credits line on the results screen (count-up), for tests.</summary>
+    public string CreditsText => creditsText ? creditsText.text : "";
     GameObject panel;
     TMP_Text panelTitle, panelBody, panelHint;
     float bigTimer, bigPunch;
@@ -52,7 +57,7 @@ public class RaceHUD : MonoBehaviour
         bestText = UIKit.Label(tl, "BEST LAP --:--.--", 26, TextAlignmentOptions.TopLeft, new Vector2(24, -80), Palette.Accent);
 
         // Next to it: race position
-        if (tracker)
+        if (tracker && !(loop && loop.TimeTrial))
         {
             // 300 px wide: "POS 6/6" at 54 px bold needs ~250 px plus the 24 px inset (240 overflowed at 1280×720).
             var tp = UIKit.Plate(root, new Vector2(0, 1), new Vector2(420, -40), new Vector2(300, 130));
@@ -64,6 +69,8 @@ public class RaceHUD : MonoBehaviour
         var tc = UIKit.Plate(root, new Vector2(0.5f, 1), new Vector2(0, -40), new Vector2(440, 130));
         timeText = UIKit.Label(tc, "0:00.00", 64, TextAlignmentOptions.Top, new Vector2(0, -8), Palette.CarSecondary, FontStyles.Bold);
         parText  = UIKit.Label(tc, "TIME LEFT 3:00", 26, TextAlignmentOptions.Top, new Vector2(0, -84), Palette.Accent);
+        // Time Trial split popup under the clock (green faster / red slower / purple best-ever sector)
+        splitText = UIKit.Label(tc, "", 44, TextAlignmentOptions.Top, new Vector2(0, -150), Palette.CarSecondary, FontStyles.Bold);
 
         BuildCluster(root);
 
@@ -90,7 +97,7 @@ public class RaceHUD : MonoBehaviour
     const float RowH = 58f, TableW = 1400f;
     static readonly float[] ColX = { 28f, 120f, 220f, 640f, 1000f, 1210f };
     GameObject resultsPanel;
-    TMP_Text resultsTitle, resultsHint;
+    TMP_Text resultsTitle, resultsHint, creditsText;
     readonly Image[] rowBg = new Image[MaxRows];
     readonly CanvasGroup[] rowGroup = new CanvasGroup[MaxRows];
     readonly TMP_Text[,] cells = new TMP_Text[MaxRows, 6];
@@ -101,7 +108,7 @@ public class RaceHUD : MonoBehaviour
 
     void BuildResults(Transform root)
     {
-        float h = 190f + RowH * (MaxRows + 1) + 70f;
+        float h = 190f + RowH * (MaxRows + 1) + 120f;
         var plate = UIKit.Plate(root, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(TableW, h));
         resultsPanel = plate.gameObject;
         resultsTitle = UIKit.Label(plate, "", 84, TextAlignmentOptions.Top, new Vector2(0, -28), Palette.Accent, FontStyles.Bold);
@@ -124,6 +131,7 @@ public class RaceHUD : MonoBehaviour
             flChip[r] = chip;
         }
         resultsHint = UIKit.Label(plate, "", 30, TextAlignmentOptions.Bottom, new Vector2(0, 28), Palette.Accent);
+        creditsText = UIKit.Label(plate, "", 34, TextAlignmentOptions.Bottom, new Vector2(0, 78), Palette.CarSecondary, FontStyles.Bold);
         resultsPanel.SetActive(false);
     }
 
@@ -141,7 +149,8 @@ public class RaceHUD : MonoBehaviour
             if (!on) continue;
             var row = rows[i]; var r = row.racer;
             string time;
-            if (row.time <= 0f) time = $"lap {Mathf.Min(r.Laps.Lap, loop.laps)}/{loop.laps}";
+            if (loop.TimeTrial) time = $"{r.Laps.CompletedLaps} lap{(r.Laps.CompletedLaps == 1 ? "" : "s")}";
+            else if (row.time <= 0f) time = $"lap {Mathf.Min(r.Laps.Lap, loop.laps)}/{loop.laps}";
             else if (i == 0 || lead <= 0f) time = RaceManager.FormatTime(row.time);
             else time = $"+{row.time - lead:0.00}";
             if (row.projected) time += "*";
@@ -149,7 +158,14 @@ public class RaceHUD : MonoBehaviour
             bool fl = best > 0f && Mathf.Approximately(best, fastest);
             string[] vals = { (i + 1).ToString(), r.number > 0 ? r.number.ToString() : "", r.isPlayer ? "YOU" : r.driverName, r.team, time, RaceManager.FormatTime(best) };
             Color text = r.isPlayer ? Palette.Shadow : Palette.CarSecondary;
-            for (int c = 0; c < 6; c++) { cells[i, c].text = vals[c]; cells[i, c].color = text; cells[i, c].outlineWidth = r.isPlayer ? 0f : 0.15f; }
+            // Player row: Accent fill with Shadow text (GAME_DESIGN_PLAN §4.1), every cell bold so none reads pale.
+            for (int c = 0; c < 6; c++)
+            {
+                var cell = cells[i, c];
+                cell.text = vals[c]; cell.color = text;
+                cell.fontStyle = r.isPlayer || c == 2 ? FontStyles.Bold : FontStyles.Normal;
+                cell.outlineWidth = r.isPlayer ? 0.2f : 0.15f; cell.outlineColor = Palette.Shadow;
+            }
             rowBg[i].color = r.isPlayer ? Palette.Accent : Palette.WithAlpha(Palette.Shadow, i % 2 == 0 ? 0.55f : 0.3f);
             flChip[i].gameObject.SetActive(fl);
             ResultRowsText.Add(string.Join("|", vals) + (fl ? "|FL" : ""));
@@ -160,6 +176,13 @@ public class RaceHUD : MonoBehaviour
     {
         if (!resultsPanel || !resultsPanel.activeSelf || resultsShownAt < 0f) return;
         float t = Time.unscaledTime - resultsShownAt;
+        // Credits count-up (GAME_DESIGN_PLAN §4.4): 0 → earned over 1.2 s after the rows land.
+        int earned = loop.CreditsEarned;
+        float kc = Mathf.Clamp01((t - 0.4f) / 1.2f);
+        int shown = Mathf.RoundToInt(earned * (1f - Mathf.Pow(1f - kc, 3f)));
+        string line = $"CREDITS  +{shown:N0} CR   ·   TOTAL {loop.CreditsBefore + shown:N0} CR";
+        if (kc >= 1f && loop.CreditsNote.Length > 0) line += $"\n<size=24>{loop.CreditsNote}</size>";
+        if (creditsText.text != line) creditsText.text = line;
         for (int i = 0; i < MaxRows; i++)
         {
             float k = Mathf.Clamp01((t - i * 0.06f) / 0.3f);
@@ -243,6 +266,7 @@ public class RaceHUD : MonoBehaviour
         loop.LapCompleted += OnLap;
         loop.RacerFinished += OnRacerFinished;
         loop.ResultsChanged += OnResultsChanged;
+        loop.SplitPassed += OnSplit;
     }
 
     void OnDisable()
@@ -254,19 +278,32 @@ public class RaceHUD : MonoBehaviour
         loop.LapCompleted -= OnLap;
         loop.RacerFinished -= OnRacerFinished;
         loop.ResultsChanged -= OnResultsChanged;
+        loop.SplitPassed -= OnSplit;
+    }
+
+    void OnSplit(int sector, float t, float delta, int kind)
+    {
+        splitText.text = loop.LastSplitText;
+        splitText.color = float.IsNaN(delta) ? Palette.CarSecondary : kind == 2 ? Palette.Jacaranda : kind == 1 ? Palette.ZimGreen : Palette.ZimRed;
+        splitTimer = 2.5f;
     }
 
     void OnResultsChanged() { if (loop.State == RaceState.Finished && !loop.Paused) ShowResults(); }
 
     void OnState(RaceState s)
     {
-        if (loop.Paused) { resultsPanel.SetActive(false); ShowPanel("PAUSED", "", "Esc  resume      R  restart"); return; }
+        if (loop.Paused)
+        {
+            resultsPanel.SetActive(false);
+            ShowPanel("PAUSED", "", loop.TimeTrial ? "Esc  resume     ENTER  end session     R  restart" : "Esc  resume      R  restart");
+            return;
+        }
         switch (s)
         {
             case RaceState.Ready:
                 ShowPanel("AFRICA RACING",
-                    $"{TrackName}  ·  {loop.laps} laps  ·  " +
-                    (loop.HasPar ? $"beat the clock: {RaceManager.FormatTime(loop.parSeconds)}\n" : $"{Mathf.Max(1, loop.Racers.Count)} cars, podium = P1–P{loop.podiumPlaces}\n") +
+                    (loop.TimeTrial ? $"{TrackName}  ·  TIME TRIAL  ·  {(loop.Unlimited ? "unlimited laps" : $"{loop.laps} laps")}  ·  {MedalLine()}\n"
+                                    : $"{TrackName}  ·  {loop.laps} laps  ·  {Mathf.Max(1, loop.Racers.Count)} cars, podium = P1–P{loop.podiumPlaces}\n") +
                     "W/S or ↑/↓  throttle & brake     A/D or ←/→  steer\nSpace  handbrake     Q/E  shift (M  auto)     F  reset\nC  camera     Esc  pause",
                     "Press  ENTER  to race");
                 break;
@@ -282,11 +319,19 @@ public class RaceHUD : MonoBehaviour
 
     string TrackName => loop.track ? loop.track.displayName : "Savanna Circuit";
 
+    string MedalLine()
+    {
+        var m = RaceRecords.Medals(loop.TrackId);
+        return m.Length < 3 ? "beat your best" : $"gold {m[0]:0.0}  silver {m[1]:0.0}  bronze {m[2]:0.0} s";
+    }
+
     // End screen: the results table, refreshed as the AI finish and when still-running cars get projected times.
     void ShowResults()
     {
         string title;
-        if (loop.HasPar) title = loop.Result == PlayerResult.Won ? (loop.NewBest ? "NEW RECORD!" : "INSIDE PAR!") : "OVER PAR";
+        if (loop.TimeTrial)
+            title = loop.NewMedal ? $"{RaceRecords.MedalName(loop.Medal)} MEDAL!" : loop.NewBest ? "NEW RECORD!"
+                  : loop.Medal > 0 ? $"SESSION OVER  ·  {RaceRecords.MedalName(loop.Medal)}" : "SESSION OVER";
         else
         {
             int p = loop.PlayerRacer ? loop.PlayerRacer.FinishPosition : 0;
@@ -297,8 +342,10 @@ public class RaceHUD : MonoBehaviour
         resultsPanel.SetActive(true);
         if (first) resultsShownAt = Time.unscaledTime;
         resultsTitle.text = title;
-        resultsHint.text = (loop.ResultsFinal ? "* projected finish     " : "") + "Press  R  or  ENTER  to race again";
         FillResults();
+        bool anyProjected = false;
+        foreach (var row in loop.Results()) anyProjected |= row.projected;
+        resultsHint.text = (anyProjected ? "* projected finish     " : "") + "Press  R  or  ENTER  to race again";
     }
 
     readonly System.Text.StringBuilder sb = new System.Text.StringBuilder();
@@ -348,7 +395,9 @@ public class RaceHUD : MonoBehaviour
     {
         if (!loop) return;
         int lap = Mathf.Min(loop.Lap, loop.laps);
-        if (lap != shownLap || loop.laps != shownLaps) { shownLap = lap; shownLaps = loop.laps; lapText.text = $"LAP {lap}/{loop.laps}"; }
+        if (lap != shownLap || loop.laps != shownLaps) { shownLap = lap; shownLaps = loop.laps; lapText.text = loop.Unlimited ? $"LAP {lap}" : $"LAP {lap}/{loop.laps}"; }
+        splitTimer -= Time.unscaledDeltaTime;
+        splitText.alpha = Mathf.Clamp01(splitTimer * 2f);
         float raceT = Mathf.Max(0.001f, loop.RaceTime);
         int cs = Centis(raceT);
         if (cs != shownTime) { shownTime = cs; timeText.text = RaceManager.FormatTime(raceT); }
