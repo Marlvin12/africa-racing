@@ -37,7 +37,7 @@ public static class BuildScene
 
     public static string All()
     {
-        log.Clear();
+        log.Clear(); liteLogged = false;
         barrierPm = null; carBodyPm = null;
         carCfg = EnsureVehicleConfig();
         Directory.CreateDirectory(Gen);
@@ -658,6 +658,10 @@ public static class BuildScene
             pivots[i] = pivot; hubs[i] = wb.center;
         }
 
+        // T09: AI cars get the "lite" model (the cockpit view is player-only): no interior, no tiny parts,
+        // shadows only from parts >= 0.5 m. The player keeps the full model.
+        if (!isPlayer) { LiteStrip(model.transform, name); foreach (var pv in pivots) LiteStrip(pv, name, false); }
+
         // Physics
         var rb = root.AddComponent<Rigidbody>();
         rb.mass = cfg.mass; rb.linearDamping = 0f; rb.angularDamping = cfg.angularDamping;
@@ -725,6 +729,49 @@ public static class BuildScene
 
         root.transform.SetPositionAndRotation(pos + Vector3.up * 0.1f, Quaternion.LookRotation(fwd));
         return car;
+    }
+
+    // Interior / cockpit nodes (by node or material name prefix, case-insensitive) are never seen on AI cars.
+    static readonly string[] InteriorPrefixes = { "INT_", "SEAT", "BELT", "SPARCO", "STEER", "DISPLAY", "LED_", "COCKPIT", "CINTURE" };
+    const float LiteMinDiagonal = 0.12f, LiteShadowDiagonal = 1.0f;   // card floor is 0.5 m; 1.0 m keeps body/doors/tyres casting
+    static bool liteLogged;
+
+    static bool IsInterior(string n)
+    {
+        foreach (var p in InteriorPrefixes) if (n.StartsWith(p, System.StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    static void LiteStrip(Transform model, string carName, bool logIt = true)
+    {
+        int dropInt = 0, dropTiny = 0, shadowOff = 0, kept = 0; long trisBefore = 0, trisAfter = 0;
+        foreach (var r in model.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            var mf = r.GetComponent<MeshFilter>();
+            long t = 0;
+            if (mf && mf.sharedMesh) for (int i = 0; i < mf.sharedMesh.subMeshCount; i++) t += mf.sharedMesh.GetIndexCount(i) / 3;
+            trisBefore += t;
+            bool interior = false;
+            for (var p = r.transform; p && p != model; p = p.parent) if (IsInterior(p.name)) { interior = true; break; }
+            if (!interior) foreach (var m in r.sharedMaterials) if (m && IsInterior(m.name)) { interior = true; break; }
+            float diag = r.bounds.size.magnitude;
+            if (interior || diag < LiteMinDiagonal)
+            {
+                if (interior) dropInt++; else dropTiny++;
+                var go = r.gameObject;
+                Object.DestroyImmediate(r);
+                if (mf) Object.DestroyImmediate(mf);
+                if (go.transform.childCount == 0 && go.GetComponents<Component>().Length == 1) Object.DestroyImmediate(go);
+                continue;
+            }
+            if (diag < LiteShadowDiagonal) { r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; shadowOff++; }
+            kept++; trisAfter += t;
+        }
+        if (logIt && !liteLogged)
+        {
+            liteLogged = true;
+            log.AppendLine($"AI-lite ({carName}): dropped {dropInt} interior + {dropTiny} tiny renderers, kept {kept} ({shadowOff} without shadows), tris {trisBefore} -> {trisAfter}");
+        }
     }
 
     static Material dustMat;   // one shared asset: re-saving it per car deleted the previous cars' material (magenta dust)

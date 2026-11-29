@@ -1033,4 +1033,78 @@ public static class Verify
         Drive(c, 0f, 0f, false); Release(c);
         return Result("ReleasePlayer", true, new Json());
     }
+
+    // ---------------- T09: performance ----------------
+    // Edit or Play mode: per-car renderer/material/triangle/shadow-caster counts (active, enabled renderers only).
+    public static string PerfCars()
+    {
+        var rows = new List<string>(); long sceneCarTris = 0;
+        foreach (var c in Object.FindObjectsByType<CarController>(FindObjectsSortMode.None).OrderBy(c => c.name))
+        {
+            var rs = c.GetComponentsInChildren<Renderer>(false).Where(r => r.enabled).ToList();
+            var mats = new HashSet<Material>(); long tris = 0; int casters = 0;
+            foreach (var r in rs)
+            {
+                foreach (var m in r.sharedMaterials) if (m) mats.Add(m);
+                if (r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.Off) casters++;
+                Mesh mesh = r is MeshRenderer ? r.GetComponent<MeshFilter>()?.sharedMesh : (r as SkinnedMeshRenderer)?.sharedMesh;
+                if (!mesh) continue;
+                for (int i = 0; i < mesh.subMeshCount; i++) tris += mesh.GetIndexCount(i) / 3;
+            }
+            sceneCarTris += tris;
+            bool painted = c.GetComponent<CarPaint>() != null;
+            rows.Add(new Json().Add("car", c.name).Add("renderers", rs.Count).Add("materials", mats.Count).Add("tris", (int)tris)
+                .Add("shadowCasters", casters).Add("painted", painted).ToString());
+        }
+        int sceneTris = 0;
+        foreach (var mf in Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.None))
+        {
+            var r = mf.GetComponent<MeshRenderer>(); if (!r || !r.enabled || !r.gameObject.activeInHierarchy || !mf.sharedMesh) continue;
+            for (int i = 0; i < mf.sharedMesh.subMeshCount; i++) sceneTris += (int)(mf.sharedMesh.GetIndexCount(i) / 3);
+        }
+        var m2 = new Json().Add("carTris", (int)sceneCarTris).Add("sceneMeshTris", sceneTris)
+            .Add("engineSynths", Object.FindObjectsByType<EngineSynth>(FindObjectsSortMode.None).Length)
+            .Raw("cars", "[" + string.Join(",", rows) + "]");
+        return Result("PerfCars", true, m2);
+    }
+
+    // Play mode: starts a Medium race (player on autopilot), lets the pack get going, then samples 300 rendered
+    // frames: UnityStats batches/setPass/triangles and mean/p95 unscaled frame time. Budget per TECH_PLAN §4.
+    public static async Task<string> PerfRace(int frames = 300, float warmS = 4f)
+    {
+        RequirePlay();
+        GameSession.Difficulty = Difficulty.Medium;
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        rm.Restart();
+        await Task.Delay(300); await WaitGame(1.3f);
+        rm = Object.FindFirstObjectByType<RaceManager>();   // Restart reloads the scene
+        var auto = rm.car.gameObject.AddComponent<AIDriver>();
+        auto.profile = AIDriverProfile.PlayerBrain(); auto.line = Object.FindFirstObjectByType<RacingLine>(); auto.manager = rm;
+        await WaitGame(0.1f);
+        rm.StartRace();
+        while (rm.State == RaceState.Countdown) await Task.Delay(10);
+        await WaitGame(warmS);
+        var dts = new List<float>(); var batches = new List<int>(); var setp = new List<int>(); var tris = new List<int>();
+        int lastFrame = Time.frameCount;
+        while (dts.Count < frames)
+        {
+            await Task.Delay(1);
+            if (Time.frameCount == lastFrame) continue;
+            lastFrame = Time.frameCount;
+            dts.Add(Time.unscaledDeltaTime * 1000f);
+            batches.Add(UnityEditor.UnityStats.batches); setp.Add(UnityEditor.UnityStats.setPassCalls); tris.Add(UnityEditor.UnityStats.triangles);
+        }
+        if (auto) Object.Destroy(auto);
+        var o = dts.OrderBy(x => x).ToList();
+        float p95 = o[Mathf.Min(o.Count - 1, (int)(o.Count * 0.95f))];
+        float mean = dts.Average();
+        int bMax = batches.Max(), tMax = tris.Max();
+        bool pass = tMax <= 1500000 && bMax <= 2500 && p95 <= 20f;
+        var m = new Json().Add("frames", dts.Count).Add("meanMs", mean).Add("p95Ms", p95).Add("maxMs", o[o.Count - 1])
+            .Add("batchesMean", (float)batches.Average()).Add("batchesMax", bMax).Add("setPassMean", (float)setp.Average())
+            .Add("setPassMax", setp.Max()).Add("trisMean", (float)tris.Average()).Add("trisMax", tMax)
+            .Add("srpBatcher", UnityEngine.Rendering.GraphicsSettings.useScriptableRenderPipelineBatching)
+            .Add("gameViewPx", $"{Screen.width}x{Screen.height}").Add("raceState", rm.State.ToString());
+        return Result("PerfRace", pass, m);
+    }
 }
