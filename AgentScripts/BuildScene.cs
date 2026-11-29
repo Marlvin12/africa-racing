@@ -169,7 +169,7 @@ public static class BuildScene
             Vector3 pos = racingLine.PointAtDistance(d) + racingLine.RightAt(d) * (col == 0 ? -3.5f : 3.5f);
             if (slot == playerSlot)
             {
-                car = BuildCar(pos, fwd, true, null, "Player Car (Porsche 992 GT3 R)");
+                car = BuildCar(pos, fwd, true, Palette.CarPrimary, "Player Car (Porsche 992 GT3 R)");
                 allCars.Add(car);
                 continue;
             }
