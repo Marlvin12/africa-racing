@@ -1,0 +1,45 @@
+using Unity.Cinemachine;
+using UnityEngine;
+
+// Speed-based FOV on the Cinemachine chase camera, plus a kick on checkpoints and laps.
+[RequireComponent(typeof(CinemachineCamera))]
+public class ChaseCamFX : MonoBehaviour
+{
+    public CarController car;
+    public RaceLoop loop;
+    public float baseFov = 58f;
+    public float speedFov = 14f;
+    public float kickFov = 6f;
+
+    CinemachineCamera cam;
+    float kick;
+
+    void Awake() => cam = GetComponent<CinemachineCamera>();
+
+    void OnEnable()
+    {
+        if (!loop) return;
+        loop.CheckpointPassed += Kick;
+        loop.LapCompleted += KickLap;
+    }
+
+    void OnDisable()
+    {
+        if (!loop) return;
+        loop.CheckpointPassed -= Kick;
+        loop.LapCompleted -= KickLap;
+    }
+
+    void Kick(int _) => kick = 1f;
+    void KickLap(int a, float b) => kick = 1.6f;
+
+    void LateUpdate()
+    {
+        kick = Mathf.MoveTowards(kick, 0f, Time.deltaTime * 2.5f);
+        float s = car ? car.Speed01 : 0f;
+        var lens = cam.Lens;
+        float target = baseFov + speedFov * s * s + kickFov * kick;
+        lens.FieldOfView = Mathf.Lerp(lens.FieldOfView, target, 1f - Mathf.Exp(-5f * Time.deltaTime));
+        cam.Lens = lens;
+    }
+}
