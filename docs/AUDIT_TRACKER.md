@@ -381,3 +381,8 @@ rows; impact ≥ 4 rows never slip.
 ## 8. Notes log (reviewers and builders append here)
 
 - 2026-11-29 17:30 — Tracker created. All 131 rows `TODO`. Baseline scores are the audit's (17:00); R-N1 (17:20) re-rated tracks only, so they stand. FIX-N1a → B03 rider, FIX-N1b → B02 rider.
+
+### Orchestrator notes for R1 (owner viewed B01 captures, 18:3x)
+- CMP_B01_A002_garage.png: the GT3 R side window still reads pale/frosted in the garage — A002 must be judged on the garage view too.
+- Key-hint bar in the garage shows a blank "Q" keycap (no label) — add as a new row (A132, UI) if not already covered; must be fixed before the final.
+- Credits counter shows CR 139,250 from test runs — R-final/campaign final must reset local progress (and the cloud slot merge issue).
