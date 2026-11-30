@@ -1,0 +1,8 @@
+Sunscar Run — WL1 wildlife. CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), from Sketchfab, licence checked 2026-11-29.
+
+wl_buffalo.glb, wl_buffalo_lod1.glb
+  "African Buffalo" by kenchoo (https://sketchfab.com/kenchoo) — CC Attribution
+  https://sketchfab.com/3d-models/african-buffalo-10430df80e6446f2a77cb0ba93ed5cd1
+  which is a rig and animation of "African Buffalo" by Stephengury (https://sketchfab.com/Stephengury) — CC Attribution
+  https://sketchfab.com/3d-models/african-buffalo-0a3069416678435e967735e05c71c3b1   (credit both)
+  Modified: morph targets removed; 51,792 → 11,998 triangles (LOD0) and 3,999 (LOD1); LOD1 textures 512 px.

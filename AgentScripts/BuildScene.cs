@@ -205,20 +205,8 @@ public static class BuildScene
                 if (MinDist(p, center) < keepOut) continue;
                 if (SceneryAssets.Place(bushes[nBush % bushes.Length], p, R(0, 360), R(0.8f, 1.3f), p3)) nBush++;
             }
-            // distant wildlife (Legacy idle clips): zebra herd + elephants on the far plain, two lions under an acacia
-            void Herd(string key, int count, float dMin, float dMax, float spread)
-            {
-                if (!UseModel(key)) return;
-                for (int t = 0; t < 300; t++)
-                {
-                    var c = new Vector3(R(-480, 480), 0, R(-480, 480)); float d = MinDist(c, center);
-                    if (d < dMin || d > dMax) continue;
-                    for (int k = 0; k < count; k++)
-                        if (SceneryAssets.Place(key, c + new Vector3(R(-spread, spread), 0, R(-spread, spread)), R(0, 360), R(0.92f, 1.08f), p3)) nAni++;
-                    return;
-                }
-            }
-            Herd("zebra", 8, 120f, 400f, 14f); Herd("elephant", 3, 160f, 400f, 18f); Herd("lion", 2, 120f, 300f, 4f);
+            // WL1: the Phase 3 zebra / elephant / lion herds are gone (game-extracted models, docs/CREDITS.md "Excluded assets");
+            // wildlife is built by Wildlife.Build("savanna") after the terrain pass (docs/WILDLIFE_PLAN.md)
             log.AppendLine($"phase 3: {nBao} baobabs, {nCan} candelabra, {nBou} boulder models over {kops.Count} kopjes, {nBush} bushes, {nAni} animals");
         }
         // Distant ranges in the haze
@@ -296,6 +284,8 @@ public static class BuildScene
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Apply("savanna"));   // N2: terrain, re-seated props, ground transitions (before the HD probes)
         if (HDEnabled) log.AppendLine(HDVisuals.Track("savanna"));   // D9: HD materials / sky / probes after every rebuild
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Haze("savanna"));    // N2: per-track haze over the HDRI sky
+        log.Append(Wildlife.Build("savanna"));                              // WL1: herds + birds on the final ground (throws on keep-out)
+        log.Append(Wildlife.Acacia("SV-G1"));                               // WL1: the umbrella acacia beside the skyline giraffes
         EnsureBuildScenes(ScenePath);
         AssetDatabase.SaveAssets();
         log.AppendLine("saved " + ScenePath);
@@ -4102,6 +4092,7 @@ public static class BuildScene
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Apply("vicfalls"));   // N2: terrain, re-seated props, ground transitions (before the HD probes)
         if (HDEnabled) log.AppendLine(HDVisuals.Track("vicfalls"));   // D9: HD materials / sky / probes after every rebuild
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Haze("vicfalls"));    // N2: per-track haze over the HDRI sky
+        log.Append(Wildlife.Build("vicfalls"));                              // WL1: herds + birds on the final ground (throws on keep-out)
         EnsureBuildScenes(VfScenePath);
         var order = new[] { MenuScenePath, ScenePath, MbScenePath, VfScenePath, CtScenePath };
         EditorBuildSettings.scenes = EditorBuildSettings.scenes.Where(x => File.Exists(x.path)).OrderBy(x => { int k = System.Array.IndexOf(order, x.path); return k < 0 ? 99 : k; }).ToArray();
@@ -4996,14 +4987,7 @@ public static class BuildScene
         foreach (var kv in mbCounts) log.AppendLine($"dressing {kv.Key}: " + string.Join(", ", kv.Value.Select(x => $"{x.Value} {x.Key}")));
         int matCount = mbGroups.SelectMany(g => g.parts.Keys).Distinct().Count();
         log.AppendLine($"dressing totals: {renderers} merged renderers, {verts} verts, {matCount} materials, {skipped} placements skipped (keep-out / gorge), 0 colliders");
-        // Phase 3 wildlife: two elephants far out in the mopane (no safari theme park: just these)
-        for (int k = 0, ne = 0; k < 200 && ne < 2 && UseModel("elephant"); k++)
-        {
-            float s = Rnd(700f, 2000f); int i = Idx(WrapL(s, L)); int side = rng.NextDouble() < 0.5 ? -1 : 1;
-            Vector3 p = center[i] + right[i] * side * (wallFace(i, side) + thick(i, side) + Rnd(90f, 140f));
-            if (!Fits(p, 6f)) continue;
-            if (P3("elephant", p, Rnd(0.95f, 1.05f), "Mopane Woodland", "elephant (model)", 4.5f) != null) ne++;
-        }
+        // WL1: the two Phase 3 elephants are gone (game-extracted model); Wildlife.Build("vicfalls") places the herds after the terrain pass
         vfModelViol += p3viol;
         log.AppendLine($"phase 3: {p3palms} palm models, {p3root.childCount} models in all, keep-out {p3viol} violations (crowns checked below 3.2 m)");
         if (vfModelViol > 0) { violations += vfModelViol; if (firstViol == "") firstViol = "Sketchfab models"; }
@@ -7092,10 +7076,8 @@ public static class Phase23Assets
     const string PMed = Env + "BoKaap/building_mediterranean_kit.glb";
     const string PEuro = Env + "Waterfront/building_european_pack.glb";
     const string PYacht = Env + "Waterfront/boat_frickies_yacht.glb";
-    const string PEle = Env + "Wildlife/animal_elephant.glb";
-    const string PZebra = Env + "Wildlife/animal_zebra.glb";
-    const string PLion = Env + "Wildlife/animal_lion.glb";
-    const string PHippo = Env + "Wildlife/animal_hippo.glb";
+    // WL1 wildlife (CC BY 4.0, prep_wildlife.py); the Phase 3 animal_* files were removed (docs/CREDITS.md "Excluded assets")
+    const string WlDir = "Assets/SunscarRun/Art/Wildlife/";
     const string PCivil = Env + "TrafficCivil/traffic_civil_service_pack.glb";
     const string PKiosk2 = Env + "Kiosk/building_kiosk_painted.glb";          // the "Rusty Kiosk", cleaned + painted
 
@@ -7237,11 +7219,20 @@ public static class Phase23Assets
         foreach (var v in new[] { "garbage_truck", "school_bus", "citybus", "towtruck", "rdservtruck", "postvan", "taxi", "ambulance", "fire_truck" })
             l.Add(new SceneryAssets.Spec { key = "civil_" + v, path = PCivil, keep = T(v), fit = S, target = 1f, alignLongAxisZ = true, staticBatch = false,
                 cull = 0.01f, credit = "Generic civil service vehicles pack — comrade1280" + Mod });
-        // wildlife (Legacy clips, the first clip = calm idle; skinned → keep counts low, distant backdrop)
-        l.Add(new SceneryAssets.Spec { key = "elephant", path = PEle, fit = H, target = 3.2f, animated = true, cull = 0.01f, credit = "African Bush Elephant — planeta-elefante" + Mod });
-        l.Add(new SceneryAssets.Spec { key = "zebra", path = PZebra, fit = H, target = 1.45f, animated = true, cull = 0.015f, credit = "Zebra — planeta-elefante" + Mod });
-        l.Add(new SceneryAssets.Spec { key = "lion", path = PLion, fit = H, target = 1.2f, animated = true, cull = 0.015f, credit = "Lion — planeta-elefante" + Mod });
-        l.Add(new SceneryAssets.Spec { key = "hippo", path = PHippo, fit = H, target = 1.5f, animated = true, cull = 0.015f, credit = "Hippopotamus — planeta-elefante" + Mod });
+        // WL1 wildlife (Legacy clips; WildlifeAgent owns LOD, culling and clip time, so no LODGroup: cull = 0). Keys = WildlifeSpawner model keys.
+        void Wl(string key, string dir, float size, bool span, string credit) =>
+            l.Add(new SceneryAssets.Spec { key = key, path = WlDir + dir + "/" + key + ".glb", fit = span ? M : H, target = size, animated = true, cull = 0f, credit = credit });
+        Wl("wl_elephant_bull", "Elephant", 3.3f, false, "African Elephant Bull - Rigged & Animated — animalanimator" + Mod);
+        Wl("wl_elephant_bull_lod1", "Elephant", 3.3f, false, "African Elephant Bull - Rigged & Animated — animalanimator" + Mod);
+        Wl("wl_hippo", "Hippo", 1.5f, false, "Hippopotamus — Mehrus" + BY);
+        Wl("wl_hippo_lod1", "Hippo", 1.5f, false, "Hippopotamus — Mehrus" + Mod);
+        Wl("wl_buffalo", "Buffalo", 1.65f, false, "African Buffalo — kenchoo, from Stephengury" + Mod);
+        Wl("wl_buffalo_lod1", "Buffalo", 1.65f, false, "African Buffalo — kenchoo, from Stephengury" + Mod);
+        Wl("wl_giraffe", "Giraffe", 4.8f, false, "Giraffe — BlueMesh" + Mod);
+        Wl("wl_ostrich", "Ostrich", 2.3f, false, "Ostrich — kenchoo, from Stephengury" + Mod);
+        Wl("wl_ostrich_lod1", "Ostrich", 2.3f, false, "Ostrich — kenchoo, from Stephengury" + Mod);
+        Wl("wl_fish_eagle", "FishEagle", 2.1f, true, "Bald Eagle - Med poly — Urielgc" + BY);
+        Wl("wl_kingfisher", "Kingfisher", 0.45f, true, "Belted Kingfisher - in Flight — OSU.Multimedia" + BY);
 
         foreach (var s in l) if (!d.ContainsKey(s.key)) d[s.key] = s;
     }
@@ -7290,6 +7281,142 @@ public static class Phase23Assets
         foreach (var kv in c)
             sb.AppendLine((AssetDatabase.LoadAssetAtPath<GameObject>(kv.Value.glb) ? "ok      car " : "MISSING car ") + kv.Key + "  " + kv.Value.glb);
         return sb.ToString();
+    }
+}
+
+// ===== WL1 Wildlife (docs/WILDLIFE_PLAN.md §4.2): runs after SceneryV2 + HD + haze, on the final ground, then saves =====
+// Ground = the terrain tiles (Sv2Ground), the Zambezi island rock, else the old plateau/ground meshes, found with temporary
+// MeshColliders (the terrain carries no collider at run time; animals are seated here and never ray-cast while racing).
+// Every herd spot, path and bird loop is checked by WildlifeSpawner (barrier + 10 m; birds 9 m over the road within 14 m):
+// any violation throws, so a bad table can never ship.
+public static class Wildlife
+{
+    public const string SilhouettePath = SceneryAssets.GenDir + "/Materials/WildlifeSilhouette.mat";
+
+    public static Material Silhouette()
+    {
+        var m = AssetDatabase.LoadAssetAtPath<Material>(SilhouettePath);
+        if (m) return m;
+        System.IO.Directory.CreateDirectory(SceneryAssets.GenDir + "/Materials");
+        m = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = "WildlifeSilhouette", enableInstancing = true };
+        var c = new Color(0x1E / 255f, 0x1B / 255f, 0x18 / 255f);
+        m.SetColor("_BaseColor", c); m.color = c;
+        m.SetFloat("_Cull", 0f);   // both faces: wing cards seen from below
+        AssetDatabase.CreateAsset(m, SilhouettePath);
+        return m;
+    }
+
+    static int Rank(string n) => n.Contains("Islands (rock)") ? 3 : n.StartsWith("Sv2Ground") ? 2 : (n.Contains("Plateau") || n.Contains("Ground")) ? 1 : 0;
+
+    public static string Build(string id)
+    {
+        var scene = EditorSceneManager.GetActiveScene();
+        var tp = Object.FindFirstObjectByType<TrackPath>(); if (!tp) return "wildlife: no TrackPath\n";
+        tp.Init();
+        var old = GameObject.Find("Wildlife"); if (old) Object.DestroyImmediate(old);
+        var oldDir = Object.FindFirstObjectByType<WildlifeDirector>(); if (oldDir) Object.DestroyImmediate(oldDir.gameObject);
+        var root = new GameObject("Wildlife").transform;
+        var tmp = new List<MeshCollider>();
+        foreach (var mf in Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.None))
+            if (mf.sharedMesh && Rank(mf.name) > 0 && !mf.GetComponent<Collider>()) tmp.Add(mf.gameObject.AddComponent<MeshCollider>());
+        Physics.SyncTransforms();
+        float fallback = id == "vicfalls" ? WildlifeSpawner.VfRiverY : 0f;
+        float Ground(float x, float z)
+        {
+            float best = float.NegativeInfinity; int br = 0;
+            foreach (var h in Physics.RaycastAll(new Vector3(x, 400f, z), Vector3.down, 900f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                int r = Rank(h.collider.name); if (r == 0) continue;
+                if (r > br || (r == br && h.point.y > best)) { br = r; best = h.point.y; }
+            }
+            return br > 0 ? best : fallback;
+        }
+        var specs = new Dictionary<string, SceneryAssets.Spec>(); Phase23Assets.Register(specs);
+        int made = 0;
+        GameObject Make(string key)
+        {
+            if (!specs.TryGetValue(key, out var sp) || !AssetDatabase.LoadAssetAtPath<GameObject>(sp.path)) return null;
+            var go = SceneryAssets.Place(key, Vector3.zero, 0f, 1f, null);
+            if (!go) return null;
+            FixBounds(go); made++;
+            if (key.StartsWith("wl_buffalo")) Tint(go, 0.48f);   // Cape buffalo read near-black in the field; the source albedo goes pale grey under the HD sun
+            foreach (var t in go.GetComponentsInChildren<Transform>(true)) GameObjectUtility.SetStaticEditorFlags(t.gameObject, 0);
+            return go;
+        }
+        string log; int bad;
+        try { log = WildlifeSpawner.Build(id, root, tp, Make, Ground, Silhouette(), out bad); }
+        finally { foreach (var c in tmp) Object.DestroyImmediate(c); Physics.SyncTransforms(); }
+        if (bad > 0) throw new System.Exception("wildlife keep-out violated on " + id + ":\n" + log);
+        int cols = 0; foreach (var c in root.GetComponentsInChildren<Collider>(true)) { Object.DestroyImmediate(c); cols++; }
+        float keep = tp.wallOffset + WildlifeSpawner.Keep, nearest = float.MaxValue;
+        foreach (var ag in root.GetComponentsInChildren<WildlifeAgent>(true))
+            nearest = Mathf.Min(nearest, WildlifeDirector.HorizontalDistanceToTrack(tp, ag.transform.position));
+        if (nearest < keep) throw new System.Exception($"wildlife {id}: an animal is {nearest:F1} m from the centreline (keep {keep:F1})");
+        EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
+        return log + $"wildlife {id}: {made} model instances, nearest animal {nearest:F1} m from the centreline (keep-out {keep:F1} m), {cols} colliders removed\n";
+    }
+
+    public static string Acacia(string momentId)
+    {
+        var holder = GameObject.Find("Wildlife")?.transform.Cast<Transform>().FirstOrDefault(t => t.name.StartsWith(momentId));
+        if (!holder) return "";
+        var ags = holder.GetComponentsInChildren<WildlifeAgent>();
+        if (ags.Length == 0) return "";
+        var c = ags.Aggregate(Vector3.zero, (a, g) => a + g.transform.position) / ags.Length;
+        var tp = Object.FindFirstObjectByType<TrackPath>();
+        var p = c + (c - tp.PointAt(tp.Project(c))).normalized * 9f + Vector3.Cross(Vector3.up, (c - tp.PointAt(tp.Project(c))).normalized) * 7f;
+        p.y = ags.Min(g => g.transform.position.y) - 0.1f;
+        var go = SceneryAssets.Place("acacia", p, 40f, 1.25f, holder);
+        if (!go) return "acacia: model missing\n";
+        foreach (var col in go.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
+        EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene()); EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene());
+        return $"wildlife {momentId}: umbrella acacia at ({p.x:F0},{p.z:F0}), {WildlifeDirector.HorizontalDistanceToTrack(tp, p):F0} m from the centreline\n";
+    }
+
+    static readonly Dictionary<Material, Material> tinted = new Dictionary<Material, Material>();
+    static void Tint(GameObject go, float k)
+    {
+        foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+        {
+            var ms = r.sharedMaterials;
+            for (int i = 0; i < ms.Length; i++)
+            {
+                var src = ms[i]; if (!src) continue;
+                if (!tinted.TryGetValue(src, out var t) || !t)
+                {
+                    string path = SceneryAssets.GenDir + "/Materials/Wl_" + src.name.Replace("/", "_").Replace("|", "_") + "_tint.mat";
+                    t = AssetDatabase.LoadAssetAtPath<Material>(path);
+                    if (!t) { t = new Material(src); AssetDatabase.CreateAsset(t, path); }
+                    foreach (var prop in new[] { "_BaseColor", "baseColorFactor", "_Color" })
+                        if (t.HasProperty(prop)) { var c = src.GetColor(prop); t.SetColor(prop, new Color(c.r * k, c.g * k, c.b * k, c.a)); }
+                    EditorUtility.SetDirty(t);
+                    tinted[src] = t;
+                }
+                ms[i] = t;
+            }
+            r.sharedMaterials = ms;
+        }
+    }
+
+    // Imported SkinnedMeshRenderer bounds are in the source's bone space (cm on some files): recompute them from the
+    // baked pose in the root bone's space, padded 35 % for the clips, so culling is right with updateWhenOffscreen off.
+    static void FixBounds(GameObject go)
+    {
+        foreach (var s in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            if (!s.sharedMesh) continue;
+            var m = new Mesh(); s.BakeMesh(m, true);      // useScale: true → TransformPoint gives the true world pose (false is off by the fit scale)
+            var space = s.rootBone ? s.rootBone : s.transform;
+            var vs = m.vertices; if (vs.Length == 0) { Object.DestroyImmediate(m); continue; }
+            Vector3 mn = Vector3.positiveInfinity, mx = Vector3.negativeInfinity;
+            for (int i = 0; i < vs.Length; i += 3)
+            {
+                var l = space.InverseTransformPoint(s.transform.TransformPoint(vs[i]));
+                mn = Vector3.Min(mn, l); mx = Vector3.Max(mx, l);
+            }
+            s.localBounds = new Bounds((mn + mx) / 2f, (mx - mn) * 1.35f); s.updateWhenOffscreen = false;
+            Object.DestroyImmediate(m);
+        }
     }
 }
 

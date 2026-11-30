@@ -1,0 +1,6 @@
+Sunscar Run — WL1 wildlife. CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), from Sketchfab, licence checked 2026-11-29.
+
+wl_hippo.glb, wl_hippo_lod1.glb
+  "Hippopotamus" by Mehrus (https://sketchfab.com/Mehrus) — CC Attribution
+  https://sketchfab.com/3d-models/hippopotamus-e3244268216244808d2603d23ef37310
+  Modified: LOD1 10,608 → 3,499 triangles, LOD1 textures 512 px. All 5 clips kept (3 idles, 2 walks; none aggressive).

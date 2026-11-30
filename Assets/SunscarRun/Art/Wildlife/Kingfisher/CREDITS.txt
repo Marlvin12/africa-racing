@@ -1,0 +1,6 @@
+Sunscar Run — WL1 wildlife. CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), from Sketchfab, licence checked 2026-11-29.
+
+wl_kingfisher.glb   (a belted kingfisher used as the giant kingfisher: same genus)
+  "Belted Kingfisher - in Flight" by OSU.Multimedia (https://sketchfab.com/OSU.Multimedia) — CC Attribution
+  https://sketchfab.com/3d-models/belted-kingfisher-in-flight-14286cc021d34a5798c9e46319717551
+  Not modified. Staged only: no moment uses it yet (docs/WILDLIFE_PLAN.md §3.3).

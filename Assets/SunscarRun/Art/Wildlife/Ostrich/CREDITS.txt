@@ -1,0 +1,8 @@
+Sunscar Run — WL1 wildlife. CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), from Sketchfab, licence checked 2026-11-29.
+
+wl_ostrich.glb, wl_ostrich_lod1.glb
+  "Ostrich" by kenchoo (https://sketchfab.com/kenchoo) — CC Attribution
+  https://sketchfab.com/3d-models/ostrich-878b929ac77e4af7a5cb068c1a06ee50
+  which is an animation of "Ostrich（Struthio camelus）" by Stephengury (https://sketchfab.com/Stephengury) — CC Attribution
+  https://sketchfab.com/3d-models/ostrich-7c1ba7c48a9c485b848ae4d48487a423   (credit both)
+  Modified: morph targets removed; 63,794 → 10,000 triangles (LOD0) and 3,499 (LOD1); LOD1 textures 512 px.

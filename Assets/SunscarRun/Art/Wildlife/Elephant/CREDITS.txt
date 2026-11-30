@@ -1,0 +1,9 @@
+Sunscar Run — WL1 wildlife. CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), from Sketchfab, licence checked 2026-11-29.
+
+wl_elephant_bull.glb, wl_elephant_bull_lod1.glb
+  "African Elephant Bull - Rigged & Animated" by animalanimator (https://sketchfab.com/animalanimator) — CC Attribution
+  https://sketchfab.com/3d-models/african-elephant-bull-rigged-animated-436483857ce84c77bd0f6c76fb3d4d2d
+  The author asks for two links in the credits: https://animalanimator.com and
+  https://animalanimator.com/the-ultimate-african-elephant-for-animal-animators/
+  Modified (prep_wildlife.py): clips 03_Run and 05_Attack removed (kept 01_Idle, 02_Walk, 04_Eating);
+  85,704 → 28,000 triangles (LOD0) and 8,000 (LOD1) by vertex clustering; LOD1 textures 512 px.

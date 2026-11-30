@@ -1,0 +1,6 @@
+Sunscar Run — WL1 wildlife. CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), from Sketchfab, licence checked 2026-11-29.
+
+wl_giraffe.glb
+  "Giraffe" by BlueMesh (https://sketchfab.com/BlueMesh) — CC Attribution
+  https://sketchfab.com/3d-models/giraffe-522c042aad9f4348a74c2985ec3f99f9
+  Modified: the author's ground disc and scene lamps removed.
