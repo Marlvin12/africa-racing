@@ -2611,6 +2611,394 @@ public static class BuildScene
         g.SetLODs(l);
     }
 
+    // =====================================================================================================
+    // B12 (A060 A062 A063): procedural Mbare council house. One shared mesh per part per variant, merged into the
+    // sector's Houses group by P() (no per-house renderer). Local frame: front (street) face at +z, floor at y = 0.
+    //   walls   : plaster with real window/door openings + reveals (UV metres / 3.6, v 0 = foot so the grime band sits low)
+    //   plinth  : cement band 0.35 m, 3 cm proud, + front step
+    //   roof    : gable, 15° pitch, seated on the wall tops (underside passes through the outer wall line), 0.4 m eaves,
+    //             0.3 m gable overhang, 3 cm sheets; UV metres / 3.04 so the 76 mm corrugation is the real pitch
+    //   trim    : fascia + barge boards, steel window frames (mullion/transom), concrete sills
+    //   glass   : dark glass panes with a curtain in the texture, recessed 9 cm
+    //   door    : steel door leaf recessed 6 cm
+    //   bars    : burglar bars inside the reveal, 3 cm behind the wall face (flush, never floating)
+    // =====================================================================================================
+    public const float B12WallH = 2.75f, B12Pitch = 15f, B12Eave = 0.4f, B12Gable = 0.3f;
+    public struct B12Open { public int face; public float x, w, y0, h; public bool door; }
+    public sealed class B12Var { public float W, D; public B12Open[] open; }
+    public static readonly B12Var[] B12Vars = {
+        new B12Var { W = 7.6f, D = 6.4f, open = new[] {
+            new B12Open { face = 0, x = -2.35f, w = 1.5f, y0 = 0.95f, h = 1.15f }, new B12Open { face = 0, x = 0.1f, w = 0.9f, y0 = 0f, h = 2.05f, door = true },
+            new B12Open { face = 0, x = 2.3f, w = 1.1f, y0 = 0.95f, h = 1.15f },
+            new B12Open { face = 1, x = -1.6f, w = 0.9f, y0 = 1.25f, h = 0.85f }, new B12Open { face = 1, x = 1.9f, w = 0.85f, y0 = 0f, h = 2.0f, door = true },
+            new B12Open { face = 2, x = 0.2f, w = 1.1f, y0 = 0.95f, h = 1.15f }, new B12Open { face = 3, x = -0.6f, w = 1.1f, y0 = 0.95f, h = 1.15f } } },
+        new B12Var { W = 6.8f, D = 6.0f, open = new[] {
+            new B12Open { face = 0, x = -2.05f, w = 0.9f, y0 = 0f, h = 2.05f, door = true }, new B12Open { face = 0, x = 0.05f, w = 1.5f, y0 = 0.95f, h = 1.15f },
+            new B12Open { face = 0, x = 2.15f, w = 1.0f, y0 = 0.95f, h = 1.15f },
+            new B12Open { face = 1, x = -1.2f, w = 1.1f, y0 = 0.95f, h = 1.15f }, new B12Open { face = 1, x = 1.6f, w = 0.6f, y0 = 1.4f, h = 0.6f },
+            new B12Open { face = 2, x = -0.9f, w = 1.1f, y0 = 0.95f, h = 1.15f } } },
+        new B12Var { W = 8.6f, D = 6.6f, open = new[] {
+            new B12Open { face = 0, x = -2.9f, w = 1.5f, y0 = 0.95f, h = 1.15f }, new B12Open { face = 0, x = -0.9f, w = 1.1f, y0 = 0.95f, h = 1.15f },
+            new B12Open { face = 0, x = 0.9f, w = 0.9f, y0 = 0f, h = 2.05f, door = true }, new B12Open { face = 0, x = 2.85f, w = 1.5f, y0 = 0.95f, h = 1.15f },
+            new B12Open { face = 1, x = 0.5f, w = 1.5f, y0 = 0.95f, h = 1.15f }, new B12Open { face = 1, x = -2.6f, w = 0.6f, y0 = 1.4f, h = 0.6f },
+            new B12Open { face = 2, x = 0f, w = 1.1f, y0 = 0.95f, h = 1.15f }, new B12Open { face = 3, x = 1.2f, w = 1.1f, y0 = 0.95f, h = 1.15f } } },
+    };
+    public static readonly string[] B12Parts = { "wall", "plinth", "roof", "trim", "glass", "door", "bars" };
+
+    sealed class B12MB
+    {
+        public readonly Dictionary<string, (List<Vector3> v, List<Vector2> uv, List<int> t)> p = new Dictionary<string, (List<Vector3>, List<Vector2>, List<int>)>();
+        bool flip;
+        (List<Vector3> v, List<Vector2> uv, List<int> t) Get(string k) { if (!p.TryGetValue(k, out var e)) p[k] = e = (new List<Vector3>(), new List<Vector2>(), new List<int>()); return e; }
+        // quad a-b-c-d counter-clockwise seen from the front (Unity: clockwise winding = front, so we emit a,c,b / b,c,d style)
+        public void Quad(string k, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector2 ua, Vector2 ub, Vector2 uc, Vector2 ud)
+        {
+            var e = Get(k); int i = e.v.Count;
+            e.v.AddRange(new[] { a, b, c, d }); e.uv.AddRange(new[] { ua, ub, uc, ud });
+            e.t.AddRange(flip ? new[] { i, i + 1, i + 2, i, i + 2, i + 3 } : new[] { i, i + 2, i + 1, i, i + 3, i + 2 });   // a,b,c,d = bottom-left, bottom-right, top-right, top-left seen from outside
+        }
+        public void Tri(string k, Vector3 a, Vector3 b, Vector3 c, Vector2 ua, Vector2 ub, Vector2 uc)
+        { var e = Get(k); int i = e.v.Count; e.v.AddRange(new[] { a, b, c }); e.uv.AddRange(new[] { ua, ub, uc }); e.t.AddRange(new[] { i, i + 2, i + 1 }); }
+        // axis box (centre, size, rotation), UV in metres / uvm
+        public void Box(string k, Vector3 c, Vector3 s, Quaternion r, float uvm = 1f)
+        {
+            flip = true; try {
+            Vector3 h = s * 0.5f;
+            Vector3 Q(float x, float y, float z) => c + r * new Vector3(x * h.x, y * h.y, z * h.z);
+            Quad(k, Q(-1, -1, 1), Q(1, -1, 1), Q(1, 1, 1), Q(-1, 1, 1), new Vector2(0, 0), new Vector2(s.x / uvm, 0), new Vector2(s.x / uvm, s.y / uvm), new Vector2(0, s.y / uvm));      // +z
+            Quad(k, Q(1, -1, -1), Q(-1, -1, -1), Q(-1, 1, -1), Q(1, 1, -1), new Vector2(0, 0), new Vector2(s.x / uvm, 0), new Vector2(s.x / uvm, s.y / uvm), new Vector2(0, s.y / uvm)); // -z
+            Quad(k, Q(1, -1, 1), Q(1, -1, -1), Q(1, 1, -1), Q(1, 1, 1), new Vector2(0, 0), new Vector2(s.z / uvm, 0), new Vector2(s.z / uvm, s.y / uvm), new Vector2(0, s.y / uvm));      // +x
+            Quad(k, Q(-1, -1, -1), Q(-1, -1, 1), Q(-1, 1, 1), Q(-1, 1, -1), new Vector2(0, 0), new Vector2(s.z / uvm, 0), new Vector2(s.z / uvm, s.y / uvm), new Vector2(0, s.y / uvm)); // -x
+            Quad(k, Q(-1, 1, 1), Q(1, 1, 1), Q(1, 1, -1), Q(-1, 1, -1), new Vector2(0, 0), new Vector2(s.x / uvm, 0), new Vector2(s.x / uvm, s.z / uvm), new Vector2(0, s.z / uvm));      // +y
+            Quad(k, Q(-1, -1, -1), Q(1, -1, -1), Q(1, -1, 1), Q(-1, -1, 1), new Vector2(0, 0), new Vector2(s.x / uvm, 0), new Vector2(s.x / uvm, s.z / uvm), new Vector2(0, s.z / uvm)); // -y
+            } finally { flip = false; }
+        }
+        public Dictionary<string, Mesh> Build(string name)
+        {
+            var o = new Dictionary<string, Mesh>();
+            foreach (var kv in p)
+            {
+                var m = new Mesh { name = name + "_" + kv.Key };
+                m.SetVertices(kv.Value.v); m.SetUVs(0, kv.Value.uv); m.SetTriangles(kv.Value.t, 0);
+                m.RecalculateNormals(); m.RecalculateTangents(); m.RecalculateBounds();
+                o[kv.Key] = m;
+            }
+            return o;
+        }
+    }
+
+    // face 0 = front (+z), 1 = back (-z), 2 = +x side, 3 = -x side; x along the face measured from its centre, left→right seen from outside
+    public static Dictionary<string, Mesh> B12HouseMesh(int vi)
+    {
+        var V = B12Vars[vi]; float W = V.W, D = V.D, H = B12WallH, tp = Mathf.Tan(B12Pitch * Mathf.Deg2Rad);
+        const float U = 3.8f, rev = 0.16f, glassIn = 0.09f, doorIn = 0.06f, barIn = 0.03f;
+        var mb = new B12MB();
+        float ridge = H + D / 2f * tp;
+        for (int f = 0; f < 4; f++)
+        {
+            float fw = f < 2 ? W : D;
+            // frame of the face: origin at its bottom-centre, r = right seen from outside, n = outward normal
+            Vector3 o, r, n;
+            switch (f) { case 0: o = new Vector3(0, 0, D / 2f); r = Vector3.left; n = Vector3.forward; break;
+                         case 1: o = new Vector3(0, 0, -D / 2f); r = Vector3.right; n = Vector3.back; break;
+                         case 2: o = new Vector3(W / 2f, 0, 0); r = Vector3.forward; n = Vector3.right; break;
+                         default: o = new Vector3(-W / 2f, 0, 0); r = Vector3.back; n = Vector3.left; break; }
+            float uo = f * 2.3f;   // UV offset per face so faces do not repeat the same grime
+            Vector3 Pt(float x, float y, float d = 0f) => o + r * x + Vector3.up * y - n * d;
+            Vector2 Uv(float x, float y) => new Vector2((x + uo) / U, y / U);
+            void Rect(float x0, float x1, float y0, float y1) { if (x1 - x0 < 1e-3f || y1 - y0 < 1e-3f) return; mb.Quad("wall", Pt(x0, y0), Pt(x1, y0), Pt(x1, y1), Pt(x0, y1), Uv(x0, y0), Uv(x1, y0), Uv(x1, y1), Uv(x0, y1)); }
+            var ops = V.open.Where(q => q.face == f).OrderBy(q => q.x).ToList();
+            float cx = -fw / 2f;
+            foreach (var q in ops)
+            {
+                float x0 = q.x - q.w / 2f, x1 = q.x + q.w / 2f, y0 = q.y0, y1 = q.y0 + q.h;
+                Rect(cx, x0, 0, H); Rect(x0, x1, 0, y0); Rect(x0, x1, y1, H); cx = x1;
+                // reveals (plaster) — left, right, head, sill
+                mb.Quad("wall", Pt(x0, y0), Pt(x0, y0, rev), Pt(x0, y1, rev), Pt(x0, y1), Uv(0, y0), Uv(rev, y0), Uv(rev, y1), Uv(0, y1));
+                mb.Quad("wall", Pt(x1, y0, rev), Pt(x1, y0), Pt(x1, y1), Pt(x1, y1, rev), Uv(0, y0), Uv(rev, y0), Uv(rev, y1), Uv(0, y1));
+                mb.Quad("wall", Pt(x0, y1), Pt(x0, y1, rev), Pt(x1, y1, rev), Pt(x1, y1), Uv(x0, 2.6f), Uv(x0, 2.6f + rev), Uv(x1, 2.6f + rev), Uv(x1, 2.6f));
+                var fr = Quaternion.LookRotation(n);
+                if (q.door)
+                {
+                    // steel door leaf recessed, uv 0..1 over the leaf; handle; concrete step in front
+                    mb.Quad("door", Pt(x0, 0.02f, doorIn), Pt(x1, 0.02f, doorIn), Pt(x1, y1, doorIn), Pt(x0, y1, doorIn), new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1));
+                    mb.Box("trim", Pt(x1 - 0.1f, 1.0f, doorIn - 0.03f), new Vector3(0.03f, 0.16f, 0.05f), fr);
+                    mb.Box("plinth", Pt(q.x, 0.09f, -0.35f), new Vector3(q.w + 0.5f, 0.18f, 0.7f), fr, 1f);
+                }
+                else
+                {
+                    mb.Quad("wall", Pt(x1, y0), Pt(x1, y0, rev), Pt(x0, y0, rev), Pt(x0, y0), Uv(x1, 0.5f), Uv(x1, 0.5f + rev), Uv(x0, 0.5f + rev), Uv(x0, 0.5f));
+                    mb.Quad("glass", Pt(x0, y0, glassIn), Pt(x1, y0, glassIn), Pt(x1, y1, glassIn), Pt(x0, y1, glassIn), new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1));
+                    // steel window frame: outer frame, a mullion on wide windows, a transom at 2/3 height
+                    const float fb = 0.045f, fd = 0.04f; float fz = glassIn - fd / 2f;
+                    mb.Box("trim", Pt(q.x, y0 + fb / 2f, fz), new Vector3(q.w, fb, fd), fr); mb.Box("trim", Pt(q.x, y1 - fb / 2f, fz), new Vector3(q.w, fb, fd), fr);
+                    mb.Box("trim", Pt(x0 + fb / 2f, (y0 + y1) / 2f, fz), new Vector3(fb, q.h, fd), fr); mb.Box("trim", Pt(x1 - fb / 2f, (y0 + y1) / 2f, fz), new Vector3(fb, q.h, fd), fr);
+                    if (q.w > 1.2f) mb.Box("trim", Pt(q.x, (y0 + y1) / 2f, fz), new Vector3(0.035f, q.h, fd), fr);
+                    if (q.h > 0.8f) mb.Box("trim", Pt(q.x, y0 + q.h * 0.68f, fz), new Vector3(q.w, 0.035f, fd), fr);
+                    // concrete sill, proud of the face
+                    mb.Box("plinth", Pt(q.x, y0 - 0.03f, -0.03f), new Vector3(q.w + 0.12f, 0.06f, rev + 0.06f), fr);
+                    // burglar bars inside the reveal (flush with the opening, 3 cm in from the face)
+                    float bx = q.w - 0.06f; int nb = Mathf.Max(3, Mathf.RoundToInt(bx / 0.13f));
+                    for (int k = 1; k < nb; k++) mb.Box("bars", Pt(x0 + 0.03f + bx * k / nb, (y0 + y1) / 2f, barIn), new Vector3(0.016f, q.h - 0.02f, 0.016f), fr);
+                    foreach (float yy in new[] { y0 + q.h * 0.33f, y0 + q.h * 0.66f }) mb.Box("bars", Pt(q.x, yy, barIn), new Vector3(q.w - 0.02f, 0.03f, 0.008f), fr);
+                    // diamond flourish across the middle bay (the common Harare pattern)
+                    mb.Box("bars", Pt(q.x, (y0 + y1) / 2f, barIn), new Vector3(0.012f, q.h * 0.42f, 0.012f), fr * Quaternion.Euler(0, 0, 35f));
+                    mb.Box("bars", Pt(q.x, (y0 + y1) / 2f, barIn), new Vector3(0.012f, q.h * 0.42f, 0.012f), fr * Quaternion.Euler(0, 0, -35f));
+                }
+            }
+            Rect(cx, fw / 2f, 0, H);
+            // gable triangle on the side walls (ridge runs along x)
+            if (f >= 2) mb.Tri("wall", Pt(-D / 2f, H), Pt(D / 2f, H), Pt(0, ridge), Uv(-D / 2f, H), Uv(D / 2f, H), Uv(0, ridge));
+            // plinth band: 0.35 m, 3 cm proud, cut at door openings
+            float px = -fw / 2f - 0.03f;
+            var fr2 = Quaternion.LookRotation(n);
+            foreach (var q in ops.Where(q => q.door).Concat(new[] { new B12Open { x = fw / 2f + 0.03f, w = 0f } }))
+            {
+                float e = q.x - q.w / 2f; if (e - px > 0.01f) mb.Box("plinth", Pt((px + e) / 2f, 0.175f, -0.015f), new Vector3(e - px, 0.35f, 0.03f), fr2, 1f);
+                px = q.x + q.w / 2f;
+            }
+        }
+        // ---- roof: two corrugated slopes seated on the wall tops ----
+        float hy = 0.03f, xe = W / 2f + B12Gable, ze = D / 2f + B12Eave, ye = H - B12Eave * tp;
+        float slope = ze / Mathf.Cos(B12Pitch * Mathf.Deg2Rad);
+        const float RU = 3.04f;
+        foreach (int s in new[] { 1, -1 })
+        {
+            // underside plane: (z = s·D/2, y = H) → ridge (0, ridge); sheet from the eave (z = s·ze) up to the ridge
+            Vector3 eL = new Vector3(-xe, ye, s * ze), eR = new Vector3(xe, ye, s * ze), rL = new Vector3(-xe, ridge, 0), rR = new Vector3(xe, ridge, 0);
+            Vector3 up = Vector3.Cross(eR - eL, rL - eL).normalized; if (up.y < 0) up = -up; Vector3 t = up * hy;
+            Vector2 a = new Vector2(-xe / RU, 0), b = new Vector2(xe / RU, 0), c = new Vector2(xe / RU, slope / RU), d = new Vector2(-xe / RU, slope / RU);
+            if (s < 0) { mb.Quad("roof", eL + t, eR + t, rR + t, rL + t, a, b, c, d); mb.Quad("roof", eR, eL, rL, rR, a, b, c, d); }
+            else { mb.Quad("roof", eR + t, eL + t, rL + t, rR + t, a, b, c, d); mb.Quad("roof", eL, eR, rR, rL, a, b, c, d); }
+            // fascia board under the eave edge
+            mb.Box("trim", new Vector3(0, ye - 0.08f, s * (ze - 0.02f)), new Vector3(2f * xe, 0.17f, 0.025f), Quaternion.identity);
+            // barge boards along the gable ends
+            foreach (int gx in new[] { -1, 1 })
+            {
+                Vector3 m0 = new Vector3(gx * (xe - 0.015f), (ye + ridge) / 2f - 0.07f, s * ze / 2f);
+                mb.Box("trim", m0, new Vector3(0.025f, 0.15f, slope), Quaternion.Euler(s * B12Pitch, 0, 0));
+            }
+        }
+        // galvanised ridge cap (in the roof part)
+        foreach (int s in new[] { 1, -1 })
+        {
+            Vector3 a0 = new Vector3(-xe, ridge + 0.045f, 0), a1 = new Vector3(xe, ridge + 0.045f, 0);
+            Vector3 b0 = new Vector3(-xe, ridge + 0.045f - 0.16f * tp, s * 0.16f), b1 = new Vector3(xe, ridge + 0.045f - 0.16f * tp, s * 0.16f);
+            if (s < 0) mb.Quad("roof", b0, b1, a1, a0, new Vector2(0.02f, 0.97f), new Vector2(0.4f, 0.97f), new Vector2(0.4f, 0.99f), new Vector2(0.02f, 0.99f));
+            else mb.Quad("roof", b1, b0, a0, a1, new Vector2(0.02f, 0.97f), new Vector2(0.4f, 0.97f), new Vector2(0.4f, 0.99f), new Vector2(0.02f, 0.99f));
+        }
+        return mb.Build("B12House" + vi);
+    }
+
+    // periodic value noise (tiles over w × h pixels), cells = noise cells across the tile
+    static float B12PN(float x, float y, int w, int h, int cells, int seed)
+    {
+        float fx = x / w * cells, fy = y / h * cells; int ix = Mathf.FloorToInt(fx), iy = Mathf.FloorToInt(fy);
+        float tx = fx - ix, ty = fy - iy; tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
+        float Hh(int a, int b) { a = ((a % cells) + cells) % cells; b = ((b % cells) + cells) % cells; uint q = (uint)(a * 73856093 ^ b * 19349663 ^ seed * 83492791); q ^= q >> 13; q *= 0x5bd1e995; q ^= q >> 15; return (q & 0xffff) / 65535f; }
+        return Mathf.Lerp(Mathf.Lerp(Hh(ix, iy), Hh(ix + 1, iy), tx), Mathf.Lerp(Hh(ix, iy + 1), Hh(ix + 1, iy + 1), tx), ty);
+    }
+    static float B12FBM(float x, float y, int w, int h, int cells, int seed) =>
+        B12PN(x, y, w, h, cells, seed) * 0.55f + B12PN(x, y, w, h, cells * 2, seed + 1) * 0.28f + B12PN(x, y, w, h, cells * 4, seed + 2) * 0.17f;
+
+    // linear normal map from a height function (AG-packed for URP UnpackNormal: r = 1, g = y, a = x)
+    static Texture2D B12NormalTex(string name, int w, int h, System.Func<int, int, Vector3> nf)
+    {
+        var t = new Texture2D(w, h, TextureFormat.RGBA32, true, true) { name = name };
+        var px = new Color[w * h];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { var n = nf(x, y).normalized; px[y * w + x] = new Color(1f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f, n.x * 0.5f + 0.5f); }
+        t.SetPixels(px); t.wrapMode = TextureWrapMode.Repeat; t.filterMode = FilterMode.Trilinear; t.anisoLevel = 8; t.Apply(true);
+        string path = $"{gen}/{name}.asset"; AssetDatabase.DeleteAsset(path); AssetDatabase.CreateAsset(t, path);
+        return t;
+    }
+    static Texture2D B12Tex(string name, int w, int h, System.Func<int, int, Color> f)
+    {
+        var t = new Texture2D(w, h, TextureFormat.RGBA32, true) { name = name };
+        var px = new Color[w * h];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) px[y * w + x] = f(x, y);
+        t.SetPixels(px); t.wrapMode = TextureWrapMode.Repeat; t.filterMode = FilterMode.Trilinear; t.anisoLevel = 8; t.Apply(true);
+        string path = $"{gen}/{name}.asset"; AssetDatabase.DeleteAsset(path); AssetDatabase.CreateAsset(t, path);
+        return t;
+    }
+    // corrugated sheet: 1024 px = 3.04 m both ways (40 corrugations of 76 mm across u); sheet laps every 0.76 m, purlin nail rows every ~0.9 m
+    static Color B12Corr(int x, int y, bool rust, int seed)
+    {
+        const int N = 1024; float ph = x / 25.6f * Mathf.PI * 2f;
+        float shade = 0.9f + 0.1f * Mathf.Cos(ph);                                   // baked crest/valley shading
+        float big = B12FBM(x, y, N, N, 6, seed), fine = B12PN(x, y, N, N, 64, seed + 7);
+        float streak = B12FBM(x * 6f % N, y * 0.25f, N, N, 8, seed + 3);              // rust runs down the slope (v)
+        bool lap = (x % 256) < 3;                                                      // sheet side lap
+        float nailRow = Mathf.Abs(((y + 40) % 300) - 150) < 3 && Mathf.Cos(ph) > 0.85f && (x % 128) < 26 ? 1f : 0f;
+        Color galv = Color.Lerp(new Color(0.56f, 0.58f, 0.58f), new Color(0.42f, 0.44f, 0.44f), big);
+        galv = Color.Lerp(galv, new Color(0.70f, 0.71f, 0.69f), Mathf.Clamp01((fine - 0.7f) * 2f));   // spangle / white rust
+        Color rst = Color.Lerp(new Color(0.36f, 0.22f, 0.14f), new Color(0.24f, 0.15f, 0.10f), big);
+        rst = Color.Lerp(rst, new Color(0.50f, 0.29f, 0.15f), Mathf.Clamp01((fine - 0.6f) * 1.4f));
+        rst = Color.Lerp(rst, galv * 0.85f, Mathf.Clamp01((0.35f - big) * 2.5f));   // galvanised still showing through
+        float rustAmt = rust ? Mathf.Clamp01(0.7f + (streak - 0.5f) * 1.4f) : Mathf.Clamp01((streak - 0.58f) * 2.2f) * 0.85f + nailRow * 0.6f;
+        Color c = Color.Lerp(galv, rst, rustAmt);
+        if (lap) c *= 0.72f;
+        if (nailRow > 0) c *= 0.8f;
+        c *= shade; c.a = 1f; return c;
+    }
+    static Vector3 B12CorrN(int x, int y)
+    {
+        float ph = x / 25.6f * Mathf.PI * 2f;
+        float dh = 0.009f * (Mathf.PI * 2f / 0.076f) * Mathf.Sin(ph);                // d(height)/d(u metres), 18 mm deep profile
+        bool lap = (x % 256) < 3;
+        return new Vector3(lap ? -0.3f : dh * 0.8f, 0f, 1f);
+    }
+    // plaster: 256 px = 3.8 m; near-white render (tinted by the material), peeling patches showing grey cement,
+    // rain streaks below the wall top (v ≈ 0.76) and a splash/dirt band up to ~0.5 m
+    static Color B12Plaster(int x, int y, int seed, bool brick, bool foot = true)
+    {
+        const int N = 256; float v = y / (float)N;
+        float big = B12FBM(x, y, N, N, 5, seed), fine = B12PN(x, y, N, N, 48, seed + 5);
+        Color c;
+        if (brick)
+        {
+            // common brick, 230 × 76 mm courses (~16 × 5.4 px), stretcher bond, grey mortar
+            int row = Mathf.FloorToInt(y / 5.4f); float bxp = (x + (row % 2) * 8f) % 16f; float byp = y % 5.4f;
+            bool mortar = bxp < 1.2f || byp < 1.0f;
+            float bv = B12PN(Mathf.Floor((x + (row % 2) * 8f) / 16f) * 16f, row * 5.4f, N, N, 32, seed + 9);
+            c = mortar ? new Color(0.40f, 0.38f, 0.35f) : Color.Lerp(new Color(0.46f, 0.25f, 0.17f), new Color(0.33f, 0.19f, 0.14f), bv);
+            c *= 0.9f + fine * 0.15f;
+        }
+        else
+        {
+            c = Color.Lerp(new Color(0.72f, 0.71f, 0.69f), new Color(0.63f, 0.62f, 0.60f), big) * (0.94f + fine * 0.1f);
+            float peel = B12FBM(x, y, N, N, 9, seed + 11);
+            float pf = B12PN(x, y, N, N, 40, seed + 17);
+            if (peel > 0.62f && v > 0.1f) c = Color.Lerp(c, new Color(0.62f, 0.62f, 0.62f), Mathf.Clamp01((peel - 0.62f) * 6f) * (0.35f + pf * 0.4f));   // faded/peeled to cement
+        }
+        float streak = B12FBM(x * 3f % N, y * 0.2f, N, N, 10, seed + 13);
+        float run = v < 0.72f && v > 0.13f ? Mathf.Clamp01((streak - 0.55f) * 3f) * Mathf.Clamp01((0.72f - v) * 3f) * 0.22f : 0f;
+        float footA = foot ? Mathf.Clamp01(1f - v / 0.13f) : 0f; footA = footA * footA * (0.6f + big * 0.5f);
+        c = Color.Lerp(c, c * new Color(0.55f, 0.47f, 0.40f), Mathf.Clamp01(footA * 0.85f + run));
+        c.a = 1f; return c;
+    }
+
+
+    // B12 (A082): vendor/market parasol canopy — 8 ribs, fabric sagging between them, scalloped rim, two-sided; u = 1 stripe repeat per panel
+    public static Mesh B12Canopy()
+    {
+        var v = new List<Vector3>(); var uv = new List<Vector2>(); var t = new List<int>();
+        const int ribs = 8, sub = 6, rings = 4; const float R = 0.5f, h = 0.22f, sag = 0.035f;
+        for (int r = 0; r <= rings; r++)
+            for (int a = 0; a <= ribs * sub; a++)
+            {
+                float tt = r / (float)rings, fr = (a % sub) / (float)sub, ang = a / (float)(ribs * sub) * Mathf.PI * 2f;
+                float sc = Mathf.Sin(fr * Mathf.PI);
+                float rad = R * tt * (1f - 0.07f * sc * tt * tt);
+                float y = h * (1f - tt) - sag * sc * Mathf.Sin(tt * Mathf.PI * 0.9f) - 0.02f * sc * tt * tt;
+                v.Add(new Vector3(Mathf.Cos(ang) * rad, y, Mathf.Sin(ang) * rad)); uv.Add(new Vector2(a / (float)sub, tt));
+            }
+        int W = ribs * sub + 1, nv = v.Count;
+        for (int r = 0; r < rings; r++) for (int a = 0; a < ribs * sub; a++)
+        { int i0 = r * W + a, i1 = i0 + 1, i2 = i0 + W, i3 = i2 + 1; t.AddRange(new[] { i0, i1, i2, i1, i3, i2 }); }
+        // underside (reversed)
+        for (int i = 0; i < nv; i++) { v.Add(v[i] - Vector3.up * 0.004f); uv.Add(uv[i]); }
+        int tc = t.Count; for (int i = 0; i < tc; i += 3) t.AddRange(new[] { t[i] + nv, t[i + 2] + nv, t[i + 1] + nv });
+        var m = new Mesh { name = "B12Canopy" }; m.SetVertices(v); m.SetUVs(0, uv); m.SetTriangles(t, 0);
+        m.RecalculateNormals(); m.RecalculateTangents(); m.RecalculateBounds(); return m;
+    }
+    // B12 (A080): Mbare Musika shed — two corrugated slopes over L × 2·half, rise at the ridge, UV metres / 3.04 (76 mm corrugation)
+    public static Mesh B12ShedRoof(float L, float half, float rise)
+    {
+        var mb = new B12MB(); float slope = Mathf.Sqrt(half * half + rise * rise); const float RU = 3.04f;
+        foreach (int s in new[] { 1, -1 })
+        {
+            Vector3 eL = new Vector3(-L / 2f, 0, s * half), eR = new Vector3(L / 2f, 0, s * half), rL = new Vector3(-L / 2f, rise, 0), rR = new Vector3(L / 2f, rise, 0), tk = Vector3.up * 0.03f;
+            Vector2 a = new Vector2(-L / 2f / RU, 0), b = new Vector2(L / 2f / RU, 0), c = new Vector2(L / 2f / RU, slope / RU), d = new Vector2(-L / 2f / RU, slope / RU);
+            if (s < 0) { mb.Quad("roof", eL + tk, eR + tk, rR + tk, rL + tk, a, b, c, d); mb.Quad("roof", eR, eL, rL, rR, a, b, c, d); }
+            else { mb.Quad("roof", eR + tk, eL + tk, rL + tk, rR + tk, a, b, c, d); mb.Quad("roof", eL, eR, rR, rL, a, b, c, d); }
+        }
+        return mb.Build("B12ShedRoof")["roof"];
+    }
+
+
+    // B12 (A078): Mbare council flats — 4-storey gallery-access block (open walkways with solid parapets on the road face,
+    // doors + windows off the walkway, an end stair tower, flat roof with parapet). Road face = -z (Flats() convention).
+    // Parts: wall (plaster, real openings + reveals), gal (gallery parapets, painted), slab (cement: gallery slabs, columns,
+    // plinth, sills, roof coping), trim (steel frames), glass, door. UV metres / 3.8.
+    public const float B12FW = 34f, B12FD = 11f, B12FH = 3.0f; public const int B12FFloors = 4;
+    public static Dictionary<string, Mesh> B12FlatsMesh()
+    {
+        float W = B12FW, D = B12FD, FH = B12FH, H = FH * B12FFloors + 0.6f; const float U = 3.8f, rev = 0.18f, gd = 1.7f;
+        var mb = new B12MB();
+        int bays = 9; float bw = W / bays;
+        for (int f = 0; f < 4; f++)
+        {
+            float fw = f < 2 ? W : D;
+            Vector3 o, r, n;
+            switch (f) { case 0: o = new Vector3(0, 0, -D / 2f); r = Vector3.right; n = Vector3.back; break;      // road face
+                         case 1: o = new Vector3(0, 0, D / 2f); r = Vector3.left; n = Vector3.forward; break;
+                         case 2: o = new Vector3(W / 2f, 0, 0); r = Vector3.forward; n = Vector3.right; break;
+                         default: o = new Vector3(-W / 2f, 0, 0); r = Vector3.back; n = Vector3.left; break; }
+            Vector3 Pt(float x, float y, float d = 0f) => o + r * x + Vector3.up * y - n * d;
+            float uo = f * 1.7f; Vector2 Uv(float x, float y) => new Vector2((x + uo) / U, y / U);
+            var ops = new List<B12Open>();
+            for (int fl = 0; fl < B12FFloors; fl++)
+            {
+                float y = fl * FH + 0.15f;
+                if (f == 0) for (int b = 0; b < bays; b++) { float cx = -W / 2f + (b + 0.5f) * bw; ops.Add(new B12Open { x = cx - 0.95f, w = 0.9f, y0 = y, h = 2.05f, door = true }); ops.Add(new B12Open { x = cx + 0.75f, w = 1.3f, y0 = y + 0.95f, h = 1.1f }); }
+                else if (f == 1) for (int b = 0; b < bays; b++) { float cx = -W / 2f + (b + 0.5f) * bw; ops.Add(new B12Open { x = cx - 0.7f, w = 1.3f, y0 = y + 0.95f, h = 1.1f }); ops.Add(new B12Open { x = cx + 1.0f, w = 0.6f, y0 = y + 1.45f, h = 0.6f }); }
+                else ops.Add(new B12Open { x = 0.8f, w = 1.0f, y0 = y + 0.95f, h = 1.1f });
+            }
+            // wall pieces: vertical strips between all opening edges, each split round the openings it contains
+            var xs = new List<float> { -fw / 2f, fw / 2f }; foreach (var q in ops) { xs.Add(q.x - q.w / 2f); xs.Add(q.x + q.w / 2f); }
+            xs = xs.Distinct().OrderBy(x => x).ToList();
+            for (int i = 0; i + 1 < xs.Count; i++)
+            {
+                float xa = xs[i], xb = xs[i + 1]; if (xb - xa < 1e-3f) continue; float xm = (xa + xb) / 2f, yc = 0f;
+                foreach (var q in ops.Where(q => Mathf.Abs(q.x - xm) < q.w / 2f).OrderBy(q => q.y0))
+                { if (q.y0 > yc) mb.Quad("wall", Pt(xa, yc), Pt(xb, yc), Pt(xb, q.y0), Pt(xa, q.y0), Uv(xa, yc), Uv(xb, yc), Uv(xb, q.y0), Uv(xa, q.y0)); yc = q.y0 + q.h; }
+                if (H > yc) mb.Quad("wall", Pt(xa, yc), Pt(xb, yc), Pt(xb, H), Pt(xa, H), Uv(xa, yc), Uv(xb, yc), Uv(xb, H), Uv(xa, H));
+            }
+            var fr = Quaternion.LookRotation(n);
+            foreach (var q in ops)
+            {
+                float x0 = q.x - q.w / 2f, x1 = q.x + q.w / 2f, y0 = q.y0, y1 = q.y0 + q.h;
+                mb.Quad("wall", Pt(x0, y0), Pt(x0, y0, rev), Pt(x0, y1, rev), Pt(x0, y1), Uv(0, y0), Uv(rev, y0), Uv(rev, y1), Uv(0, y1));
+                mb.Quad("wall", Pt(x1, y0, rev), Pt(x1, y0), Pt(x1, y1), Pt(x1, y1, rev), Uv(0, y0), Uv(rev, y0), Uv(rev, y1), Uv(0, y1));
+                mb.Quad("wall", Pt(x0, y1), Pt(x0, y1, rev), Pt(x1, y1, rev), Pt(x1, y1), Uv(x0, 2.6f), Uv(x0, 2.6f + rev), Uv(x1, 2.6f + rev), Uv(x1, 2.6f));
+                if (q.door) { mb.Quad("door", Pt(x0, y0 + 0.01f, 0.07f), Pt(x1, y0 + 0.01f, 0.07f), Pt(x1, y1, 0.07f), Pt(x0, y1, 0.07f), new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1)); continue; }
+                mb.Quad("wall", Pt(x1, y0), Pt(x1, y0, rev), Pt(x0, y0, rev), Pt(x0, y0), Uv(x1, 0.5f), Uv(x1, 0.5f + rev), Uv(x0, 0.5f + rev), Uv(x0, 0.5f));
+                mb.Quad("glass", Pt(x0, y0, 0.1f), Pt(x1, y0, 0.1f), Pt(x1, y1, 0.1f), Pt(x0, y1, 0.1f), new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1));
+                const float fb = 0.045f, fd = 0.04f; float fz = 0.08f;
+                mb.Box("trim", Pt(q.x, y0 + fb / 2f, fz), new Vector3(q.w, fb, fd), fr); mb.Box("trim", Pt(q.x, y1 - fb / 2f, fz), new Vector3(q.w, fb, fd), fr);
+                mb.Box("trim", Pt(x0 + fb / 2f, (y0 + y1) / 2f, fz), new Vector3(fb, q.h, fd), fr); mb.Box("trim", Pt(x1 - fb / 2f, (y0 + y1) / 2f, fz), new Vector3(fb, q.h, fd), fr);
+                if (q.w > 1.2f) mb.Box("trim", Pt(q.x, (y0 + y1) / 2f, fz), new Vector3(0.035f, q.h, fd), fr);
+                if (q.h > 0.8f) mb.Box("trim", Pt(q.x, y0 + q.h * 0.68f, fz), new Vector3(q.w, 0.035f, fd), fr);
+                mb.Box("slab", Pt(q.x, y0 - 0.03f, -0.03f), new Vector3(q.w + 0.12f, 0.06f, rev + 0.06f), fr, 3.8f);
+            }
+            mb.Box("slab", Pt(0, 0.2f, -0.02f), new Vector3(fw + 0.08f, 0.4f, 0.04f), fr, 3.8f);   // plinth
+        }
+        // roof: slab + parapet coping
+        mb.Quad("slab", new Vector3(-W / 2f, H - 0.5f, D / 2f), new Vector3(W / 2f, H - 0.5f, D / 2f), new Vector3(W / 2f, H - 0.5f, -D / 2f), new Vector3(-W / 2f, H - 0.5f, -D / 2f), new Vector2(0, 0), new Vector2(W / U, 0), new Vector2(W / U, D / U), new Vector2(0, D / U));
+        mb.Box("slab", new Vector3(0, H + 0.04f, -D / 2f + 0.1f), new Vector3(W + 0.1f, 0.08f, 0.3f), Quaternion.identity, 3.8f);
+        mb.Box("slab", new Vector3(0, H + 0.04f, D / 2f - 0.1f), new Vector3(W + 0.1f, 0.08f, 0.3f), Quaternion.identity, 3.8f);
+        foreach (int sx in new[] { -1, 1 }) mb.Box("slab", new Vector3(sx * (W / 2f - 0.1f), H + 0.04f, 0), new Vector3(0.3f, 0.08f, D), Quaternion.identity, 3.8f);
+        // galleries on the road face (floors 1..3): slab, solid parapet, columns at every bay line; ground floor gets a canopy-free walkway slab
+        for (int fl = 0; fl < B12FFloors; fl++)
+        {
+            float y = fl * FH + 0.15f, zc = -D / 2f - gd / 2f;
+            if (fl == 0) { mb.Box("slab", new Vector3(0, 0.08f, zc), new Vector3(W, 0.16f, gd), Quaternion.identity, 3.8f); continue; }
+            mb.Box("slab", new Vector3(0, y - 0.1f, zc), new Vector3(W + 0.2f, 0.2f, gd + 0.1f), Quaternion.identity, 3.8f);
+            mb.Box("gal", new Vector3(0, y + 0.5f, -D / 2f - gd), new Vector3(W + 0.2f, 1.0f, 0.12f), Quaternion.identity, 3.8f);
+            mb.Box("slab", new Vector3(0, y + 1.04f, -D / 2f - gd), new Vector3(W + 0.3f, 0.08f, 0.2f), Quaternion.identity, 3.8f);
+        }
+        for (int b = 0; b <= bays; b++) mb.Box("slab", new Vector3(-W / 2f + b * bw, (FH * 3 + 0.15f) / 2f, -D / 2f - gd + 0.15f), new Vector3(0.25f, FH * 3 + 0.15f, 0.25f), Quaternion.identity, 3.8f);
+        // stair tower at +x: open-sided concrete frame with breeze-block screen walls, runs 1.2 m above the roof
+        float th = H + 1.2f, tx = W / 2f + 1.9f;
+        mb.Box("gal", new Vector3(tx, th / 2f, -1.6f), new Vector3(3.8f, th, 0.2f), Quaternion.identity, 3.8f);
+        mb.Box("gal", new Vector3(tx, th / 2f, 1.6f), new Vector3(3.8f, th, 0.2f), Quaternion.identity, 3.8f);
+        mb.Box("wall", new Vector3(tx + 1.8f, th / 2f, 0), new Vector3(0.2f, th, 3.4f), Quaternion.identity, 3.8f);
+        mb.Box("slab", new Vector3(tx, th + 0.06f, 0), new Vector3(4.0f, 0.12f, 3.6f), Quaternion.identity, 3.8f);
+        for (int fl = 1; fl < B12FFloors; fl++) mb.Box("slab", new Vector3(tx, fl * FH, 0.6f), new Vector3(3.6f, 0.16f, 1.8f), Quaternion.identity, 3.8f);
+        for (int fl = 0; fl < B12FFloors * 2; fl++) mb.Box("slab", new Vector3(tx - 0.3f, fl * FH / 2f + FH / 4f, -0.7f), new Vector3(2.6f, 0.14f, 1.2f), Quaternion.Euler(0, 0, fl % 2 == 0 ? 28f : -28f), 3.8f);
+        return mb.Build("B12Flats");
+    }
+
     static void MbCount(string sector, string kind, int k = 1)
     {
         if (!mbCounts.TryGetValue(sector, out var d)) mbCounts[sector] = d = new Dictionary<string, int>();
@@ -2915,7 +3303,13 @@ public static class BuildScene
         mPetal.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha); mPetal.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
         mPetal.SetFloat("_SrcBlendAlpha", 1f); mPetal.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
         mPetal.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); mPetal.SetOverrideTag("RenderType", "Transparent"); mPetal.renderQueue = 3000;
-        mPetal.SetShaderPassEnabled("ShadowCaster", false); EditorUtility.SetDirty(mPetal);
+        mPetal.SetShaderPassEnabled("ShadowCaster", false);
+        // B12 (A058): plain alpha blend, no preserved specular — the URP default (premultiply + preserve specular) added the sky
+        // reflection over the whole quad, which showed as a pale square round every carpet
+        mPetal.SetFloat("_BlendModePreserveSpecular", 0f); mPetal.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+        mPetal.SetFloat("_SpecularHighlights", 0f); mPetal.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+        mPetal.SetFloat("_EnvironmentReflections", 0f); mPetal.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF"); mPetal.SetFloat("_Smoothness", 0f);
+        EditorUtility.SetDirty(mPetal);
         Mesh petalQuad;
         {
             var pq = new Mesh { name = "MbdPetalQuad" };
@@ -2998,6 +3392,73 @@ public static class BuildScene
             P(mBars, mbCube, c, new Vector3(w, 0.025f, 0.025f), r);
             for (float x = -w / 2f; x <= w / 2f + 0.01f; x += w / Mathf.Max(3, Mathf.Round(w / 0.16f))) P(mBars, mbCube, c + r * new Vector3(x, 0, 0), new Vector3(0.022f, h, 0.022f), r);
         }
+        // ---------- B12 (A060 A062 A063): procedural council houses — 3 shared mesh variants, 17 shared materials for all 36 plots ----------
+        var b12rng = new System.Random(1212);
+        float R12(float a, float b) => a + (float)b12rng.NextDouble() * (b - a);
+        var b12Mesh = new Dictionary<string, Mesh>[B12Vars.Length];
+        for (int v = 0; v < B12Vars.Length; v++) { b12Mesh[v] = B12HouseMesh(v); foreach (var kv in b12Mesh[v]) SaveMesh(kv.Value, $"B12House{v}_{kv.Key}"); }
+        var b12PlTex = B12Tex("B12PlasterTex", 256, 256, (x, y) => B12Plaster(x, y, 3, false));
+        var b12BrTex = B12Tex("B12BrickTex", 256, 256, (x, y) => B12Plaster(x, y, 4, true));
+        Material[] b12Walls = {
+            MbdMat("B12WallCream", Palette.Hex("#D6C49C"), b12PlTex, 0.08f), MbdMat("B12WallOchre", Palette.Hex("#C98F52"), b12PlTex, 0.08f),
+            MbdMat("B12WallBlue", Palette.Hex("#8FB0C3"), b12PlTex, 0.08f), MbdMat("B12WallPink", Palette.Hex("#C79283"), b12PlTex, 0.08f),
+            MbdMat("B12WallMint", Palette.Hex("#A1BB98"), b12PlTex, 0.08f), MbdMat("B12WallBrick", Color.white, b12BrTex, 0.06f) };
+        var b12CorrN = B12NormalTex("B12CorrN", 1024, 16, (x, y) => B12CorrN(x, y));
+        Material B12Roof(string nm, bool rust, int seed)
+        {
+            var m = MbdMat(nm, Color.white, B12Tex(nm + "Tex", 1024, 1024, (x, y) => B12Corr(x, y, rust, seed)), rust ? 0.2f : 0.45f);
+            m.SetTexture("_BumpMap", b12CorrN); m.SetFloat("_BumpScale", 1f); m.EnableKeyword("_NORMALMAP");
+            m.SetFloat("_Metallic", rust ? 0.1f : 0.5f); EditorUtility.SetDirty(m); return m;
+        }
+        Material[] b12Roofs = { B12Roof("B12RoofGalv", false, 21), B12Roof("B12RoofRust", true, 22), B12Roof("B12RoofGalvB", false, 23) };
+        var b12Trim = MbdMat("B12Trim", Palette.Hex("#363A36"), null, 0.3f);
+        var b12Cement = MbdMat("B12Cement", new Color(0.66f, 0.66f, 0.66f), Weathered("B12CementTex", Palette.Hex("#8C8982"), 0.12f), 0.1f);
+        var b12GlassTex = B12Tex("B12GlassTex", 128, 128, (x, y) =>
+        {
+            float u = x / 127f, v = y / 127f, fold = 0.5f + 0.5f * Mathf.Sin(x * 0.9f);
+            Color c = new Color(0.06f, 0.065f, 0.07f) * (0.8f + 0.4f * v);
+            if (u < 0.36f) c = Color.Lerp(c, new Color(0.62f, 0.6f, 0.56f) * (0.75f + 0.25f * fold), 0.55f);       // net curtain
+            else if (u > 0.82f) c = new Color(0.40f, 0.2f, 0.16f) * (0.55f + 0.45f * fold);                         // drape
+            c.a = 1f; return c;
+        });
+        var b12Glass = MbdMat("B12Glass", Color.white, b12GlassTex, 0.9f);
+        var b12DoorTex = B12Tex("B12DoorTex", 64, 128, (x, y) =>
+        {
+            bool edge = x < 4 || x > 59 || y < 3 || y > 124, rail = Mathf.Abs(y - 42) < 2 || Mathf.Abs(y - 86) < 2;
+            float c = edge || rail ? 0.74f : 0.9f + B12PN(x, y, 64, 128, 8, 5) * 0.12f;
+            float scuff = Mathf.Clamp01(1f - y / 22f) * 0.35f;
+            var col = new Color(c, c, c) * (1f - scuff); col.a = 1f; return col;
+        });
+        Material[] b12Doors = { MbdMat("B12DoorMaroon", Palette.Hex("#6A2C26"), b12DoorTex, 0.35f), MbdMat("B12DoorGreen", Palette.Hex("#2F5240"), b12DoorTex, 0.35f),
+                                MbdMat("B12DoorBlue", Palette.Hex("#34506A"), b12DoorTex, 0.35f) };
+        int b12Houses = 0, b12Flats = 0;
+        Material[] b12Laundry = { mRed, mYel, mBlue };   // load: 3 laundry colours per group (was the 7 shirt materials)
+        var b12FlatMesh = B12FlatsMesh(); foreach (var kv in b12FlatMesh) SaveMesh(kv.Value, "B12Flats_" + kv.Key);
+        var b12FlPlTex = B12Tex("B12FlatPlasterTex", 256, 256, (x, y) => B12Plaster(x, y, 6, false, false));
+        Material[] b12FlatWalls = { MbdMat("B12FlatCream", Palette.Hex("#CDBB98"), b12FlPlTex, 0.08f), MbdMat("B12FlatOchre", Palette.Hex("#C08D5A"), b12FlPlTex, 0.08f),
+                                    MbdMat("B12FlatJade", Palette.Hex("#93AE9C"), b12FlPlTex, 0.08f), MbdMat("B12FlatBrick", Color.white, b12BrTex, 0.06f) };
+        Material[] b12FlatGal = { MbdMat("B12FlatGalBlue", Palette.Hex("#7E9DB2"), b12FlPlTex, 0.08f), MbdMat("B12FlatGalRose", Palette.Hex("#B98579"), b12FlPlTex, 0.08f),
+                                  MbdMat("B12FlatGalCream", Palette.Hex("#D2C29F"), b12FlPlTex, 0.08f) };
+        // B12 (A082): striped parasol fabric (F8), (A083) fictional graffiti decals (F8), alpha-clipped, no shadows
+        var b12Canopy = SaveMesh(B12Canopy(), "B12Canopy");
+        string[] b12Fab = { "striped_fabric_red_white_512.png", "striped_fabric_green_yellow_512.png", "striped_fabric_blue_white_512.png" };
+        Material[] b12Fabric = b12Fab.Select((f, i) => { var m = MbdMat("B12Fabric" + i, Color.white, CampaignTex("HDStaging/campaign/striped_fabric/" + f, f, false), 0.12f); m.SetFloat("_Cull", 0f); EditorUtility.SetDirty(m); return m; }).ToArray();
+        string[] b12Gr = { "graffiti_veld_bubble_1024x512.png", "graffiti_sunscar_chrome_1024x512.png", "graffiti_stencil_sun_1024x512.png", "graffiti_mauya_script_1024x512.png" };
+        Material[] b12Graffiti = b12Gr.Select((f, i) =>
+        {
+            var m = MbdMat("B12Graffiti" + i, new Color(0.86f, 0.86f, 0.86f), CampaignTex("HDStaging/campaign/graffiti_decals/" + f, f, true), 0.15f);
+            m.SetFloat("_AlphaClip", 1f); m.SetFloat("_Cutoff", 0.45f); m.EnableKeyword("_ALPHATEST_ON"); m.renderQueue = 2450; m.SetOverrideTag("RenderType", "TransparentCutout");
+            m.SetShaderPassEnabled("ShadowCaster", false); EditorUtility.SetDirty(m); return m;
+        }).ToArray();
+        void Canopy(Material m, Vector3 at, float diam, float yaw)
+        {
+            P(m, b12Canopy, at, new Vector3(diam, diam, diam), Quaternion.Euler(0, yaw, 0));
+            for (int k = 0; k < 8; k++)   // ribs under the fabric
+            {
+                float ang = (k * 45f - yaw) * Mathf.Deg2Rad; Vector3 d = new Vector3(Mathf.Cos(ang), 0, Mathf.Sin(ang));
+                P(mBars, mbCube, at + d * diam * 0.25f + Vector3.up * (diam * 0.11f - 0.03f), new Vector3(0.015f, 0.015f, diam * 0.5f), Quaternion.LookRotation(d) * Quaternion.Euler(Mathf.Atan2(0.22f, 0.5f) * Mathf.Rad2Deg, 0, 0));
+            }
+        }
 
         // ---------- recipes (§2.7); each writes parts into the current group at matrix mbM ----------
         void Stall(bool tall)
@@ -3005,7 +3466,8 @@ public static class BuildScene
             float h = tall ? 2.9f : 2.4f;
             foreach (var c in new[] { new Vector2(-1.4f, -1.1f), new Vector2(1.4f, -1.1f), new Vector2(-1.4f, 1.1f), new Vector2(1.4f, 1.1f) })
                 P(mBark, mbCyl, new Vector3(c.x, (c.y > 0 ? h + 0.3f : h) / 2f, c.y), new Vector3(0.12f, c.y > 0 ? h + 0.3f : h, 0.12f));
-            P(rng.NextDouble() < 0.5 ? mGalv : mRust, mbCube, new Vector3(0, h + 0.15f, 0), new Vector3(3.0f, 0.05f, 2.5f), Quaternion.Euler(-8f, 0, 0));
+            P(rng.NextDouble() < 0.5 ? b12Roofs[0] : b12Roofs[1], mbCube, new Vector3(0, h + 0.15f, 0), new Vector3(3.0f, 0.03f, 2.5f), Quaternion.Euler(-8f, 0, 0));   // B12: 76 mm corrugation
+            P(b12Cement, mbCube, new Vector3(0, 0.03f, 0), new Vector3(3.4f, 0.06f, 2.9f));   // A081: cast slab under the stall
             var tarp = tarps[rng.Next(tarps.Length)];
             P(tarp, mbCube, new Vector3(0, h * 0.55f, -1.2f), new Vector3(2.9f, h * 0.9f, 0.04f));
             P(tarp, mbCube, new Vector3(rng.NextDouble() < 0.5 ? -1.42f : 1.42f, h * 0.6f, -0.5f), new Vector3(0.04f, h * 0.7f, 1.3f));
@@ -3062,6 +3524,37 @@ public static class BuildScene
         }
         void Flats(Material plaster, bool balconiesOnPlusZ)   // 3 storeys (TERRAIN_RESEARCH: Matapi = 3-storey blocks), 36 × 13, road face = -z
         {
+            {
+                // A078 (B12): procedural gallery-access council block (shared mesh, plaster tint per block), laundry over the
+                // parapets, water tanks on the roof — replaces 3 European-facade models per slot
+                int fi = b12Flats++, gi = fi < 2 ? 0 : fi < 5 ? 1 : 2;   // load: one wall/parapet/door material per sector group (blocks 0-1, 2-4, 5-7)
+                Material fw = b12FlatWalls[gi % b12FlatWalls.Length], fg = b12FlatGal[(gi + 1) % b12FlatGal.Length];
+                void FP(string part, Material m) { if (b12FlatMesh.TryGetValue(part, out var me)) P(m, me, Vector3.zero, Vector3.one); }
+                FP("wall", fw); FP("gal", fg); FP("slab", b12Cement);
+                var keepF = mbCur; MbBegin(keepF.sector, keepF.name + " Detail", false);   // load: no shadow pass for frames/glass/doors/laundry/tanks
+                FP("trim", b12Trim); FP("glass", b12Glass); FP("door", b12Trim);   // load: dark painted steel doors share the frame material
+                float zp = -B12FD / 2f - 1.7f - 0.07f;
+                for (int fl = 1; fl < B12FFloors; fl++)
+                {
+                    float y = fl * B12FH + 0.15f;
+                    int nl = 7 + b12rng.Next(6);
+                    for (int k = 0; k < nl; k++)   // laundry hung over the gallery parapet (towels, shirts, wrappers)
+                    {
+                        float x = R12(-B12FW / 2f + 0.6f, B12FW / 2f - 0.6f), h = R12(0.5f, 0.95f);
+                        P(b12Laundry[b12rng.Next(2)], mbCube, new Vector3(x, y + 1.08f - h / 2f, zp), new Vector3(R12(0.5f, 1.1f), h, 0.02f));
+                    }
+                }
+                float rh = B12FH * B12FFloors + 0.6f;
+                int nt = 3 + b12rng.Next(2);
+                for (int k = 0; k < nt; k++)
+                {
+                    float x = -B12FW / 2f + 4f + k * (B12FW - 8f) / (nt - 1) + R12(-1f, 1f), z = R12(-2.5f, 2.5f);
+                    P(b12Cement, mbCube, new Vector3(x, rh + 0.4f, z), new Vector3(1.8f, 0.8f, 1.8f));
+                    P(mGalv, mbCyl, new Vector3(x, rh + 1.65f, z), new Vector3(1.5f, 1.7f, 1.5f));
+                }
+                mbCur = keepF;
+                return;
+            }
             if (UseModel("flats_brick") && UseModel("flats_jade"))
             {
                 int pi0 = plaster == mOchre ? 0 : plaster == mTerra ? 1 : 2;
@@ -3120,33 +3613,37 @@ public static class BuildScene
         }
         void Umbrella(Material m)
         {
-            P(mBark, mbCyl, new Vector3(0, 1.1f, 0), new Vector3(0.06f, 2.2f, 0.06f));
-            P(m, mbCone, new Vector3(0, 2.0f, 0), new Vector3(2.4f, 0.5f, 2.4f));
+            P(mBars, mbCyl, new Vector3(0, 1.1f, 0), new Vector3(0.04f, 2.2f, 0.04f));
+            Canopy(b12Fabric[b12rng.Next(b12Fabric.Length)], new Vector3(0, 1.72f, 0), 2.5f, R12(0, 45));   // A082: ribbed striped canopy, not a cone
             P(mWood, mbCube, new Vector3(0.4f, 0.4f, 0.3f), new Vector3(0.8f, 0.8f, 0.6f));
+            P(b12Cement, mbCube, new Vector3(0, 0.02f, 0), new Vector3(2.0f, 0.04f, 2.0f), Quaternion.Euler(0, R12(-10, 10), 0));   // A081: swept slab
         }
         // B09 plot: 19 × 16 m, local +z = street. House set back ~4 m behind the front durawall.
         void Plot(int hk, bool back)
         {
             const float W = 13f, D = 14f; float zf = D / 2f;
-            // tin-roof council house (the flat-roofed favela block read as a box from above: not used on plots)
-            string key = SceneryAssets.Available("tin_house") ? "tin_house" : RealismAssets.KeyFor("mbare_house", hk);
-            float hx = ((hk * 7) % 3 - 1) * 0.4f, hy = Rnd(-3f, 3f), hs = Rnd(0.97f, 1.04f);
+            // B12: procedural council house (shared meshes, seated gable roof, real openings) instead of the N1b tin_house glb
+            int vi = (hk * 5 + 1) % B12Vars.Length; var hv = B12Vars[vi]; var hm = b12Mesh[vi];
+            if (hk < 36) { Rnd(-3f, 3f); Rnd(0.97f, 1.04f); }   // keep the shared rng sequence of the B09 plots (everything placed later stays put)
+            float hx = ((hk * 7) % 3 - 1) * 0.4f, hy = R12(-3f, 3f);
+            var hp = new Vector3(hx, 0, 0.2f); var hr = Quaternion.Euler(0, hy, 0);
+            Material wm = b12Walls[(hk * 7 + 2) % b12Walls.Length], rm = b12Roofs[(hk + hk / 3) % 2];   // load: galvanised or rusty (2 materials)
+            void HP(string part, Material m) { if (hm.TryGetValue(part, out var me)) P(m, me, hp, Vector3.one, hr); }
+            HP("wall", wm); HP("roof", rm);
+            // load: small parts go to a no-shadow "<group> Detail" renderer (the shadow pass of a sector-wide merged group is drawn in every cascade)
+            var keepG = mbCur; MbBegin(keepG.sector, keepG.name + " Detail", false);
+            HP("plinth", b12Cement); HP("trim", b12Trim); HP("glass", b12Glass); HP("door", b12Doors[hk % 2]);
+            if (hk % 3 != 2) HP("bars", mBars);
+            mbCur = keepG;
+            b12Houses++;
             bool mirror = hk % 2 == 1;
-            var hp = new Vector3(hx, 0, 0.2f);
-            var hgo = M(key, hp, hy, hs);
-            if (hgo && mirror) { var ls = hgo.transform.localScale; hgo.transform.localScale = new Vector3(-ls.x, ls.y, ls.z); }
-            if (hgo && back) foreach (var r in hgo.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.Off;
-            var hr = Quaternion.Euler(0, hy, 0);
-            // B09-finish: the measured window frame did not match the placed model (bars floated ~0.5 m proud, mirrored, too low) -> off until re-measured
-            if (hgo && key == "tin_house" && B9BarsOnTin)
-                foreach (var w in B9TinWindows) Bars(hp + hr * Vector3.Scale(w.c, new Vector3(mirror ? -hs : hs, hs, hs)), w.w * hs, w.h * hs, hr * Quaternion.Euler(0, w.yaw, 0));
-            if (hk % 3 == 0)   // lean-to extension on the side: plastered block + mono-pitch rusty tin with an overhang
+            if (hk % 3 == 0)   // lean-to extension on the side: plastered block + mono-pitch corrugated roof with an overhang
             {
-                float sx = (mirror ? 1f : -1f) * (3.45f * hs + 1.2f) + hx;   // on the side away from the gate
-                var pl = duraPaint[(hk / 3) % duraPaint.Length];
-                P(pl, mbCube, new Vector3(sx, 1.15f, -0.6f), new Vector3(2.4f, 2.3f, 3.6f), hr);
-                P(mRust, mbCube, new Vector3(sx, 2.42f, -0.5f), new Vector3(2.8f, 0.05f, 4.3f), hr * Quaternion.Euler(-7f, 0, 0));
-                P(mWood, mbCube, new Vector3(sx, 0.95f, 1.31f), new Vector3(0.85f, 1.9f, 0.05f), hr);
+                float sx = (mirror ? 1f : -1f) * (hv.W / 2f + 1.25f) + hx;   // on the side away from the gate
+                P(b12Walls[(hk / 3 + 1) % b12Walls.Length], mbCube, new Vector3(sx, 1.15f, -0.6f), new Vector3(2.4f, 2.3f, 3.6f), hr);
+                P(b12Roofs[1], mbCube, new Vector3(sx, 2.42f, -0.5f), new Vector3(2.8f, 0.03f, 4.3f), hr * Quaternion.Euler(-7f, 0, 0));
+                P(b12Doors[(hk + 1) % 2], mbCube, new Vector3(sx, 0.97f, 1.21f), new Vector3(0.8f, 1.9f, 0.03f), hr);
+                P(b12Cement, mbCube, new Vector3(sx, 0.17f, -0.6f), new Vector3(2.46f, 0.34f, 3.66f), hr);
             }
             float gx = (hk % 2 == 0 ? 1f : -1f) * 4.6f, gw = 2.8f;
             Durawall(new Vector3(-W / 2f, 0, zf), new Vector3(gx - gw / 2f - 0.3f, 0, zf), hk);
@@ -3157,8 +3654,26 @@ public static class BuildScene
             if (!back) Durawall(new Vector3(-W / 2f, 0, -zf), new Vector3(W / 2f, 0, -zf), hk + 2);   // back wall once per back-to-back pair
             // drive: a parked car behind the gate on some plots; a water drum and a concrete step by others
             string[] cars = { "car_sedan", "car_pickup", "car_hatchback", "car_wagon" };
-            if (hk % 4 == 2 && UseModel(cars[(hk / 4) % 4])) M(cars[(hk / 4) % 4], new Vector3(gx, 0, zf - 3.0f), 0f, 1f);
+            if (hk % 4 == 2 && hk < 36 && UseModel(cars[(hk / 4) % 4])) M(cars[(hk / 4) % 4], new Vector3(gx, 0, zf - 3.0f), 0f, 1f);   // B12 load: no cars in the added rows
             else if (hk % 4 == 0) P(gateCols[1], mbCyl, new Vector3(-gx * 0.6f, 0.45f, zf - 1.2f), new Vector3(0.6f, 0.9f, 0.6f));
+            var keepY = mbCur; MbBegin(keepY.sector, keepY.name + " Detail", false);
+            // A062 (B12): yard life — a cement path from the gate to the front door, a washing line in the back yard on every other plot
+            var fd = hv.open.First(o => o.face == 0 && o.door);
+            Vector3 dpos = hp + hr * new Vector3(-fd.x, 0, hv.D / 2f + 0.75f), gpos = new Vector3(gx, 0, zf - 0.4f), dd = gpos - dpos;
+            if (dd.magnitude > 0.5f) P(b12Cement, mbCube, (dpos + gpos) / 2f + Vector3.up * 0.02f, new Vector3(0.9f, 0.05f, dd.magnitude + 0.4f), Quaternion.LookRotation(dd));
+            if (hk % 2 == 0)
+            {
+                float lz = -(hv.D / 2f + 0.2f + (zf - hv.D / 2f - 0.2f) * 0.5f) + 0.2f, lw = 7.5f;
+                foreach (float x in new[] { -lw / 2f, lw / 2f }) P(mBars, mbCube, new Vector3(x, 0.95f, lz), new Vector3(0.05f, 1.9f, 0.05f));
+                P(mBars, mbCube, new Vector3(0, 1.86f, lz), new Vector3(lw, 0.012f, 0.012f));
+                int nc = 4 + hk % 3;
+                for (int c = 0; c < nc; c++)
+                {
+                    float x = -lw / 2f + 0.8f + c * (lw - 1.6f) / (nc - 1) + R12(-0.2f, 0.2f), h = R12(0.45f, 0.8f);
+                    P(b12Laundry[b12rng.Next(b12Laundry.Length)], mbCube, new Vector3(x, 1.86f - h / 2f, lz), new Vector3(R12(0.4f, 0.8f), h, 0.015f));
+                }
+            }
+            mbCur = keepY;
         }
         void House(Material plaster)
         {
@@ -3222,18 +3737,26 @@ public static class BuildScene
             MbBegin(sector, group, shadows);
             mbM = Matrix4x4.TRS(pos, rot, Vector3.one); build(); mbM = Matrix4x4.identity;
             MbCount(sector, kind);
+            // B12: buildings/stalls register their footprint so the behind-wall scatter clusters stay out of them
+            if (group == "Houses" || group == "Houses Back" || group == "Flats" || group == "Market Hall" || group == "Market Stalls" || group == "Rank Shelters")
+                b9Occ.Add((pos, group.StartsWith("Houses") ? 4.6f : Mathf.Max(sx, sz) * 0.5f + 0.5f));   // plots: the house body only (yard trees stay)
             return pos;
         }
         // A058: fallen-petal carpet = 2 overlapping soft-edged transparent quads (no hard rim, no shadow); visible petals stay inside r
         void Carpet(string sector, Vector3 pos, float r)
         {
             if (r < 1.5f) return;
+            Rnd(0, 360);   // B12: keep the shared rng sequence (the B09 carpet drew its yaw from it)
             MbBegin(sector, "Petal Carpets", false, exempt: true);   // flat ground decal, no collider; alpha 0 in the quad corners
-            float yaw = Rnd(0, 360);
-            mbM = Matrix4x4.TRS(pos + Vector3.up * 0.05f, Quaternion.Euler(0, yaw, 0), Vector3.one);
-            P(mPetal, petalQuad, Vector3.zero, new Vector3(r * 2f, 1f, r * 2f));
-            mbM = Matrix4x4.TRS(pos + Vector3.up * 0.06f, Quaternion.Euler(0, yaw + 47f, 0), Vector3.one);
-            P(mPetal, petalQuad, new Vector3(r * 0.3f, 0, 0), new Vector3(r * 1.3f, 1f, r * 1.3f));
+            // B12 (A058): 3 overlapping patches per tree, each with its own size, stretch and yaw, so no two carpets match
+            int np = 2 + b12rng.Next(2);
+            for (int q = 0; q < np; q++)
+            {
+                float yaw = R12(0, 360), k = q == 0 ? R12(0.85f, 1.1f) : R12(0.45f, 0.6f);
+                Vector3 off = q == 0 ? Vector3.zero : Quaternion.Euler(0, R12(0, 360), 0) * Vector3.forward * r * R12(0.2f, 0.38f);
+                mbM = Matrix4x4.TRS(pos + off + Vector3.up * (0.05f + q * 0.005f), Quaternion.Euler(0, yaw, 0), Vector3.one);
+                P(mPetal, petalQuad, Vector3.zero, new Vector3(r * 2f * k * R12(0.8f, 1.15f), 1f, r * 2f * k * R12(0.8f, 1.15f)));
+            }
             mbM = Matrix4x4.identity;
         }
         int flamIdx = 0, fillIdx = 0;
@@ -3346,20 +3869,21 @@ public static class BuildScene
                     {
                         if (k % 2 == 1) continue;   // model stalls are ~4 m wide: every other slot (3.4 m pitch)
                         int jj = j, rr = row;
-                        Place(S, "Market Stalls", "stalls (model)", pos, face, 4.4f, 3.6f, () =>
+                        Place(S, "Market Stalls", "stalls (model)", pos, face, 4.4f, 3.6f, shadows: false, build: () =>
                         {
                             M(key, Vector3.zero);
+                            P(b12Cement, mbCube, new Vector3(0, 0.03f, 0), new Vector3(4.2f, 0.06f, 3.4f));   // A081: cast slab under the stall
                             // hero vendors behind the front-row counters, facing the road
                             if (rr == 0 && (jj == 0 || jj == 2 || jj == 3 || jj == 5) && UseModel("vendor_female")) { var vgo = M("vendor_female", new Vector3(0.6f, 0, -0.7f)); if (vgo) MbCount(S, "vendors"); }
                             if (rr == 0 && (jj == 1 || jj == 4) && UseModel("vendor_male")) { var vgo = M("vendor_male", new Vector3(-0.5f, 0.70f, -0.7f)); if (vgo) MbCount(S, "vendors"); }
                         });
                         continue;
                     }
-                    Place(S, "Market Stalls", "stalls", pos, face, 4.2f, 3.2f, () => Stall(false));
+                    Place(S, "Market Stalls", "stalls", pos, face, 4.2f, 3.2f, () => Stall(false), false);   // B12 load: stalls sit behind the walls, no shadow pass
                 }
             for (int k = 0; k < 6; k++) { var pos = Spot(330f + k * 25f, -1, 5f, out _); PlaceTree(S, pos, true); }
             for (int k = 0; k < 5; k++) if (RoleTree("mbare_jac_filler", Spot(342f + k * 25f, -1, 12f, out _), fillIdx++, 8f, 0.05f, false)) MbCount(S, "jacaranda filler (model)");   // A059
-            foreach (var u in new[] { 236f, 292f, 318f }) Place(S, "Umbrellas", "vendor umbrellas", Spot(u, -1, 1.2f, out var f0), f0, 2.6f, 2.6f, () => Umbrella(tarps[rng.Next(4)]));
+            foreach (var u in new[] { 236f, 292f, 318f }) Place(S, "Umbrellas", "vendor umbrellas", Spot(u, -1, 1.2f, out var f0), f0, 2.6f, 2.6f, () => Umbrella(tarps[rng.Next(4)]), false);
             Billboard(S, 40f, -1, "ZUVA COLA", mRed, Palette.ZimRed);
             Billboard(S, 200f, -1, "MUSIKA FRESH", mGreen, Palette.Mbare.TarpGreen);
             Billboard(S, 420f, -1, "MBARE MOTORS", mKBlue, Palette.Mbare.KombiBlue);
@@ -3447,7 +3971,7 @@ public static class BuildScene
             {
                 var rot = Quaternion.Euler(0, 45f + k * 90f, 0);
                 var p = bowl + rot * new Vector3(0, 0, 72f);
-                if (UseModel("floodlight")) { var fl = SceneryAssets.Place("floodlight", p, 45f + k * 90f + 180f, 1f, models); if (fl) { modelCount++; ModelCheck(fl, 4.5f); continue; } }
+                if (UseModel("floodlight")) { var fl = SceneryAssets.Place("floodlight", p, 45f + k * 90f + 180f, 1f, models); if (fl) { modelCount++; ModelCheck(fl, 4.5f); foreach (var fr in fl.GetComponentsInChildren<Renderer>()) fr.shadowCastingMode = ShadowCastingMode.Off; continue; } }   // B12 load: stadium floodlights (inside the bowl) cast no shadow
                 P(mGalv, mbCube, p + Vector3.up * 15f, new Vector3(0.8f, 30f, 0.8f), rot);
                 P(lamp, mbCube, p + Vector3.up * 30f, new Vector3(5f, 2.4f, 0.6f), rot);
             }
@@ -3461,10 +3985,57 @@ public static class BuildScene
                 for (int k = 0; k < 10; k++)
                 {
                     var pos = Spot(1110f + k * 13f, side, 0.1f, out var face);
-                    Place(S, "Market Stalls", "stalls", pos, face, 4.2f, 3.2f, () => Stall(true));
+                    Place(S, "Market Stalls", "stalls", pos, face, 4.2f, 3.2f, () => Stall(true), false);
                 }
             Place(S, "Market Hall", "market hall", new Vector3(40f, 0, 300f), Quaternion.Euler(0, 20, 0), 60f, 30f, () =>
             {
+                // A080 (B12): Mbare Musika is a steel portal-frame shed with a corrugated roof and open sides, not the Troyes hall
+                {
+                    const float L = 60f, half = 14f, eave = 5.2f, rise = 3.0f;
+                    var shedRoof = SaveMesh(B12ShedRoof(L + 1.2f, half + 1.0f, rise + 1.0f * rise / half), "B12ShedRoof");
+                    P(b12Roofs[2], shedRoof, new Vector3(0, eave - 1.0f * rise / half + 0.32f, 0), Vector3.one);
+
+                    float rl = Mathf.Sqrt(half * half + rise * rise), ra = Mathf.Atan2(rise, half) * Mathf.Rad2Deg;
+                    for (int q = 0; q <= 10; q++)
+                    {
+                        float x = -L / 2f + q * L / 10f;
+                        foreach (int sd in new[] { -1, 1 })
+                        {
+                            P(b12Cement, mbCube, new Vector3(x, 0.6f, sd * half), new Vector3(0.45f, 1.2f, 0.45f));            // concrete plinth
+                            P(mBars, mbCube, new Vector3(x, eave / 2f + 0.6f, sd * half), new Vector3(0.25f, eave - 1.2f, 0.3f)); // steel column
+                            P(mBars, mbCube, new Vector3(x, eave + rise / 2f + 0.1f, sd * half / 2f), new Vector3(0.2f, 0.45f, rl), Quaternion.Euler(sd * ra, 0, 0)); // rafter
+                            P(mBars, mbCube, new Vector3(x, eave - 0.5f, sd * (half - 1.0f)), new Vector3(0.12f, 0.12f, 2.6f), Quaternion.Euler(sd * -40f, 0, 0)); // haunch brace
+                        }
+                    }
+                    for (int pp = 0; pp <= 6; pp++) foreach (int sd in new[] { -1, 1 })   // purlins
+                        P(mBars, mbCube, new Vector3(0, eave + 0.35f + rise * pp / 6f, sd * half * (1f - pp / 6f)), new Vector3(L, 0.1f, 0.08f));
+                    // long concrete trading tables under the roof, produce heaps, a few parasols at the open ends
+                    var keepH = mbCur; MbBegin(S, "Market Hall Props", false);   // B12 load: floor slab + tables in the no-shadow group (roof + steel keep the shadow)
+                    P(b12Cement, mbCube, new Vector3(0, 0.08f, 0), new Vector3(L + 2f, 0.16f, 2f * half + 2f));   // floor slab
+                    for (int row = -2; row <= 2; row++)
+                        for (int q = 0; q < 6; q++)
+                        {
+                            float x = -24f + q * 9.6f, z = row * 5f;
+                            P(b12Cement, mbCube, new Vector3(x, 0.45f, z), new Vector3(7.5f, 0.9f, 1.4f));
+                        }
+                    mbCur = keepH;
+                    for (int q = 0; q < 4; q++) foreach (int sd in new[] { -1, 1 }) P(mBars, mbCyl, new Vector3(sd * (L / 2f + 4f), 1.1f, -9f + q * 6f), new Vector3(0.05f, 2.2f, 0.05f));
+                    MbBegin(S, "Market Hall Props", false);   // B12 load: produce + parasol canopies cast no shadow, 3 materials
+                    for (int row = -2; row <= 2; row++)
+                        for (int q = 0; q < 6; q++)
+                        {
+                            float x = -24f + q * 9.6f, z = row * 5f;
+                            for (int j = 0; j < 10; j++) P(b12rng.Next(2) == 0 ? mRed : mOrng, mbSphS, new Vector3(x + R12(-3.3f, 3.3f), 1.0f, z + R12(-0.45f, 0.45f)), new Vector3(R12(0.4f, 0.7f), R12(0.2f, 0.35f), R12(0.4f, 0.6f)));
+                        }
+                    for (int q = 0; q < 4; q++) foreach (int sd in new[] { -1, 1 })
+                    {
+                        var cp = new Vector3(sd * (L / 2f + 4f), 0, -9f + q * 6f);
+                        P(b12Fabric[0], b12Canopy, cp + Vector3.up * 1.75f, Vector3.one * 2.6f, Quaternion.Euler(0, q * 13f, 0));
+                    }
+                    M("lorry", new Vector3(20f, 0, 2f + half + 6f), 0f, 1f);
+                    for (int q = 0; q < 6; q++) M("fruit_boxes", new Vector3(-13.5f + q * 2.6f, 0, half + 3f), 0f);
+                    return;
+                }
                 if (UseModel("market_hall_musika") && M("market_hall_musika", Vector3.zero) != null)
                 {
                     M("lorry", new Vector3(20f, 0, 2f), 0f, 1f);                                       // loading bay beside the hall
@@ -3498,10 +4069,10 @@ public static class BuildScene
                 for (int k = 0; k < 6; k++)
                 {
                     var tm = tarps[k % tarps.Length];
-                    Place(S, "Market Parasols", "market parasols", Spot(1112f + k * 22f + (side > 0 ? 11f : 0f), side, 4.2f, out var pf), pf, 3.4f, 3.4f, () =>
+                    Place(S, "Market Parasols", "market parasols", Spot(1112f + k * 22f + (side > 0 ? 11f : 0f), side, 4.2f, out var pf), pf, 3.4f, 3.4f, shadows: false, build: () =>
                     {
-                        P(mBark, mbCyl, new Vector3(0, 2.2f, 0), new Vector3(0.1f, 4.4f, 0.1f));
-                        P(tm, mbCone, new Vector3(0, 4.3f, 0), new Vector3(3.4f, 0.7f, 3.4f));
+                        P(mBars, mbCyl, new Vector3(0, 2.2f, 0), new Vector3(0.07f, 4.4f, 0.07f));
+                        Canopy(b12Fabric[(k + (side > 0 ? 1 : 0)) % b12Fabric.Length], new Vector3(0, 3.6f, 0), 3.6f, k * 11f);   // A082
                     });
                 }
         }
@@ -3528,8 +4099,10 @@ public static class BuildScene
                 Place(S, "Rank Shelters", "rank shelters", pos, face, 10f, 4f, () =>
                 {
                     foreach (var c in new[] { new Vector2(-4.5f, -1.6f), new Vector2(4.5f, -1.6f), new Vector2(-4.5f, 1.6f), new Vector2(4.5f, 1.6f) })
-                        P(mGalv, mbCube, new Vector3(c.x, 1.5f, c.y), new Vector3(0.15f, 3f, 0.15f));
-                    P(mGalv, mbCube, new Vector3(0, 3.1f, 0), new Vector3(10f, 0.08f, 4f), Quaternion.Euler(-6f, 0, 0));
+                        P(mBars, mbCube, new Vector3(c.x, 1.5f, c.y), new Vector3(0.12f, 3f, 0.12f));
+                    foreach (float x in new[] { -4.5f, 0f, 4.5f }) P(mBars, mbCube, new Vector3(x, 3.02f, 0), new Vector3(0.1f, 0.14f, 3.9f), Quaternion.Euler(-6f, 0, 0));   // A082: steel rafters
+                    P(b12Roofs[(k + 2) % 3], mbCube, new Vector3(0, 3.12f, 0), new Vector3(10.4f, 0.03f, 4.4f), Quaternion.Euler(-6f, 0, 0));
+                    P(b12Cement, mbCube, new Vector3(0, 0.03f, 0), new Vector3(10.4f, 0.06f, 4.4f));
                     P(concrete, mbCube, new Vector3(0, 0.25f, 1.2f), new Vector3(8f, 0.5f, 0.5f));
                 });
             }
@@ -3584,7 +4157,7 @@ public static class BuildScene
                 if (placed.HasValue)
                     MbText(signs, shops[k], placed.Value + face * new Vector3(0, 2.35f, 1.77f), face * Quaternion.Euler(0, 180f, 0), new Vector2(4.4f, 0.65f), Palette.Mbare.TarpRed, 4f);
             }
-            for (int k = 0; k < 4; k++) Place(S, "Umbrellas", "vendor umbrellas", Spot(1455f + k * 22f, 1, 5.5f, out var f1), f1, 2.6f, 2.6f, () => Umbrella(tarps[k % 4]));
+            for (int k = 0; k < 4; k++) Place(S, "Umbrellas", "vendor umbrellas", Spot(1455f + k * 22f, 1, 5.5f, out var f1), f1, 2.6f, 2.6f, () => Umbrella(tarps[k % 4]), false);
             // parked cars between the tuckshops (generic traffic pack), parallel to the road
             {
                 string[] cars = { "car_sedan", "car_pickup", "car_hatchback", "car_minivan", "car_wagon" };
@@ -3597,7 +4170,7 @@ public static class BuildScene
             }
             // second row of flats as a northern skyline
             for (int k = 0; k < 3; k++)
-                Place(S, "Flats", "flats (3-storey)", new Vector3(-60f - k * 70f, 0, 500f), Quaternion.identity, 42f, 15f, () => Flats(plasters[k], false));
+                Place(S, "Flats", "flats (3-storey)", new Vector3(-60f - k * 70f, 0, 500f), Quaternion.identity, 42f, 15f, () => Flats(plasters[k], false), false);   // B12 load: ~100 m behind the rank, no shadow pass
         }
         // --- Jacaranda Hairpin (1570–1700): avenue of 8 jacarandas inside, tyre wall + crowd + flag outside ---
         {
@@ -3629,14 +4202,16 @@ public static class BuildScene
             // precast durawall on 3 sides, steel swing gate, burglar bars, yard tree every 3rd plot, a car in some drives.
             // Two rows back to back (the back row faces the next street), so the block reads from above too.
             bool plotModels = RealismAssets.Any("mbare_house");
-            for (int row = 0; row < (plotModels ? 2 : 1) && plotModels; row++)
+            // A077 (B12): two more rows (a street, then another back-to-back pair) so the block reads as a roofscape from above
+            float[] rowOff = { 7.5f, 22f, 40f, 54.5f };
+            for (int row = 0; row < (plotModels ? 4 : 1) && plotModels; row++)
                 for (int k = 0; k < 18; k++)
                 {
-                    var pos = Spot(1716f + k * 14.5f + row * 3f, 1, row == 0 ? 7.5f : 22f, out var face);
-                    int hk = k + row * 18; bool back = row > 0;
+                    var pos = Spot(1716f + k * 14.5f + row * 3f, 1, rowOff[row], out var face);
+                    int hk = k + row * 18; bool back = row % 2 == 1;
                     var rot = back ? face * Quaternion.Euler(0, 180f, 0) : face;
-                    var placed = Place(S, back ? "Houses Back" : "Houses", "township plots", pos, rot, 13f, 14f, () => Plot(hk, back), !back);
-                    if (placed.HasValue && hk % 3 == 1)
+                    var placed = Place(S, row > 0 ? "Houses Back" : "Houses", "township plots", pos, rot, 13f, 14f, () => Plot(hk, back), row == 0);
+                    if (placed.HasValue && hk % 3 == 1 && row < 2)
                     {
                         var yp = placed.Value + rot * new Vector3(hk % 2 == 0 ? 4.3f : -4.3f, 0, -5f);
                         if (RoleTree("mbare_yard_tree", yp, hk, 6f, back ? 0.035f : 0.025f, !back)) MbCount(S, "yard trees (model)");
@@ -3700,7 +4275,7 @@ public static class BuildScene
             bool tm = InstParts("tyre_stack", null, out _, out _, out var tb);
             bool dm = InstParts("durawall_panelstyle_a", null, out _, out _, out var db);
             bool cm = InstParts("chainlink_fence_straight", null, out _, out _, out var cb);
-            int nJ = 0, nT = 0, nD = 0, nC = 0;
+            int nJ = 0, nT = 0, nD = 0, nC = 0, nG = 0;
             foreach (int side in new[] { -1, 1 })
             {
                 float acc = 0f; MbWall last = (MbWall)(-1); int q = 0;
@@ -3741,6 +4316,15 @@ public static class BuildScene
                         PI(q % 3 == 2 ? "durawall_panelstyle_b" : "durawall_panelstyle_a", Matrix4x4.TRS(Wp(wallFace(i, side) + 0.05f + db.size.z / 2f) - dir * (pitch / 2f), rot, new Vector3(pitch / db.size.x, 1f, 1f)));
                         PI("durawall_post_concrete", Matrix4x4.TRS(Wp(wallFace(i, side) + 0.1f), rot, Vector3.one));
                         nD++;
+                        if (q % 6 == 2)   // A083 (B12): fictional graffiti on ~1 panel in 4, road face, varied size and height
+                        {
+                            MbBegin(SN(i), "Graffiti", false, exempt: true);
+                            mbM = Matrix4x4.identity;
+                            float gw = 2.6f + (q % 3) * 0.4f;
+                            var gr = Quaternion.LookRotation(-right[i] * side);
+                            P(b12Graffiti[(SN(i).Length + (q / 6) % 2) % b12Graffiti.Length], signQuad, Wp(wallFace(i, side) + 0.035f) - dir * (pitch / 2f) + Vector3.up * (0.25f + gw / 4f + (q % 2) * 0.1f), new Vector3(gw, gw / 2f, 1f), gr);
+                            nG++;
+                        }
                     }
                     else if (type == MbWall.Striped && cm)
                     {
@@ -3750,7 +4334,7 @@ public static class BuildScene
                     }
                 }
             }
-            log.AppendLine($"wall models (visual only, colliders unchanged): {nJ} jersey, {nT} tyre stacks, {nD} durawall panels+posts, {nC} catch-fence panels");
+            log.AppendLine($"wall models (visual only, colliders unchanged): {nJ} jersey, {nT} tyre stacks, {nD} durawall panels+posts, {nC} catch-fence panels, {nG} graffiti decals");
 
             // --- Mbare Musika long-distance bus terminus: 6 buses nose-in behind the grandstand, plus waiting passengers ---
             {
@@ -3760,7 +4344,11 @@ public static class BuildScene
                     float s = 300f + (k / 3) * 60f;
                     var pos = Spot(s, 1, 15f, out var face);
                     pos += face * Vector3.right * ((k % 3) * 4.4f);   // 4.4 m bay pitch along the kerb (Spot snaps to 2 m samples)
-                    Place(S, "Bus Terminus", "town buses", pos, face, 3.2f, 12.6f, () => M("town_bus", Vector3.zero));
+                    Place(S, "Bus Terminus", "town buses", pos, face, 3.2f, 12.6f, () =>
+                    {   // B12 load: the buses stand behind the grandstand (their shadow falls behind it); 20 materials each -> no shadow pass
+                        var bgo = M("town_bus", Vector3.zero);
+                        if (bgo) foreach (var br in bgo.GetComponentsInChildren<Renderer>()) br.shadowCastingMode = ShadowCastingMode.Off;
+                    });
                     if (k % 3 == 1)
                         for (int pp = 0; pp < 5; pp++)
                         {
@@ -3821,38 +4409,64 @@ public static class BuildScene
                 string[] grass = { "bush_small_1", "bush_small_2", "bush_small_4", "bush_small_5" };   // grass packs render black (alpha) -> small bushes
                 string[] bush = { "bush_big_1", "bush_medium_2", "bush_small_3", "bush_medium_4", "bush_big_5", "bush_small_1" };
                 string[] rocks = { "rock_002", "rock_010", "rock_021", "rock_033", "rock_046", "rock_061", "rock_080", "rock_086" };
-                int ng = 0, nb = 0, nr = 0;
-                for (int k = 0; k < 900; k++)
+                // B12: replay the retired 900-try loop's draws from the shared rng so everything placed after it stays where it was
+                for (int k0 = 0; k0 < 900; k0++)
                 {
-                    int i = rng.Next(n); int sd = rng.NextDouble() < 0.5 ? -1 : 1;
-                    double r = rng.NextDouble();
-                    string key; float s, need;
-                    if (r < 0.70) { key = grass[k % grass.Length]; s = Rnd(0.8f, 1.3f); need = 2.4f; }
-                    else if (r < 0.90) { key = bush[k % bush.Length]; s = Rnd(0.8f, 1.2f); need = 2.8f; }
-                    else { key = rocks[k % rocks.Length]; s = Rnd(1.5f, 3.5f); need = 1.6f + s * 0.7f; }
+                    int i = rng.Next(n); int sd = rng.NextDouble() < 0.5 ? -1 : 1; double r = rng.NextDouble();
+                    string key; float s;
+                    if (r < 0.70) { key = grass[k0 % grass.Length]; s = Rnd(0.8f, 1.3f); }
+                    else if (r < 0.90) { key = bush[k0 % bush.Length]; s = Rnd(0.8f, 1.2f); }
+                    else { key = rocks[k0 % rocks.Length]; s = Rnd(1.5f, 3.5f); }
                     if (!InstParts(key, null, out _, out _, out var kb)) continue;
-                    need = 1.9f + Mathf.Max(Mathf.Abs(kb.min.x), Mathf.Abs(kb.max.x), Mathf.Abs(kb.min.z), Mathf.Abs(kb.max.z)) * s * 1.1f;
+                    float need = 1.9f + Mathf.Max(Mathf.Abs(kb.min.x), Mathf.Abs(kb.max.x), Mathf.Abs(kb.min.z), Mathf.Abs(kb.max.z)) * s * 1.1f;
                     var pos = center[i] + right[i] * sd * (wallFace(i, sd) + thick(i, sd) + need + Rnd(0f, 10f));
                     if (Clear(pos) < need) continue;
-                    if (r >= 0.90)
-                    {   // B02 A016: rocks read as floating blue boulders (blue-grey albedo, no shadow, sitting on their lowest point):
-                        // granite tint, sunk 25 % of their height, shadows on, own group
-                        MbBegin(SN(i), "Scatter Rocks", true);
-                        InstParts(key, null, out var rs, out var rmats, out _);
-                        var xf = Matrix4x4.TRS(pos - Vector3.up * (0.25f * kb.size.y * s), Quaternion.Euler((k % 5) * 3f - 6f, Rnd(0, 360), (k % 3) * 4f - 4f), Vector3.one * s);   // same Rnd sequence as before
-                        for (int sm = 0; sm < rs.Length; sm++)
-                        {
-                            var gm = SceneryAssets.Painted(rmats[Mathf.Min(sm, rmats.Length - 1)], new Color(0.80f, 0.71f, 0.62f), false);
-                            if (!mbCur.parts.TryGetValue(gm, out var gl)) mbCur.parts[gm] = gl = new List<CombineInstance>();
-                            gl.Add(new CombineInstance { mesh = rs[sm], transform = xf });
-                        }
-                        nr++; continue;
-                    }
-                    MbBegin(SN(i), "Scatter", false);
-                    if (!PI(key, Matrix4x4.TRS(pos, Quaternion.Euler(0, Rnd(0, 360), 0), Vector3.one * s))) continue;
-                    if (r < 0.70) ng++; else if (r < 0.90) nb++; else nr++;
+                    Rnd(0, 360);
                 }
-                log.AppendLine($"scatter (merged per sector, behind the walls): {ng} small bushes, {nb} bushes, {nr} rocks");
+                int ng = 0, nb = 0, nr = 0, nClusters = 0;
+                // A079 (B12): Poisson-disc clusters (centres >= 14 m apart, 3-10 plants each, denser at the middle, a rock in
+                // some) instead of 900 independent uniform tries that read as evenly sprinkled specks
+                var cc = new List<Vector3>(); int k = 0;
+                for (int tries = 0; tries < 2500 && cc.Count < 125; tries++)
+                {
+                    int i = b12rng.Next(n); int sd = b12rng.NextDouble() < 0.5 ? -1 : 1;
+                    var c0 = center[i] + right[i] * sd * (wallFace(i, sd) + thick(i, sd) + 4f + R12(0f, 14f));
+                    if (Clear(c0) < 3.5f || Occupied(c0, 2.5f)) continue;
+                    bool near = false; foreach (var o in cc) { Vector3 dd = o - c0; dd.y = 0; if (dd.sqrMagnitude < 14f * 14f) { near = true; break; } }
+                    if (near) continue;
+                    cc.Add(c0); nClusters++;
+                    int items = 3 + b12rng.Next(8); float rad = R12(2.5f, 6f);
+                    for (int q = 0; q < items; q++, k++)
+                    {
+                        double r = q == 0 && b12rng.NextDouble() < 0.35 ? 0.95 : b12rng.NextDouble() * 0.9;
+                        string key; float s;
+                        if (r < 0.62) { key = grass[k % grass.Length]; s = R12(0.8f, 1.3f); }
+                        else if (r < 0.90) { key = bush[k % bush.Length]; s = R12(0.8f, 1.25f); }
+                        else { key = rocks[k % rocks.Length]; s = R12(1.5f, 3.2f); }
+                        if (!InstParts(key, null, out _, out _, out var kb)) continue;
+                        float need = 1.9f + Mathf.Max(Mathf.Abs(kb.min.x), Mathf.Abs(kb.max.x), Mathf.Abs(kb.min.z), Mathf.Abs(kb.max.z)) * s * 1.1f;
+                        float a = R12(0, Mathf.PI * 2f), d = rad * Mathf.Pow((float)b12rng.NextDouble(), 0.75f);
+                        var pos = c0 + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (q == 0 ? 0f : d);
+                        if (Clear(pos) < need) continue;
+                        if (r >= 0.90)
+                        {   // B02 A016: granite tint, sunk 25 % of their height, shadows on, own group
+                            MbBegin(SN(i), "Scatter Rocks", true);
+                            InstParts(key, null, out var rs, out var rmats, out _);
+                            var xf = Matrix4x4.TRS(pos - Vector3.up * (0.25f * kb.size.y * s), Quaternion.Euler((k % 5) * 3f - 6f, R12(0, 360), (k % 3) * 4f - 4f), Vector3.one * s);
+                            for (int sm = 0; sm < rs.Length; sm++)
+                            {
+                                var gm = SceneryAssets.Painted(rmats[Mathf.Min(sm, rmats.Length - 1)], new Color(0.80f, 0.71f, 0.62f), false);
+                                if (!mbCur.parts.TryGetValue(gm, out var gl)) mbCur.parts[gm] = gl = new List<CombineInstance>();
+                                gl.Add(new CombineInstance { mesh = rs[sm], transform = xf });
+                            }
+                            nr++; continue;
+                        }
+                        MbBegin(SN(i), "Scatter", false);
+                        if (!PI(key, Matrix4x4.TRS(pos, Quaternion.Euler(0, R12(0, 360), 0), Vector3.one * s))) continue;
+                        if (r < 0.62) ng++; else nb++;
+                    }
+                }
+                log.AppendLine($"scatter (merged per sector, behind the walls): {nClusters} clusters, {ng} small bushes, {nb} bushes, {nr} rocks");
             }
         }
 
@@ -11242,7 +11856,7 @@ public static class SceneryV2
                                             swaleDepth = 0.2f },   // urban verge: shallower drain (dense dressing sits in it)
                 pal = new Sv2GroundPalette { soil = Hex("#93573A"), soilAlt = Hex("#A08D74"), vegetation = Hex("#8E8650"), wear = Hex("#6B4A32"), rock = Hex("#8A8378"), macroTint = 0.08f },
                 detailSet = "laterite_red", albedoScale = 0.72f, oldGround = new[] { "Red Earth Ground" }, skipRoots = new[] { "Backdrop" },
-                pinNames = new[] { "Rufaro Stadium", "Grandstand", "Houses", "Houses Back", "Market Stalls", "Market Parasols", "Netball", "Mural Wall", "Rank Shelters", "Catch Fence", "Billboards", "Banner Gantry", "ZESA Poles", "ZESA Lines", "Umbrellas", "Parked Kombis", "Rank Kombis", "Flags" },
+                pinNames = new[] { "Rufaro Stadium", "Grandstand", "Houses", "Houses Back", "Houses Detail", "Houses Back Detail", "Market Stalls", "Market Parasols", "Netball", "Mural Wall", "Rank Shelters", "Catch Fence", "Billboards", "Banner Gantry", "ZESA Poles", "ZESA Lines", "Umbrellas", "Parked Kombis", "Rank Kombis", "Flags" },
                 fog = Hex("#C8D2D2"), fogDensity = 0.0019f, groundTint = new Color(0.78f, 0.78f, 0.88f), grassKeys = new[] { "dry_grass", "grass_mid" }, grassCap = 250
             };
             case "vicfalls": return new Cfg
