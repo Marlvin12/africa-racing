@@ -49,7 +49,8 @@ public static class BuildScene
     // Sketchfab scenery models (SceneryAssets, docs/SCENERY_INTEGRATION_PLAN.md). true = primitive recipes only
     // (fallback); each placement also falls back to its primitive recipe when its glb is not imported.
     public static bool UsePrimitiveScenery = false;
-    public static bool SceneryV2Enabled = true;   // N2: SceneryV2 terrain + haze + ground transitions in every track build
+    public static bool SceneryV2Enabled = true;
+    public static bool B05Enabled = true;   // B05 skylines/kopjes (perf A/B: BuildScene.MbareNoB05)   // N2: SceneryV2 terrain + haze + ground transitions in every track build
     public static bool HDEnabled = true;   // D9 HD pass in every track build (needs Art/Textures/<set> from HDVisuals.ImportAll)
     static bool UseModel(string key) => !UsePrimitiveScenery && SceneryAssets.Available(key);
 
@@ -179,6 +180,7 @@ public static class BuildScene
             }
             // kopjes: boulder models over the primitive spheres (the sphere colliders stay, renderers off) + candelabra trees
             var kops = scenery.GetComponentsInChildren<Transform>().Where(t => t.name == "Kopje").ToList();
+            b05Gran = new Dictionary<(Material, int), Material>();   // B05 A036: granite copies of the boulder materials
             string[] bk = { "boulder_03", "boulder_04", "boulder_05", "boulder_09" };
             foreach (var kop in kops)
             {
@@ -191,6 +193,9 @@ public static class BuildScene
                     if (!go) continue;
                     var bb = go.GetComponentsInChildren<Renderer>().Select(x => x.bounds).Aggregate((a, c) => { a.Encapsulate(c); return a; });
                     go.transform.localScale = Vector3.one * (Mathf.Max(sph.localScale.x, sph.localScale.z) / Mathf.Max(0.3f, Mathf.Max(bb.size.x, bb.size.z)));
+                    // B05 A036: warm granite (not the pack's blue-grey), sunk 15-30 % of its height into the ground
+                    var gb = B05Bounds(go); go.transform.position += Vector3.up * (-gb.min.y - gb.size.y * R(0.15f, 0.3f));
+                    B05Granite(go, nBou % 3, "Svd");
                     mr.enabled = false; nBou++;
                 }
                 if (nCan < 10 && UseModel("candelabra") && MinDist(kop.position, center) > keepOut + 6f)
@@ -214,14 +219,9 @@ public static class BuildScene
         {
             float ang = i / 26f * Mathf.PI * 2f + (float)rng.NextDouble() * 0.2f;
             float r = 780f + (float)rng.NextDouble() * 120f;
-            var m = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            Object.DestroyImmediate(m.GetComponent<Collider>());
-            m.name = "Mountain"; m.transform.SetParent(scenery);
-            m.transform.position = new Vector3(Mathf.Cos(ang) * r, -20f, Mathf.Sin(ang) * r);
-            m.transform.localScale = new Vector3(160 + (float)rng.NextDouble() * 160, 60 + (float)rng.NextDouble() * 90, 120);
-            m.transform.rotation = Quaternion.Euler(0, -ang * Mathf.Rad2Deg, 0);
-            m.GetComponent<Renderer>().sharedMaterial = matMount;
-            m.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            // B05 (A034): the 26 pink sphere "mountains" are gone (B05Savanna builds escarpment rings); the draws stay so the
+            // later rng placements do not move
+            rng.NextDouble(); rng.NextDouble(); _ = ang + r;
         }
 
         // ---------- track path (centreline, serialized) + racing line built from it ----------
@@ -277,8 +277,9 @@ public static class BuildScene
         log.AppendLine($"grid: {ai} AI + player in P{playerSlot + 1}");
 
         Lighting();
+        log.Append(B05Savanna(scenery, center, tangents, keepOut));   // B05: escarpment rings + framed granite kopjes (+ landmark audit)
         var trackCfg = EnsureTrackConfig(TrackConfigPath, "savanna", "Savanna Circuit", "SavannaCircuit", Mathf.Ceil(length * 3 / 24f / 5f) * 5f, length); // par: ~24 m/s average + margin
-        SetupRace(car, cps, racers, allCars, trackPath, trackCfg, PostProfile(), 1400f);
+        SetupRace(car, cps, racers, allCars, trackPath, trackCfg, PostProfile(), 3000f);   // B05: the far escarpment ring sits at 2-2.5 km
 
         EditorSceneManager.SaveScene(scene, ScenePath);
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Apply("savanna"));   // N2: terrain, re-seated props, ground transitions (before the HD probes)
@@ -1947,6 +1948,7 @@ public static class BuildScene
         return g;
     }
 
+    public static string MbareNoB05() { B05Enabled = false; try { return Mbare(); } finally { B05Enabled = true; } }
     public static string Mbare()
     {
         BeginTrack(Gen + "/Mbare");
@@ -2243,40 +2245,7 @@ public static class BuildScene
 
         // ---------- backdrop: Harare CBD skyline to the north + a granite kopje (no shadows, no colliders) ----------
         {
-            var back = new GameObject("Backdrop").transform;
-            var rng = new System.Random(1890);
-            int towers = 0;
-            for (int k = 0; k < 26; k++)
-            {
-                float x = -480f + k * 28f + (float)rng.NextDouble() * 14f;
-                float z = 660f + (float)rng.NextDouble() * 110f;
-                bool tall = k % 4 == 1 || k == 13;
-                float h = tall ? 70f + (float)rng.NextDouble() * 55f : 22f + (float)rng.NextDouble() * 32f;
-                float w = 16f + (float)rng.NextDouble() * 22f, dd = 14f + (float)rng.NextDouble() * 18f;
-                float yawT = (float)rng.NextDouble() * 20f - 10f;
-                GameObject tw = UseModel("cbd_tower_1") ? SceneryAssets.Place("cbd_tower_" + (1 + k % 9), new Vector3(x, 0, z), yawT + (k * 67) % 360, 0.8f + (k * 37 % 41) / 100f, back) : null;
-                if (!tw) Box("CBD Tower", back, new Vector3(x, h / 2f, z), Quaternion.Euler(0, yawT, 0), new Vector3(w, h, dd), tall ? matSky : matSky2, false);
-                towers++;
-            }
-            // Harare Kopje: a low granite hill with balancing boulders, off to the north-west
-            Vector3 kc = new Vector3(-640f, 0f, 560f);
-            var hill = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            hill.name = "Kopje Hill"; Object.DestroyImmediate(hill.GetComponent<Collider>());
-            hill.transform.SetParent(back); hill.transform.position = kc + Vector3.down * 12f; hill.transform.localScale = new Vector3(300f, 95f, 200f);
-            hill.GetComponent<Renderer>().sharedMaterial = matHill; hill.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-            Vector3[] boulders = { new Vector3(-20, 38, 0), new Vector3(8, 52, 6), new Vector3(-6, 68, 2), new Vector3(30, 36, -10), new Vector3(-50, 28, 8) };
-            float[] bs = { 30f, 24f, 16f, 20f, 18f };
-            for (int k = 0; k < boulders.Length; k++)
-            {
-                var b = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                b.name = "Kopje Boulder"; Object.DestroyImmediate(b.GetComponent<Collider>());
-                b.transform.SetParent(back); b.transform.position = kc + boulders[k];
-                b.transform.localScale = new Vector3(bs[k] * 1.3f, bs[k] * 0.75f, bs[k]);
-                b.transform.rotation = Quaternion.Euler(0, k * 37f, k * 5f);
-                b.GetComponent<Renderer>().sharedMaterial = k == 3 ? matLichen : matKopje;
-                b.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-            }
-            log.AppendLine($"backdrop: {towers} CBD towers at z 660-770, kopje at ({kc.x:F0},{kc.z:F0})");
+            new GameObject("Backdrop");   // B05 (A032/A033): B05Mbare builds the Harare Kopje and the CBD here after the lighting
         }
 
         // ---------- T12b dressing (§2.7–2.8): props behind the walls, no colliders, keep-out asserted ----------
@@ -2284,8 +2253,9 @@ public static class BuildScene
 
         // ---------- lighting (§2.6), race ----------
         MbLighting();
+        if (B05Enabled) log.Append(B05Mbare(center));   // B05: Harare Kopje granite outcrop + CBD facade towers in 3 layers (+ landmark audit)
         var trackCfg = EnsureTrackConfig(MbConfigPath, "mbare", "Mbare Street Circuit", "MbareStreet", Mathf.Ceil(L * 3 / 22f / 5f) * 5f, L);
-        SetupRace(car, cps, racers, allCars, trackPath, trackCfg, MbPost(), 1800f);
+        SetupRace(car, cps, racers, allCars, trackPath, trackCfg, MbPost(), 2000f);   // B05: CBD far band at z 1000-1250
         log.AppendLine($"TrackConfig {MbConfigPath}: aiPace {trackCfg.aiPace}, laps {trackCfg.laps}, par {trackCfg.parSeconds}");
 
         EditorSceneManager.SaveScene(scene, MbScenePath);
@@ -6224,6 +6194,661 @@ public static class BuildScene
         EditorUtility.SetDirty(prof);
         return prof;
     }
+
+    // ===================== B05 (A032–A036): Mbare + Savanna skylines and kopjes =====================
+    // Harare Kopje = a granite whaleback (exfoliation sheets, fracture noise, scrub in the cracks) crowned with boulder
+    // stacks and balancing rocks; Harare CBD = towers built from the F8 facade atlas (Sunscar/CbdFacade) in 3 depth layers
+    // (near mid-rise, main cluster with 4 hero towers + crane, hazed far band); Savanna = granite kopjes framed from the
+    // braking zones (Sv2Landmarks) + two layered escarpment rings (replacing the 26 pink sphere "mountains").
+    static float B05Fbm(float x, float z, int oct, float seed)
+    {
+        float a = 0.5f, f = 1f, s = 0f, norm = 0f;
+        for (int o = 0; o < oct; o++) { s += a * Mathf.PerlinNoise(x * f + seed + o * 17.3f, z * f - seed + o * 9.1f); norm += a; a *= 0.5f; f *= 2.03f; }
+        return s / norm;
+    }
+    static float B05Ridged(float x, float z, int oct, float seed)
+    {
+        float a = 0.5f, f = 1f, s = 0f, norm = 0f;
+        for (int o = 0; o < oct; o++) { float r = 1f - Mathf.Abs(2f * Mathf.PerlinNoise(x * f + seed + o * 5.7f, z * f + seed * 0.5f + o * 3.3f) - 1f); s += a * r * r; norm += a; a *= 0.5f; f *= 2.1f; }
+        return s / norm;
+    }
+    static Vector3 B05ToSun()
+    {
+        var l = RenderSettings.sun ? RenderSettings.sun : Object.FindObjectsByType<Light>(FindObjectsSortMode.None).FirstOrDefault(x => x.type == LightType.Directional);
+        float yaw = l ? l.transform.eulerAngles.y : 135f;
+        return -(Quaternion.Euler(37.8f, yaw, 0f) * Vector3.forward);   // HDVisuals.Skies mbare/savanna: matchElevation 37.8°
+    }
+
+    // Grid mesh over a parameter space (xz(i, j) = world xz), heights from a world height function. Vertex colour r = cavity
+    // AO, g = sun shadow ray-marched over H (the backdrop is beyond the shadow distance), like CtMassif.
+    static Mesh B05Grid(string name, int nu, int nv, System.Func<int, int, Vector2> xz, System.Func<float, float, float> H, Vector3 origin, Vector3 toSun, float aoScale)
+    {
+        var v = new Vector3[nu * nv]; var col = new Color[nu * nv]; var uv = new Vector2[nu * nv];
+        for (int i = 0; i < nu; i++)
+            for (int j = 0; j < nv; j++)
+            {
+                var p = xz(i, j); float h = H(p.x, p.y); int k = i * nv + j;
+                v[k] = new Vector3(p.x - origin.x, h - origin.y, p.y - origin.z); uv[k] = p / 100f;
+                float occ = 0f;
+                foreach (float r in new[] { 0.35f * aoScale, aoScale, 2.4f * aoScale })
+                    for (int a = 0; a < 6; a++) occ += Mathf.Max(0f, H(p.x + Mathf.Cos(a * 1.047f) * r, p.y + Mathf.Sin(a * 1.047f) * r) - h) / r;
+                float ao = 1f / (1f + occ * 0.22f);
+                float sh = 1f, t = aoScale * 0.15f;
+                for (int s = 0; s < 22 && sh > 0f; s++, t *= 1.21f)
+                {
+                    Vector3 q = new Vector3(p.x, h, p.y) + toSun * t;
+                    sh = Mathf.Min(sh, Mathf.Clamp01(0.5f + (q.y - H(q.x, q.z)) / (t * 0.26f)));
+                }
+                col[k] = new Color(ao, sh, 0f, 1f);
+            }
+        var tris = new List<int>((nu - 1) * (nv - 1) * 6);
+        for (int i = 0; i < nu - 1; i++) for (int j = 0; j < nv - 1; j++)
+        {
+            int a = i * nv + j, b = (i + 1) * nv + j, c = a + 1, d = b + 1;
+            tris.AddRange(new[] { a, c, b, b, c, d });
+        }
+        var m = new Mesh { name = name, indexFormat = v.Length > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+        m.vertices = v; m.colors = col; m.uv = uv; m.SetTriangles(tris, 0);
+        m.RecalculateNormals();
+        // winding: make the normals face up (param spaces differ in handedness)
+        if (m.normals.Length > 0 && m.normals.Average(nn => nn.y) < 0f) { tris.Reverse(); m.SetTriangles(tris, 0); m.RecalculateNormals(); }
+        m.RecalculateBounds();
+        return SaveMesh(m, name);
+    }
+
+    static Texture2D b05Noise;
+    static Material B05Rock(string name, Color lit, Color dark, Color warm, Color veg, Color vegDark, float vegTop, float vegSlope, float strata, float tilt, Color haze, float fogMix, float hazeTop, float hazeAmt)
+    {
+        var sh = Shader.Find("Sunscar/BackdropRock"); if (!sh) throw new System.Exception("Sunscar/BackdropRock shader missing");
+        var m = new Material(sh) { name = name };
+        if (!b05Noise) b05Noise = CtNoiseTex();
+        m.SetTexture("_NoiseTex", b05Noise);
+        m.SetColor("_RockA", lit); m.SetColor("_RockB", dark); m.SetColor("_Warm", warm); m.SetColor("_Band", dark);
+        m.SetColor("_Veg", veg); m.SetColor("_VegDark", vegDark);
+        m.SetFloat("_CliffBase", -999f); m.SetFloat("_BandAmt", 0f); m.SetFloat("_VegTop", vegTop); m.SetFloat("_VegFade", 60f); m.SetFloat("_VegSlope", vegSlope);
+        m.SetFloat("_Strata", strata); m.SetFloat("_Tilt", tilt); m.SetFloat("_Bump", 2.5f);
+        m.SetColor("_HazeColor", haze); m.SetFloat("_FogMix", fogMix); m.SetFloat("_HazeTop", hazeTop); m.SetFloat("_HazeAmt", hazeAmt);
+        return Save(m, name);
+    }
+
+    static GameObject B05Piece(string name, Transform parent, Mesh mesh, Material mat, Vector3 pos)
+    {
+        var go = new GameObject(name); go.transform.SetParent(parent); go.transform.position = pos;
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = mat; mr.shadowCastingMode = ShadowCastingMode.Off;
+        mr.lightProbeUsage = LightProbeUsage.Off; mr.reflectionProbeUsage = ReflectionProbeUsage.Off; mr.receiveShadows = false;
+        return go;
+    }
+
+    // Granite whaleback: an irregular outline, a steep-flanked dome profile, onion-skin exfoliation sheets on the upper part,
+    // fracture noise, a few tor lumps. Below ground outside the outline (the skirt buries the edge).
+    static float B05Dome(float x, float z, Vector3 c, float rx, float rz, float h, float yawDeg, float seed)
+    {
+        float yr = yawDeg * Mathf.Deg2Rad, cs = Mathf.Cos(yr), sn = Mathf.Sin(yr);
+        float lx = (x - c.x) * cs - (z - c.z) * sn, lz = (x - c.x) * sn + (z - c.z) * cs;
+        float ang = Mathf.Atan2(lz / rz, lx / rx);
+        float rr = 1f + 0.36f * (B05Fbm(Mathf.Cos(ang) * 1.4f, Mathf.Sin(ang) * 1.4f, 3, seed) - 0.5f);
+        float d = Mathf.Sqrt((lx / rx) * (lx / rx) + (lz / rz) * (lz / rz)) / rr;
+        float prof = d < 1f ? Mathf.Pow(Mathf.Cos(d * Mathf.PI * 0.5f), 0.7f) : -(d - 1f) * 1.2f;
+        float hh = h * prof;
+        float up = Mathf.Clamp01(prof * 1.6f);
+        float step = h * 0.085f, tq = hh / step, fl = Mathf.Floor(tq), fr = tq - fl;
+        hh = Mathf.Lerp(hh, (fl + Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.45f, 1f, fr))) * step, 0.6f * up);   // sheet ledges
+        hh += (B05Fbm(x * 0.012f, z * 0.012f, 4, seed) - 0.5f) * h * 0.22f * Mathf.Clamp01(prof + 0.3f);
+        hh += B05Ridged(x * 0.03f, z * 0.03f, 3, seed + 3f) * h * 0.10f * up;                                          // fractures / gullies
+        for (int t = 0; t < 4; t++)
+        {   // tors: rounded lumps on the crest and shoulders
+            float ta = seed * 1.7f + t * 2.1f, tr = 0.15f + 0.5f * Mathf.Repeat(seed * 0.37f + t * 0.29f, 1f);
+            float tx = Mathf.Cos(ta) * tr * rx, tz = Mathf.Sin(ta) * tr * rz;
+            float dd = ((lx - tx) * (lx - tx) + (lz - tz) * (lz - tz)) / (rx * rx * 0.03f);
+            hh += h * (0.14f - t * 0.02f) * Mathf.Exp(-dd) * up;
+        }
+        return c.y + hh;
+    }
+
+    // own granite copies of the boulder pack's materials (blue-grey albedo → warm grey Harare granite; tone 2 = lichen ochre)
+    static Dictionary<(Material, int), Material> b05Gran;
+    static void B05Granite(GameObject g, int tone, string prefix)
+    {
+        foreach (var r in g.GetComponentsInChildren<Renderer>())
+        {
+            var ms = r.sharedMaterials;
+            for (int q = 0; q < ms.Length; q++)
+            {
+                if (!ms[q]) continue;
+                if (!b05Gran.TryGetValue((ms[q], tone), out var gm))
+                {
+                    gm = new Material(ms[q]);
+                    Color c = tone == 0 ? new Color(0.96f, 0.89f, 0.82f) : tone == 1 ? new Color(0.8f, 0.75f, 0.7f) : new Color(1.0f, 0.88f, 0.68f);
+                    foreach (string pn in new[] { "baseColorFactor", "_BaseColor", "_Color" }) if (gm.HasProperty(pn)) gm.SetColor(pn, c);
+                    gm.enableInstancing = true;
+                    b05Gran[(ms[q], tone)] = Save(gm, $"{prefix}GraniteBoulder{b05Gran.Count}");
+                }
+                ms[q] = gm;
+            }
+            r.sharedMaterials = ms;
+        }
+    }
+    // backdrop props: no LOD cull (they are 300-700 m away), LOD0 only
+    static void B05NoLod(GameObject g)
+    {
+        var lg = g.GetComponent<LODGroup>(); if (lg) Object.DestroyImmediate(lg);
+        var l1 = g.transform.Find("LOD1"); if (l1) Object.DestroyImmediate(l1.gameObject);
+    }
+    static Bounds B05Bounds(GameObject g)
+    {
+        var rs = g.GetComponentsInChildren<Renderer>(); var b = rs[0].bounds; foreach (var x in rs) b.Encapsulate(x.bounds); return b;
+    }
+    // one boulder model of about `size` metres, sunk `sink` of its height, LOD cull off (backdrop scale)
+    static GameObject B05Boulder(string key, Vector3 basePos, float size, float yaw, float sink, int tone, Transform parent, string prefix)
+    {
+        var go = SceneryAssets.Place(key, basePos, yaw, 1f, parent);
+        if (!go) return null;
+        B05NoLod(go);
+        var b = B05Bounds(go);
+        if (b.size.y > 1.3f * Mathf.Max(b.size.x, b.size.z))
+        {   // the pack's tall rocks read as standing stones at kopje scale: lay them on their side (granite core-stones are rounded, wider than tall)
+            go.transform.rotation = Quaternion.Euler(0, yaw, 0) * Quaternion.Euler(88f, 0, 0);
+            b = B05Bounds(go);
+        }
+        float s = size / Mathf.Max(0.2f, Mathf.Max(b.size.y * 1.25f, Mathf.Max(b.size.x, b.size.z)));
+        go.transform.localScale = Vector3.one * s;
+        b = B05Bounds(go);
+        go.transform.position += Vector3.up * (basePos.y - b.min.y - b.size.y * sink);
+        foreach (var r in go.GetComponentsInChildren<Renderer>()) { r.shadowCastingMode = ShadowCastingMode.Off; r.lightProbeUsage = LightProbeUsage.Off; }
+        B05Granite(go, tone, prefix);
+        return go;
+    }
+    // balancing stack: a base boulder, 1–2 smaller ones perched off-centre on top (Chiremba / Epworth)
+    static int B05Stack(Vector3 p, float size, int levels, System.Random rng, Transform parent, string prefix)
+    {
+        string[] bk = { "boulder_03", "boulder_04", "boulder_05", "boulder_09" };
+        int n = 0; float y = p.y; Vector3 at = p;
+        for (int l = 0; l < levels; l++)
+        {
+            float sz = size * (l == 0 ? 1f : l == 1 ? 0.72f : 0.5f);
+            var go = B05Boulder(bk[rng.Next(4)], new Vector3(at.x, y, at.z), sz, (float)rng.NextDouble() * 360f, l == 0 ? 0.22f : 0.06f, rng.Next(3), parent, prefix);
+            if (!go) break;
+            n++; var b = B05Bounds(go);
+            y = b.max.y - b.size.y * 0.08f;
+            at = new Vector3(b.center.x, 0, b.center.z) + new Vector3((float)rng.NextDouble() - 0.5f, 0, (float)rng.NextDouble() - 0.5f) * sz * 0.35f;
+        }
+        return n;
+    }
+
+    // ---------------- CBD towers (facade atlas) ----------------
+    sealed class B05Mesh
+    {
+        public List<Vector3> v = new List<Vector3>(); public List<Vector3> n = new List<Vector3>(); public List<Color> c = new List<Color>();
+        public List<Vector2> uv = new List<Vector2>(); public List<Vector2> cell = new List<Vector2>(); public List<int> t = new List<int>();
+        public void Quad(Vector3 a, Vector3 b, Vector3 cc, Vector3 d, Vector2 uva, Vector2 uvc, Vector2 cl, Color col)
+        {   // a b = bottom (left → right seen from outside), cc d = top (right, left)
+            int k = v.Count; var nn = Vector3.Cross(d - a, b - a).normalized;
+            v.Add(a); v.Add(b); v.Add(cc); v.Add(d);
+            for (int q = 0; q < 4; q++) { n.Add(nn); c.Add(col); cell.Add(cl); }
+            uv.Add(uva); uv.Add(new Vector2(uvc.x, uva.y)); uv.Add(uvc); uv.Add(new Vector2(uva.x, uvc.y));
+            t.AddRange(new[] { k, k + 3, k + 2, k, k + 2, k + 1 });
+        }
+        public void Tri(Vector3 a, Vector3 b, Vector3 d, Color col)
+        {
+            int k = v.Count; var nn = Vector3.Cross(d - a, b - a).normalized;
+            v.Add(a); v.Add(b); v.Add(d);
+            for (int q = 0; q < 3; q++) { n.Add(nn); c.Add(col); cell.Add(new Vector2(-1, -1)); uv.Add(Vector2.zero); }
+            t.AddRange(new[] { k, k + 2, k + 1 });
+        }
+        // box tier: centre xz, half sizes, yaw, y0..y1; facade from cell (col,row) at bayW x floorH; plain cap
+        public void Box(Vector3 c0, float hw, float hd, float yaw, float y0, float y1, Vector2 cl, float bayW, float floorH, Color tint, Color roof, bool cap = true)
+        {
+            var q = Quaternion.Euler(0, yaw, 0);
+            Vector3 P(float x, float y, float z) => c0 + q * new Vector3(x, 0, z) + Vector3.up * y;
+            Vector3[] cr = { P(-hw, 0, -hd), P(hw, 0, -hd), P(hw, 0, hd), P(-hw, 0, hd) };   // CCW from above → outward faces
+            for (int s = 0; s < 4; s++)
+            {
+                Vector3 a = cr[s], b = cr[(s + 1) % 4];
+                float w = Vector3.Distance(a, b); float bays = Mathf.Max(1f, Mathf.Round(w / bayW));
+                var a0 = new Vector3(a.x, y0, a.z); var b0 = new Vector3(b.x, y0, b.z);
+                var a1 = new Vector3(a.x, y1, a.z); var b1 = new Vector3(b.x, y1, b.z);
+                if (cl.x < 0) Quad(a0, b0, b1, a1, Vector2.zero, Vector2.one, cl, tint);
+                else Quad(a0, b0, b1, a1, new Vector2(0, y0 / floorH), new Vector2(bays, y1 / floorH), cl, tint);
+            }
+            if (cap)
+            {
+                var t0 = new Vector3(cr[0].x, y1, cr[0].z); var t1 = new Vector3(cr[1].x, y1, cr[1].z); var t2 = new Vector3(cr[2].x, y1, cr[2].z); var t3 = new Vector3(cr[3].x, y1, cr[3].z);
+                Quad(t0, t1, t2, t3, Vector2.zero, Vector2.one, new Vector2(-1, -1), roof);
+            }
+        }
+        public void Cyl(Vector3 c0, float r, float y0, float y1, int seg, Color col, float rTop = -1f)
+        {
+            if (rTop < 0f) rTop = r;
+            for (int k = 0; k < seg; k++)
+            {
+                float a0 = k * Mathf.PI * 2f / seg, a1 = (k + 1) * Mathf.PI * 2f / seg;
+                Vector3 d0 = new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)), d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1));
+                // outward face: seen from outside, d0 is on the left of d1
+                Quad(c0 + d0 * r + Vector3.up * y0, c0 + d1 * r + Vector3.up * y0, c0 + d1 * rTop + Vector3.up * y1, c0 + d0 * rTop + Vector3.up * y1, Vector2.zero, Vector2.one, new Vector2(-1, -1), col);
+            }
+        }
+        public Mesh Build(string name)
+        {
+            var m = new Mesh { name = name, indexFormat = v.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+            m.SetVertices(v); m.SetNormals(n); m.SetColors(c); m.SetUVs(0, uv); m.SetUVs(1, cell); m.SetTriangles(t, 0); m.RecalculateBounds();
+            return m;
+        }
+    }
+
+    static Texture2D B05Atlas()
+    {
+        const string dir = "Assets/SunscarRun/Art/Textures/Campaign";
+        string src = "HDStaging/campaign/cbd_facade_atlas/cbd_facade_atlas_1024.png", dst = dir + "/cbd_facade_atlas_1024.png";
+        if (!File.Exists(dst))
+        {
+            if (!File.Exists(src)) throw new System.Exception("F8 facade atlas missing: " + src);
+            Directory.CreateDirectory(dir); File.Copy(src, dst);
+            AssetDatabase.ImportAsset(dst, ImportAssetOptions.ForceSynchronousImport);
+        }
+        var ti = (TextureImporter)AssetImporter.GetAtPath(dst);
+        if (ti && (ti.alphaIsTransparency || ti.anisoLevel != 4 || ti.maxTextureSize != 1024 || ti.wrapMode != TextureWrapMode.Clamp))
+        {
+            ti.textureType = TextureImporterType.Default; ti.sRGBTexture = true; ti.alphaIsTransparency = false; ti.mipmapEnabled = true;
+            ti.wrapMode = TextureWrapMode.Clamp; ti.anisoLevel = 4; ti.maxTextureSize = 1024; ti.SaveAndReimport();
+        }
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(dst);
+    }
+    static Material B05FacadeMat(string name, Texture2D atlas, Color haze, Color glassSky, float hazeStart, float hazeEnd, float hazeMax, float fogMix)
+    {
+        var sh = Shader.Find("Sunscar/CbdFacade"); if (!sh) throw new System.Exception("Sunscar/CbdFacade shader missing");
+        var m = new Material(sh) { name = name };
+        m.SetTexture("_Atlas", atlas); m.SetColor("_HazeColor", haze); m.SetColor("_GlassSky", glassSky);
+        m.SetFloat("_HazeStart", hazeStart); m.SetFloat("_HazeEnd", hazeEnd); m.SetFloat("_HazeMax", hazeMax); m.SetFloat("_FogMix", fogMix);
+        return Save(m, name);
+    }
+
+    // one tower: kind 0 plain shaft + roof plant, 1 setback tiers, 2 pyramid crown, 3 slab with a mast, 4 hero RBZ-style
+    static void B05Tower(B05Mesh m, Vector3 p, float w, float d, float h, float yaw, int kind, Vector2 cl, Color tint, System.Random rng, bool plant = true)
+    {
+        Color roof = Color.Lerp(tint, new Color(0.42f, 0.42f, 0.42f), 0.6f);
+        Color plantC = new Color(0.55f, 0.55f, 0.54f), dark = new Color(0.16f, 0.18f, 0.2f, 1f);
+        float fh = 3.6f, bw = cl.x == 3 ? 6f : 4f;
+        float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+        var q = Quaternion.Euler(0, yaw, 0);
+        float top = h;
+        // podium: wider, ribbon glazing
+        float pod = Mathf.Min(h * 0.18f, 4 * fh);
+        if (h > 40f) m.Box(p, w * 0.5f + 3f, d * 0.5f + 3f, yaw, 0f, pod, new Vector2(2, 1), 4f, fh, Color.Lerp(tint, Color.white, 0.15f), roof);
+        switch (kind)
+        {
+            case 1:
+            {
+                float h1 = Mathf.Round(h * 0.62f / fh) * fh, h2 = Mathf.Round(h * 0.86f / fh) * fh;
+                m.Box(p, w * 0.5f, d * 0.5f, yaw, 0f, h1, cl, bw, fh, tint, roof);
+                m.Box(p, w * 0.4f, d * 0.4f, yaw, h1, h2, cl, bw, fh, tint, roof);
+                m.Box(p, w * 0.28f, d * 0.3f, yaw, h2, h, cl, bw, fh, tint, roof);
+                break;
+            }
+            case 2:
+            {
+                m.Box(p, w * 0.5f, d * 0.5f, yaw, 0f, h, cl, bw, fh, tint, roof, false);
+                Vector3 apex = p + Vector3.up * (h + Mathf.Min(w, d) * 0.55f);
+                Vector3[] cr = { p + q * new Vector3(-w / 2, 0, -d / 2), p + q * new Vector3(w / 2, 0, -d / 2), p + q * new Vector3(w / 2, 0, d / 2), p + q * new Vector3(-w / 2, 0, d / 2) };
+                for (int s = 0; s < 4; s++) m.Tri(cr[s] + Vector3.up * h, cr[(s + 1) % 4] + Vector3.up * h, apex, dark);
+                top = apex.y; plant = false;
+                break;
+            }
+            case 3:
+            {
+                m.Box(p, w * 0.5f, d * 0.5f, yaw, 0f, h, cl, bw, fh, tint, roof);
+                m.Box(p + q * new Vector3(w * 0.2f, 0, 0), 0.6f, 0.6f, yaw, h, h + R(14f, 26f), new Vector2(-1, -1), 1f, 1f, new Color(0.75f, 0.74f, 0.72f), roof);
+                break;
+            }
+            case 4:
+            {   // hero: tall slim shaft with vertical ribbons, a set-back crown with a lantern and a mast
+                m.Box(p, w * 0.5f, d * 0.5f, yaw, 0f, h * 0.9f, cl, bw, fh, tint, roof);
+                m.Box(p, w * 0.36f, d * 0.36f, yaw, h * 0.9f, h, new Vector2(0, 3), 4f, fh, tint, roof);
+                m.Box(p, w * 0.2f, d * 0.2f, yaw, h, h + 6f, new Vector2(-1, -1), 1f, 1f, Color.Lerp(tint, Color.white, 0.2f), roof);
+                m.Box(p, 0.5f, 0.5f, yaw, h + 6f, h + 30f, new Vector2(-1, -1), 1f, 1f, new Color(0.8f, 0.78f, 0.76f), roof);
+                plant = false; break;
+            }
+            default: m.Box(p, w * 0.5f, d * 0.5f, yaw, 0f, h, cl, bw, fh, tint, roof); break;
+        }
+        if (plant)
+        {   // roof plant: lift motor room, water tanks, a/c boxes
+            int np = 2 + rng.Next(3);
+            for (int k = 0; k < np; k++)
+            {
+                Vector3 o = q * new Vector3(R(-w * 0.3f, w * 0.3f), 0, R(-d * 0.3f, d * 0.3f));
+                float ph = R(2f, 5.5f);
+                float tTop = kind == 1 ? top : h;
+                float sx = kind == 1 ? Mathf.Min(R(1.5f, 4f), w * 0.12f) : R(1.5f, 4.5f);
+                m.Box(p + (kind == 1 ? o * 0.35f : o), sx, R(1.5f, 3.5f), yaw, tTop, tTop + ph, new Vector2(-1, -1), 1f, 1f, plantC, plantC);
+            }
+        }
+    }
+
+    static string B05Mbare(List<Vector3> center)
+    {
+        var log = new StringBuilder();
+        b05Gran = new Dictionary<(Material, int), Material>(); b05Noise = null;
+        var back = GameObject.Find("Backdrop").transform;
+        Vector3 toSun = B05ToSun();
+        Color haze = Palette.Hex("#C8D2D2");   // = SceneryV2 mbare fog
+        // ---- Harare Kopje: granite dome 330 x 230 m, ~78 m, crowned with boulder stacks; scrub (msasa) on the gentle slopes ----
+        Vector3 kc = new Vector3(-640f, -6f, 560f);
+        float krx = 170f, krz = 118f, kh = 78f, kyaw = 24f, kseed = 4.2f;
+        System.Func<float, float, float> KH = (x, z) => B05Dome(x, z, kc, krx, krz, kh, kyaw, kseed);
+        int kn = 120;
+        var kmesh = B05Grid("MbHarareKopje", kn, kn, (i, j) => new Vector2(kc.x + (i / (kn - 1f) - 0.5f) * krx * 2.9f, kc.z + (j / (kn - 1f) - 0.5f) * krx * 2.9f), KH, kc, toSun, 22f);
+        var kmat = B05Rock("MbdKopjeGranite", Palette.Hex("#A9A196"), Palette.Hex("#4E4A44"), Palette.Hex("#9C8E7E"), Palette.Hex("#525638"), Palette.Hex("#2C321E"), kc.y + kh * 0.62f, 0.80f, 0.06f, 0.15f, haze, 0.55f, 60f, 0.25f);
+        B05Piece("Harare Kopje (granite dome)", back, kmesh, kmat, kc);
+        // boulder crown: stacks on the crest and shoulders, a balancing stack on the skyline
+        var rng = new System.Random(2603);
+        int nb = 0;
+        var kopRoot = new GameObject("Harare Kopje Boulders").transform; kopRoot.SetParent(back);
+        for (int k = 0; k < 22 && UseModel("boulder_04"); k++)
+        {
+            float a = (float)rng.NextDouble() * Mathf.PI * 2f, rr = Mathf.Sqrt((float)rng.NextDouble()) * 0.62f;
+            float yr = kyaw * Mathf.Deg2Rad;
+            float lx = Mathf.Cos(a) * rr * krx, lz = Mathf.Sin(a) * rr * krz;
+            float x = kc.x + lx * Mathf.Cos(yr) + lz * Mathf.Sin(yr), z = kc.z - lx * Mathf.Sin(yr) + lz * Mathf.Cos(yr);
+            float y = KH(x, z);
+            if (y < kc.y + kh * 0.35f) continue;
+            float sz = k < 4 ? 24f + (float)rng.NextDouble() * 10f : 12f + (float)rng.NextDouble() * 12f;
+            nb += B05Stack(new Vector3(x, y, z), sz, k == 0 ? 3 : k < 3 ? 2 : 1, rng, kopRoot, "Mbd");
+        }
+        // scrub in the cracks: bush models ×3–5 (msasa / mukwa scrub reads as dark clumps at 650 m)
+        int nbush = 0;
+        string[] bushes = { "bush_big_1", "bush_big_2", "bush_big_4", "bush_medium_1" };
+        for (int t = 0; t < 400 && nbush < 30 && UseModel("bush_big_1"); t++)
+        {
+            float x = kc.x + ((float)rng.NextDouble() - 0.5f) * krx * 2.2f, z = kc.z + ((float)rng.NextDouble() - 0.5f) * krz * 2.2f;
+            float y = KH(x, z);
+            float yx = KH(x + 4f, z) - y, yz = KH(x, z + 4f) - y;
+            float slope = Mathf.Sqrt(yx * yx + yz * yz) / 4f;
+            if (y < -1f || slope > 0.55f || y > kc.y + kh * 0.85f) continue;
+            var go = SceneryAssets.Place(bushes[nbush % 4], new Vector3(x, y - 0.6f, z), (float)rng.NextDouble() * 360f, 3.2f + (float)rng.NextDouble() * 2.2f, kopRoot);
+            if (!go) continue;
+            B05NoLod(go);
+            foreach (var r in go.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.Off;
+            nbush++;
+        }
+        log.AppendLine($"B05 Harare Kopje: granite dome {kmesh.vertexCount} verts ({krx * 2:F0}x{krz * 2:F0} m, {kh:F0} m) at ({kc.x:F0},{kc.z:F0}), {nb} boulder models in stacks (1 balancing x3), {nbush} scrub clumps, 0 primitives");
+
+        // ---- Harare CBD: 3 layers of facade-atlas towers ----
+        var atlas = B05Atlas();
+        Color glassSky = Palette.Hex("#9FB6C8");
+        var matMain = B05FacadeMat("MbdCbdMain", atlas, haze, glassSky, 250f, 1300f, 0.42f, 0.55f);
+        var matFar = B05FacadeMat("MbdCbdFar", atlas, haze, glassSky, 300f, 1300f, 0.68f, 0.8f);
+        var matNear = B05FacadeMat("MbdCbdNear", atlas, haze, glassSky, 200f, 1300f, 0.3f, 0.5f);
+        Color[] tints = { Palette.Hex("#D8CFC0"), Palette.Hex("#C9C1B2"), Palette.Hex("#BDB7AA"), Palette.Hex("#D6C6A8"), Palette.Hex("#B9BDBA"), Palette.Hex("#CDBBA0"), Palette.Hex("#E0D8C8") };
+        var crng = new System.Random(1890);
+        float CR(float a, float b) => a + (float)crng.NextDouble() * (b - a);
+        var landmarks = new List<Sv2Landmark>();
+        // main cluster (z 650–800): 4 heroes + fillers; heights peak in the middle like the real CBD (Kopje west, Avenues east)
+        var main = new B05Mesh();
+        var heroes = new (Vector3 p, float w, float d, float h, float yaw, int kind, Vector2 cl, Color tint, string name)[]
+        {
+            (new Vector3(-150f, 0, 700f), 24f, 22f, 120f, 8f, 4, new Vector2(2, 0), Palette.Hex("#D9D0BE"), "CBD hero tower (reserve bank)"),
+            (new Vector3(-40f, 0, 735f), 26f, 26f, 102f, -6f, 0, new Vector2(0, 0), Palette.Hex("#B9BDBA"), "CBD hero tower (dark glass)"),
+            (new Vector3(-270f, 0, 690f), 44f, 15f, 88f, 14f, 3, new Vector2(3, 3), Palette.Hex("#D6C6A8"), "CBD hero slab (louvres)"),
+            (new Vector3(70f, 0, 760f), 28f, 28f, 82f, -12f, 2, new Vector2(1, 2), Palette.Hex("#C9C1B2"), "CBD hero tower (pyramid crown)"),
+        };
+        foreach (var hr in heroes)
+        {
+            B05Tower(main, hr.p, hr.w, hr.d, hr.h, hr.yaw, hr.kind, hr.cl, hr.tint, crng);
+            landmarks.Add(new Sv2Landmark { name = hr.name, pos = hr.p, height = hr.h, radius = hr.w * 0.6f });
+        }
+        int nMain = heroes.Length;
+        for (int k = 0; k < 34; k++)
+        {
+            var p = new Vector3(-520f + k * 25f + CR(-8f, 8f), 0, CR(650f, 800f));
+            if (heroes.Any(hr => Vector3.Distance(hr.p, p) < hr.w * 0.5f + 22f)) continue;
+            float mid = 1f - Mathf.Clamp01(Mathf.Abs(p.x + 100f) / 420f);
+            float h = Mathf.Round(CR(20f, 40f) + mid * CR(10f, 45f));
+            int kind = crng.NextDouble() < 0.25 ? 1 : crng.NextDouble() < 0.15 ? 3 : 0;
+            B05Tower(main, p, CR(16f, 30f), CR(14f, 24f), h, CR(-12f, 12f), kind, new Vector2(crng.Next(4), crng.Next(4)), tints[crng.Next(tints.Length)], crng);
+            nMain++;
+        }
+        // a tower crane over the cluster (the reference photo has one)
+        {
+            var cp = new Vector3(-95f, 0, 760f); Color cy = Palette.Hex("#D9B23A");
+            main.Box(cp, 1.1f, 1.1f, 0f, 0f, 92f, new Vector2(-1, -1), 1f, 1f, cy, cy);
+            main.Box(cp + new Vector3(18f, 0, 0), 26f, 0.8f, 0f, 92f, 94f, new Vector2(-1, -1), 1f, 1f, cy, cy);
+            main.Box(cp + new Vector3(-9f, 0, 0), 7f, 0.9f, 0f, 90f, 93f, new Vector2(-1, -1), 1f, 1f, new Color(0.45f, 0.45f, 0.44f), cy);
+            main.Box(cp, 1.4f, 1.4f, 0f, 94f, 99f, new Vector2(-1, -1), 1f, 1f, cy, cy);
+        }
+        var mainMesh = SaveMesh(main.Build("MbCbdMain"), "MbCbdMain");
+        B05Piece("CBD Skyline (main cluster)", back, mainMesh, matMain, Vector3.zero);
+        landmarks.Add(new Sv2Landmark { name = "CBD cluster", pos = new Vector3(-110f, 0, 720f), height = 70f, radius = 200f });
+        // far band (z 1000–1250): Avenues and the northern suburbs' towers, hazed into silhouettes
+        var far = new B05Mesh(); int nFar = 0;
+        for (int k = 0; k < 40; k++)
+        {
+            var p = new Vector3(-900f + k * 42f + CR(-14f, 14f), 0, CR(1000f, 1250f));
+            float h = Mathf.Round(CR(22f, 55f) + (crng.NextDouble() < 0.2 ? CR(20f, 40f) : 0f));
+            B05Tower(far, p, CR(18f, 34f), CR(14f, 26f), h, CR(-15f, 15f), crng.NextDouble() < 0.2 ? 1 : 0, new Vector2(crng.Next(4), crng.Next(4)), tints[crng.Next(tints.Length)], crng);
+            nFar++;
+        }
+        B05Piece("CBD Skyline (far band)", back, SaveMesh(far.Build("MbCbdFar"), "MbCbdFar"), matFar, Vector3.zero);
+        // near layer (z 430–560): 4–8 storey office blocks / flats in two-tone plaster, only where well clear of the circuit
+        var near = new B05Mesh(); int nNear = 0;
+        for (int t = 0; t < 60 && nNear < 9; t++)
+        {
+            var p = new Vector3(CR(-460f, 320f), 0, CR(440f, 580f));
+            if (MinDist(p, center) < 190f) continue;
+            float h = Mathf.Round(CR(14f, 30f) / 3.6f) * 3.6f;
+            B05Tower(near, p, CR(24f, 46f), CR(12f, 18f), h, CR(-20f, 20f), 0, new Vector2(crng.Next(2) + 1, crng.Next(4)), tints[crng.Next(tints.Length)], crng);
+            nNear++;
+        }
+        if (nNear > 0) B05Piece("CBD Skyline (near blocks)", back, SaveMesh(near.Build("MbCbdNear"), "MbCbdNear"), matNear, Vector3.zero);
+        log.AppendLine($"B05 Harare CBD: {nMain} main-cluster towers (4 heroes 82-120 m + crane), {nFar} far-band towers (z 1000-1250), {nNear} near blocks; facade atlas F8, 0 primitives, 3 renderers");
+        landmarks.Add(new Sv2Landmark { name = "Harare Kopje", pos = kc, height = kh + 20f, radius = krx });
+        foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsSortMode.None))
+            if (t.name == "floodlight" && t.GetComponentInChildren<Renderer>())
+                landmarks.Add(new Sv2Landmark { name = "floodlight", pos = t.position, height = B05Bounds(t.gameObject).size.y, radius = 3f });
+        // ---- braking zones with no framed landmark: an Epworth-style balancing-rock outcrop on the Kopje Corner approach,
+        //      suburban water towers elsewhere (SAD §5.6: water tower / smoke column / tall tree) ----
+        var field = new Sv2TrackField(center, (i, side) => 12f, 220f);
+        var zones = Sv2Landmarks.Zones(field).Where(z => z.kind == "brake").ToList();
+        {   // Kopje Corner approach (arc ~1950, out of the south-west hairpin towards the S/F straight)
+            int ia = field.IndexAtArc(1950f); Vector3 ta = field.TangentAtIndex(ia);
+            zones.Add(new Sv2Zone { kind = "brake", arc = 1950f, apexArc = 2000f, turnDeg = 0f, eye = field.Point(ia) - ta * 7f + Vector3.up * 2.2f, look = ta, });
+        }
+        bool Framed(Sv2Zone z) => landmarks.Any(lm => { Sv2Landmarks.View(z, lm, out float yw, out float pt, out float ah, out _); return Mathf.Abs(yw) <= 22f && pt >= 2f && pt <= 15f && ah >= 3f; });
+        var towers = new B05Mesh(); int nTow = 0, nOut = 0;
+        Color conc = Palette.Hex("#C4BDB0"), tank = Palette.Hex("#D8D0C0"), band = Palette.Hex("#7E8A90"), rust = Palette.Hex("#8C6A50");
+        foreach (var z in zones)
+        {
+            bool outcrop = Mathf.Approximately(z.arc, 1950f);
+            if (!outcrop && Framed(z)) continue;
+            bool placed = false;
+            foreach (float dist in outcrop ? new[] { 260f, 320f, 220f, 380f } : new[] { 240f, 300f, 200f, 360f, 170f })
+            {
+                foreach (float yo in new[] { 10f, -10f, 16f, -16f, 4f, -4f, 21f, -21f })
+                {
+                    float hgt = outcrop ? 34f : 36f;
+                    var p = Sv2Landmarks.Frame(z, dist, yo, 4f, 0f, out _);
+                    if (Mathf.Abs(p.x + 25f) > 720f || Mathf.Abs(p.z - 200f) > 720f) continue;
+                    if (MinDist(p, center) < (outcrop ? 120f : 75f)) continue;
+                    if (landmarks.Any(lm => Vector3.Distance(new Vector3(lm.pos.x, 0, lm.pos.z), p) < lm.radius + (outcrop ? 70f : 120f))) continue;
+                    if (outcrop)
+                    {   // granite whaleback 70 x 50 m with a heap of boulders and a 3-high balancing stack (Chiremba / Epworth)
+                        var oc = new Vector3(p.x, -2f, p.z);
+                        System.Func<float, float, float> OH = (x, zz) => B05Dome(x, zz, oc, 38f, 27f, 12f, 30f, 8.8f);
+                        var om = B05Grid("MbEpworthOutcrop", 56, 56, (i, j) => new Vector2(oc.x + (i / 55f - 0.5f) * 110f, oc.z + (j / 55f - 0.5f) * 110f), OH, oc, toSun, 5f);
+                        B05Piece("Balancing Rocks (granite outcrop)", back, om, kmat, oc);
+                        nb += B05Stack(new Vector3(p.x, OH(p.x, p.z), p.z), 15f, 3, rng, kopRoot, "Mbd");
+                        for (int b = 0; b < 9; b++)
+                        {
+                            float a = b * 0.7f + (float)rng.NextDouble(), rr = 0.25f + (float)rng.NextDouble() * 0.55f;
+                            float x = p.x + Mathf.Cos(a) * rr * 38f, zz = p.z + Mathf.Sin(a) * rr * 27f;
+                            if (B05Boulder(new[] { "boulder_03", "boulder_04", "boulder_05", "boulder_09" }[rng.Next(4)], new Vector3(x, OH(x, zz), zz), 7f + (float)rng.NextDouble() * 7f, (float)rng.NextDouble() * 360f, 0.3f, rng.Next(3), kopRoot, "Mbd")) nb++;
+                        }
+                        landmarks.Add(new Sv2Landmark { name = "Balancing Rocks", pos = p, height = hgt, radius = 38f });
+                        nOut++;
+                    }
+                    else
+                    {   // elevated concrete water tank: column, tank with a steel band, conical cap
+                        var q0 = new Vector3(p.x, 0f, p.z);
+                        towers.Cyl(q0, 2.4f, -1f, 25f, 10, conc);
+                        towers.Cyl(q0, 4.2f, 25f, 26.5f, 12, conc, 7.6f);
+                        towers.Cyl(q0, 7.6f, 26.5f, 34f, 16, tank);
+                        towers.Cyl(q0, 7.7f, 31.5f, 32.6f, 16, band);
+                        towers.Cyl(q0, 7.6f, 34f, 37f, 16, rust, 0.6f);
+                        landmarks.Add(new Sv2Landmark { name = "water tower", pos = p, height = hgt, radius = 8f });
+                        nTow++;
+                    }
+                    placed = true; break;
+                }
+                if (placed) break;
+            }
+        }
+        // perf (A/B p95 +1.5 ms): kopje boulders + scrub static-batched, no probes
+        foreach (var r in kopRoot.GetComponentsInChildren<Renderer>()) { r.lightProbeUsage = LightProbeUsage.Off; r.reflectionProbeUsage = ReflectionProbeUsage.Off; r.receiveShadows = false; r.shadowCastingMode = ShadowCastingMode.Off; }
+        foreach (var t in kopRoot.GetComponentsInChildren<Transform>(true)) GameObjectUtility.SetStaticEditorFlags(t.gameObject, StaticEditorFlags.BatchingStatic);
+        if (nTow > 0) B05Piece("Water Towers", back, SaveMesh(towers.Build("MbWaterTowers"), "MbWaterTowers"), matNear, Vector3.zero);
+        log.AppendLine($"B05 Mbare sightlines: {nOut} balancing-rock outcrop (Kopje Corner approach), {nTow} water towers for braking zones with no framed landmark");
+        log.Append(B05Audit("mbare", center, landmarks));
+        return log.ToString();
+    }
+
+    static string B05Audit(string id, List<Vector3> center, List<Sv2Landmark> lms)
+    {
+        var f = new Sv2TrackField(center, (i, side) => 12f, 220f);
+        var zones = Sv2Landmarks.Zones(f);
+        return $"B05 {id} " + Sv2Landmarks.Audit(zones, lms);
+    }
+
+    // Savanna: hero granite kopjes framed from the braking zones + two escarpment rings (near 1.15 km, far 2.0 km)
+    static string B05Savanna(Transform scenery, List<Vector3> center, List<Vector3> tangents, float keepOut)
+    {
+        var log = new StringBuilder();
+        if (b05Gran == null) b05Gran = new Dictionary<(Material, int), Material>();
+        b05Noise = null;
+        var root = new GameObject("Backdrop (B05)").transform;
+        Vector3 toSun = B05ToSun();
+        Color haze = Palette.Hex("#CAD4D2");   // = SceneryV2 savanna fog
+        // ---- escarpment rings ----
+        System.Func<float, float, float> Ring(float r0, float rc, float r1, float hBase, float hMin, float hMax, float seed, float y0)
+        {
+            return (x, z) =>
+            {
+                float r = Mathf.Sqrt(x * x + z * z), th = Mathf.Atan2(z, x);
+                float cx = Mathf.Cos(th) * 3f, cz = Mathf.Sin(th) * 3f;   // seamless around the ring
+                float crest = hMin + (hMax - hMin) * Mathf.Pow(B05Fbm(cx + seed, cz, 4, seed), 1.4f) * 1.6f;
+                crest += hBase * B05Ridged(cx * 4f, cz * 4f + seed, 4, seed);
+                crest *= 0.45f + 0.55f * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.3f, 0.62f, B05Fbm(cx * 0.6f - seed, cz * 0.6f, 2, seed * 2f)));   // saddles / gaps
+                float rcj = rc + (B05Fbm(cx * 1.5f, cz * 1.5f + seed, 3, seed) - 0.5f) * (r1 - r0) * 0.4f;
+                float u = r < rcj ? Mathf.InverseLerp(r0, rcj, r) : 1f - Mathf.InverseLerp(rcj, r1, r) * 0.75f;
+                float prof = r < rcj ? Mathf.Pow(Mathf.SmoothStep(0f, 1f, u), 1.7f) : u;
+                float spur = (B05Ridged(x * 0.004f + seed, z * 0.004f, 3, seed) - 0.4f) * crest * 0.25f * Mathf.Clamp01(prof * 2f);
+                return y0 + (crest * prof + spur) * (r > r1 * 0.995f ? 0.2f : 1f);
+            };
+        }
+        int nu = 420;
+        System.Func<int, int, Vector2> Polar(float r0, float r1, int nv) => (i, j) =>
+        {
+            float th = i / (nu - 1f) * Mathf.PI * 2f; float r = Mathf.Lerp(r0, r1, j / (nv - 1f));
+            return new Vector2(Mathf.Cos(th) * r, Mathf.Sin(th) * r);
+        };
+        var nearH = Ring(760f, 1100f, 1450f, 45f, 70f, 150f, 3.1f, 6f);
+        var farH = Ring(1650f, 2050f, 2500f, 70f, 120f, 270f, 7.7f, 10f);
+        var nearMesh = B05Grid("SvEscarpmentNear", nu, 18, Polar(760f, 1450f, 18), nearH, Vector3.zero, toSun, 60f);
+        var farMesh = B05Grid("SvEscarpmentFar", nu, 12, Polar(1650f, 2500f, 12), farH, Vector3.zero, toSun, 90f);
+        // bush-covered highveld ridges with granite on the steep faces; value bands: near darker, far paler and bluer (hwange_landscape)
+        var nearMat = B05Rock("SvdEscarpmentNear", Palette.Hex("#8F887C"), Palette.Hex("#4A4640"), Palette.Hex("#857C6E"), Palette.Hex("#4F5639"), Palette.Hex("#2B3122"), 2000f, 0.66f, 0.03f, 0.05f, haze, 0.66f, 260f, 0.35f);
+        var farMat = B05Rock("SvdEscarpmentFar", Palette.Hex("#8C8A84"), Palette.Hex("#4E4D4C"), Palette.Hex("#807C74"), Palette.Hex("#4C5544"), Palette.Hex("#2F3630"), 2000f, 0.64f, 0.03f, 0.05f, Color.Lerp(haze, Palette.Hex("#AFC2D2"), 0.5f), 0.8f, 400f, 0.45f);
+        nearMat.SetFloat("_Ambient", 0.8f); farMat.SetFloat("_Ambient", 0.85f);
+        B05Piece("Escarpment (near, 1.2 km)", root, nearMesh, nearMat, Vector3.zero);
+        B05Piece("Escarpment (far, 2 km)", root, farMesh, farMat, Vector3.zero);
+        log.AppendLine($"B05 Savanna horizon: 26 sphere 'mountains' removed; escarpment rings near (r 760-1450, crest 1.1 km, {nearMesh.vertexCount} verts) + far (r 1650-2500, {farMesh.vertexCount} verts), fog share 0.66 / 0.80");
+
+        // ---- hero kopjes: framed from braking zones (Sv2Landmarks.Frame), 40–70 m, granite dome + boulder crown + candelabra/bush ----
+        var field = new Sv2TrackField(center, (i, side) => 12f, 220f);
+        var zones = Sv2Landmarks.Zones(field);
+        var arcs = new List<float> { 0f }; for (int i = 1; i < center.Count; i++) arcs.Add(arcs[i - 1] + Vector3.Distance(center[i - 1], center[i]));
+        Vector3 AtArc(float s, float right)
+        {
+            int i = 0; while (i < arcs.Count - 1 && arcs[i] < s) i++;
+            return center[i] + Vector3.Cross(Vector3.up, tangents[i]).normalized * right;
+        }
+        // WL1 moments (WildlifeSpawner SV-*): keep the herds off the rocks
+        var wild = new List<Vector3> { AtArc(700, 140), AtArc(950, 110), AtArc(350, 170), AtArc(500, 210), AtArc(820, 150), AtArc(1080, 130), AtArc(1110, 150) };
+        { int i = 0; while (i < arcs.Count - 1 && arcs[i] < 150f) i++; wild.Add(center[i] + tangents[i].normalized * 135f); }
+        var rng = new System.Random(3307);
+        var kops = new List<(Vector3 c, float rx, float h)>();
+        var lms = new List<Sv2Landmark>();
+        int nb = 0, nveg = 0;
+        var kroot = new GameObject("Granite Kopjes").transform; kroot.SetParent(root);
+        // bare grey-pink granite (Matobo / Epworth), dark bush only on the flats at the foot
+        var kmat = B05Rock("SvdKopjeGranite", Palette.Hex("#8C8379"), Palette.Hex("#3E3A35"), Palette.Hex("#8A7C6E"), Palette.Hex("#56603A"), Palette.Hex("#2E3622"), 4f, 0.93f, 0.12f, 0.25f, haze, 0.4f, 20f, 0.1f);
+        kmat.SetFloat("_Ambient", 1.1f); kmat.SetFloat("_Bump", 4f);   // shade side reads as grey granite, not a black blob, at 20-60 m
+        foreach (var z in zones.Where(z => z.kind == "brake"))
+        {
+            bool framed = false;
+            foreach (var k0 in kops)
+            {
+                Sv2Landmarks.View(z, new Sv2Landmark { pos = k0.c, height = k0.h, radius = k0.rx }, out float yw, out float pt, out float ah, out _);
+                if (Mathf.Abs(yw) <= 22f && pt >= 2f && pt <= 15f && ah >= 3f) framed = true;
+            }
+            if (framed) continue;
+            bool placed = false;
+            foreach (float dist in new[] { 300f, 360f, 250f, 420f, 220f })
+            {
+                foreach (float yo in new[] { 12f, -12f, 18f, -18f, 6f, -6f })
+                {
+                    float hk = 40f + (float)rng.NextDouble() * 22f;
+                    float pitch = Mathf.Atan2(hk * 0.6f - 2.2f, dist) * Mathf.Rad2Deg;
+                    var p = Sv2Landmarks.Frame(z, dist, yo, pitch, 0f, out _);
+                    float rx = hk * 1.25f;
+                    if (Mathf.Abs(p.x) > 720f || Mathf.Abs(p.z) > 720f) continue;
+                    if (MinDist(p, center) < keepOut + rx * 1.3f + 25f) continue;
+                    if (wild.Any(w => Vector3.Distance(new Vector3(w.x, 0, w.z), p) < rx * 1.3f + 45f)) continue;
+                    if (kops.Any(k1 => Vector3.Distance(k1.c, p) < k1.rx + rx + 120f)) continue;
+                    kops.Add((p, rx, hk)); placed = true; break;
+                }
+                if (placed) break;
+            }
+        }
+        string[] bk = { "boulder_03", "boulder_04", "boulder_05", "boulder_09" };
+        for (int q = 0; q < kops.Count; q++)
+        {
+            var (c, rx, hk) = kops[q];
+            float domeH = hk * 0.62f, seed = 11f + q * 3.3f, yaw = (float)rng.NextDouble() * 180f;
+            rx = hk * 1.0f;
+            var cc = new Vector3(c.x, -3f, c.z);
+            System.Func<float, float, float> KH = (x, zz) => B05Dome(x, zz, cc, rx, rx * 0.72f, domeH, yaw, seed);
+            var mesh = B05Grid($"SvKopje{q}", 64, 64, (i, j) => new Vector2(cc.x + (i / 63f - 0.5f) * rx * 2.9f, cc.z + (j / 63f - 0.5f) * rx * 2.9f), KH, cc, toSun, 8f);
+            B05Piece($"Kopje {q} (granite dome)", kroot, mesh, kmat, cc);
+            // crown: a heap of big half-buried boulders on the crest and flanks (the kopje's lumpy outline), one balancing pair
+            int cnt = 9 + rng.Next(4);
+            for (int b = 0; b < cnt && UseModel("boulder_04"); b++)
+            {
+                float a = (float)rng.NextDouble() * Mathf.PI * 2f, rr = b == 0 ? 0.08f : 0.15f + (float)rng.NextDouble() * 0.6f;
+                float x = c.x + Mathf.Cos(a) * rr * rx, zz = c.z + Mathf.Sin(a) * rr * rx * 0.72f;
+                float y = KH(x, zz);
+                float sz = b == 0 ? hk * 0.38f : hk * (0.22f + (float)rng.NextDouble() * 0.2f) * (1.1f - rr * 0.6f);
+                if (b == 0) nb += B05Stack(new Vector3(x, y, zz), sz, 2, rng, kroot, "Svd");
+                else { if (B05Boulder(bk[rng.Next(4)], new Vector3(x, y, zz), sz, (float)rng.NextDouble() * 360f, 0.35f, rng.Next(3), kroot, "Svd")) nb++; }
+            }
+            // candelabra + bush in the cracks, dry-grass skirt at the foot
+            for (int v = 0; v < 14; v++)
+            {
+                float a = (float)rng.NextDouble() * Mathf.PI * 2f, rr = 0.35f + (float)rng.NextDouble() * 0.75f;
+                float x = c.x + Mathf.Cos(a) * rr * rx, zz = c.z + Mathf.Sin(a) * rr * rx * 0.72f;
+                float y = Mathf.Max(0f, KH(x, zz));
+                string key = v < 3 ? "candelabra" : v % 2 == 0 ? "bush_big_2" : "bush_medium_3";
+                if (!UseModel(key)) continue;
+                var go = SceneryAssets.Place(key, new Vector3(x, y - 0.3f, zz), (float)rng.NextDouble() * 360f, v < 3 ? 0.9f + (float)rng.NextDouble() * 0.3f : 1.2f + (float)rng.NextDouble() * 1.2f, kroot);
+                if (go) { B05NoLod(go); nveg++; }
+            }
+            lms.Add(new Sv2Landmark { name = $"Kopje {q}", pos = c, height = hk, radius = rx });
+        }
+        log.AppendLine($"B05 Savanna kopjes: {kops.Count} granite kopjes (40-62 m) framed from {zones.Count(z => z.kind == "brake")} braking zones, {nb} boulder models, {nveg} candelabra/bushes; " +
+                       string.Join(" ", kops.Select(k => $"({k.c.x:F0},{k.c.z:F0} h{k.h:F0})")));
+        // existing baobabs as landmarks too (start-grid trio)
+        foreach (Transform t in scenery.GetComponentsInChildren<Transform>()) if (t.name == "baobab") lms.Add(new Sv2Landmark { name = "baobab", pos = t.position, height = 18f, radius = 6f });
+        log.Append(B05Audit("savanna", center, lms));
+        return log.ToString();
+    }
 }
 
 // ================= SceneryAssets (inlined from AgentScripts/Staging/Scenery/SceneryAssets.cs: script run compiles one file) =================
@@ -8669,7 +9294,7 @@ public static class SceneryV2
                 g = new Sv2GroundSettings { centre = Vector2.zero, size = 1800f, amp = 6f, wavelength = 260f, ridged = 0.15f, flatBeyond = 3f, blend = 40f,
                                             rimStart = 560f, rimHeight = 55f, vegCover = 0.6f, vegScale = 110f, wearWidth = 9f, seed = 1957 },
                 pal = new Sv2GroundPalette { soil = Hex("#A8643A"), soilAlt = Hex("#B08A58"), vegetation = Hex("#A88C4C"), wear = Hex("#8A4A2A"), rock = Hex("#8A8378"), macroTint = 0.18f },
-                detailSet = "grass_dry", albedoScale = 0.72f, oldGround = new[] { "Savanna Ground" }, skipRoots = new[] { "Mountain" }, pinNames = new string[0],
+                detailSet = "grass_dry", albedoScale = 0.72f, oldGround = new[] { "Savanna Ground" }, skipRoots = new[] { "Mountain", "Backdrop (B05)" }, pinNames = new string[0],
                 fog = Hex("#CAD4D2"), fogDensity = 0.0016f, grassKeys = new[] { "dry_grass", "grass_yellow", "grass_mid" }
             };
             case "mbare": return new Cfg
@@ -9177,4 +9802,162 @@ public static class SceneryV2
         return Apply(id) + "\n" + Haze(id);
     }
     public static string Report() => string.Join("\n", lastReport.Values);
+}
+
+// B05: staged SceneryV2 Sv2Landmarks (AgentScripts/Staging/SceneryV2/Runtime/Sv2Landmarks.cs), pasted without usings.
+// SceneryV2 — landmark placement and sightline checks (docs/SCENERY_ART_DIRECTION.md §6.4).
+// 1. Finds braking zones from the centreline (heading change over the next 80 m).
+// 2. Frames a landmark from a braking zone: "put it N metres away, X° off the driver's line of sight, so it sits in the
+//    upper third of the frame" — the landmark becomes the aiming point / reward for the corner.
+// 3. Audits: for every braking zone and long straight, which landmarks are in the chase camera's view cone and
+//    whether something blocks them (a ray test against colliders, or a caller-supplied blocker function).
+// Usings are a subset of BuildScene.cs.
+
+public struct Sv2Zone
+{
+    public string kind;     // "brake" or "straight"
+    public float arc;       // braking point (brake) or start (straight), metres along the lap
+    public float apexArc;   // apex (brake) or end (straight)
+    public float turnDeg;   // signed heading change through the corner (+ right)
+    public Vector3 eye;     // chase-camera eye at the zone start
+    public Vector3 look;    // look direction (unit, horizontal)
+}
+
+public struct Sv2Landmark
+{
+    public string name;
+    public Vector3 pos;      // base position
+    public float height;     // visible height (m) — the aim point is pos + up * height * 0.6
+    public float radius;     // footprint radius, for keep-out and for the angular size report
+}
+
+public static class Sv2Landmarks
+{
+    /// Braking zones: points where the heading turns by ≥ minTurnDeg within `window` metres. The braking point is
+    /// `lead` metres before the place where the turn starts. Straights: runs ≥ minStraight with |turn| < 6° per 80 m.
+    public static List<Sv2Zone> Zones(Sv2TrackField f, float minTurnDeg = 45f, float window = 80f, float lead = 90f,
+                                      float minStraight = 250f, float eyeHeight = 2.2f, float step = 5f)
+    {
+        var res = new List<Sv2Zone>();
+        float L = f.Length;
+        int nS = Mathf.CeilToInt(L / step);
+        var turn = new float[nS];
+        for (int k = 0; k < nS; k++) turn[k] = f.TurnAhead(f.IndexAtArc(k * step), window);
+
+        // corners: local maxima of |turn| above the threshold, at least `window` apart
+        float lastApex = -1e9f;
+        for (int k = 0; k < nS; k++)
+        {
+            float a = Mathf.Abs(turn[k]);
+            if (a < minTurnDeg) continue;
+            if (a < Mathf.Abs(turn[(k - 1 + nS) % nS]) || a < Mathf.Abs(turn[(k + 1) % nS])) continue;
+            float s = k * step;
+            if (s - lastApex < window) continue;
+            lastApex = s;
+            float brake = s - lead;
+            res.Add(Make(f, "brake", brake, s + window * 0.5f, turn[k], eyeHeight));
+        }
+        // straights
+        float runStart = -1;
+        for (int k = 0; k <= nS; k++)
+        {
+            bool straight = k < nS && Mathf.Abs(turn[k]) < 6f;
+            if (straight && runStart < 0) runStart = k * step;
+            if (!straight && runStart >= 0)
+            {
+                float len = k * step - runStart;
+                if (len >= minStraight) res.Add(Make(f, "straight", runStart, k * step, 0, eyeHeight));
+                runStart = -1;
+            }
+        }
+        res.Sort((x, y) => x.arc.CompareTo(y.arc));
+        return res;
+    }
+
+    static Sv2Zone Make(Sv2TrackField f, string kind, float arc, float apex, float turn, float eyeH)
+    {
+        int i = f.IndexAtArc(arc);
+        Vector3 t = f.TangentAtIndex(i);
+        // chase camera ≈ 7 m behind, eyeH up; looking along the road, yawed ~1/3 into the coming corner
+        Vector3 look = Quaternion.Euler(0, turn / 3f, 0) * t;
+        return new Sv2Zone { kind = kind, arc = arc, apexArc = apex, turnDeg = turn, eye = f.Point(i) - t * 7f + Vector3.up * eyeH, look = look.normalized };
+    }
+
+    /// Where to put a landmark so that, seen from `zone`, it sits `yawOffDeg` left/right of the look direction and its
+    /// top lands `pitchDeg` above the horizon at distance `dist`. Returns the base position (y = groundY) and the height
+    /// it needs to reach that pitch: h = eye.y + tan(pitch) × dist − groundY.
+    public static Vector3 Frame(Sv2Zone zone, float dist, float yawOffDeg, float pitchDeg, float groundY, out float neededHeight)
+    {
+        Vector3 dir = Quaternion.Euler(0, yawOffDeg, 0) * zone.look;
+        Vector3 p = zone.eye + dir * dist; p.y = groundY;
+        neededHeight = zone.eye.y + Mathf.Tan(pitchDeg * Mathf.Deg2Rad) * dist - groundY;
+        return p;
+    }
+
+    /// Angular position of a landmark in the zone's view: yaw (deg, + right), pitch of its aim point, angular height.
+    public static void View(Sv2Zone z, Sv2Landmark lm, out float yaw, out float pitch, out float angularHeight, out float dist)
+    {
+        Vector3 aim = lm.pos + Vector3.up * lm.height * 0.6f;
+        Vector3 d = aim - z.eye;
+        Vector3 flat = new Vector3(d.x, 0, d.z);
+        dist = flat.magnitude;
+        yaw = Vector3.SignedAngle(z.look, flat, Vector3.up);
+        pitch = Mathf.Atan2(d.y, Mathf.Max(0.01f, dist)) * Mathf.Rad2Deg;
+        angularHeight = Mathf.Atan2(lm.height, Mathf.Max(0.01f, dist)) * Mathf.Rad2Deg;
+    }
+
+    /// true if the segment eye → landmark aim point is clear. `blocked` may be null; then Physics.Raycast is used against
+    /// `mask` (the scene must have colliders on the blockers — the dressing has none, so pass a function that tests
+    /// placed footprints, e.g. Sv2Occupancy, or bake temporary box colliders before the audit).
+    public static bool Clear(Sv2Zone z, Sv2Landmark lm, System.Func<Vector3, Vector3, bool> blocked = null, int mask = ~0)
+    {
+        Vector3 aim = lm.pos + Vector3.up * lm.height * 0.6f;
+        if (blocked != null) return !blocked(z.eye, aim);
+        Vector3 d = aim - z.eye;
+        return !Physics.Raycast(z.eye, d.normalized, d.magnitude - lm.radius, mask, QueryTriggerInteraction.Ignore);
+    }
+
+    /// Occupancy-based blocker: anything taller than the sight ray at its position blocks. `heightOf` maps a footprint
+    /// radius to a height (trees ≈ 3 × radius, buildings their real height).
+    public static System.Func<Vector3, Vector3, bool> OccupancyBlocker(Sv2Occupancy occ, System.Func<float, float> heightOf, float step = 6f)
+    {
+        return (a, b) =>
+        {
+            Vector3 d = b - a; float len = new Vector3(d.x, 0, d.z).magnitude;
+            for (float t = 12f; t < len - 10f; t += step)   // ignore the first 12 m (the car) and the landmark itself
+            {
+                Vector3 p = a + d * (t / len);
+                foreach (var o in occ.Near(p, 6f)) if (heightOf(o.z) > p.y) return true;
+            }
+            return false;
+        };
+    }
+
+    /// Build-log table: per zone, every landmark inside the horizontal FOV, its yaw/pitch, angular size and whether
+    /// it is clear. Rule of thumb (doc §2.5): each braking zone should see ≥ 1 landmark at |yaw| ≤ 25°, pitch 2–15°,
+    /// angular height ≥ 3°.
+    public static string Audit(List<Sv2Zone> zones, IList<Sv2Landmark> lms, System.Func<Vector3, Vector3, bool> blocked = null,
+                               float hFov = 75f)
+    {
+        var sb = new System.Text.StringBuilder();
+        int good = 0, brakeZones = 0;
+        foreach (var z in zones)
+        {
+            if (z.kind == "brake") brakeZones++;
+            bool ok = false;
+            sb.Append($"  {z.kind,-8} arc {z.arc,6:F0} turn {z.turnDeg,5:F0}°: ");
+            foreach (var lm in lms)
+            {
+                View(z, lm, out float yaw, out float pitch, out float ah, out float dist);
+                if (Mathf.Abs(yaw) > hFov * 0.5f) continue;
+                bool clear = Clear(z, lm, blocked);
+                sb.Append($"[{lm.name} yaw {yaw:F0} pitch {pitch:F1} size {ah:F1}° {dist:F0} m {(clear ? "clear" : "BLOCKED")}] ");
+                if (clear && Mathf.Abs(yaw) <= 25f && pitch >= 2f && pitch <= 15f && ah >= 3f) ok = true;
+            }
+            if (z.kind == "brake" && ok) good++;
+            sb.AppendLine(ok ? "" : " — no framed landmark");
+        }
+        sb.Insert(0, $"landmark audit: {good}/{brakeZones} braking zones frame a landmark\n");
+        return sb.ToString();
+    }
 }
