@@ -270,7 +270,7 @@ public static class VerifyQuickWins
                 }
                 bool clear = !Physics.Linecast(cam.transform.position, r.transform.position + Vector3.up * (tags.height * 0.6f), out var hit, ~0, QueryTriggerInteraction.Ignore)
                              || (hit.collider && hit.collider.attachedRigidbody);
-                if (sp.z > 0f && dist >= tags.minDistance + 0.5f && dist <= 55f && clear
+                if (sp.z > 0f && dist >= tags.minDistance + 0.5f && dist <= 55f && clear && !tags.DeclutteredAt(i)   // R2: a tag under a nearer car's tag is hidden on purpose
                     && sp.x > 0f && sp.x < Screen.width && sp.y > 0f && sp.y < Screen.height) { expect++; if (vis) expectMet++; }
             }
         }
