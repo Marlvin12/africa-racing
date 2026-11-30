@@ -2280,6 +2280,24 @@ public static class BuildScene
     static Mesh mbCube, mbCyl, mbSph, mbCone, mbSphS;
     static Dictionary<string, Dictionary<string, int>> mbCounts;
 
+    // B09: window openings of the N1b tin_house in its placed frame (front = +Z), measured from the first capture; the brick shop front z
+    static readonly (Vector3 c, float w, float h, float yaw)[] B9TinWindows = {
+        (new Vector3(-2.08f, 1.84f, 2.97f), 1.45f, 0.9f, 0f),   // front pair of panes, left of the door
+        (new Vector3(2.09f, 1.85f, 2.97f), 0.8f, 1.08f, 0f) };  // front single window, right of the door
+    const float B9ShopFront = 3.78f;
+    const bool B9BarsOnTin = false;
+    static readonly Color B9DuraTint = new Color(0.86f, 0.86f, 0.86f);   // sunlit panels clipped to white at the Mbare exposure
+
+    // B09: raise a placed model's LOD cull height (far yard/filler trees drop sooner); keeps the LOD heights descending
+    static void B9Cull(GameObject go, float c)
+    {
+        var g = go ? go.GetComponent<LODGroup>() : null; if (!g) return;
+        var l = g.GetLODs(); if (l.Length == 0) return;
+        l[l.Length - 1].screenRelativeTransitionHeight = Mathf.Max(c, l[l.Length - 1].screenRelativeTransitionHeight);
+        for (int i = l.Length - 2; i >= 0; i--) l[i].screenRelativeTransitionHeight = Mathf.Max(l[i].screenRelativeTransitionHeight, l[i + 1].screenRelativeTransitionHeight + 0.02f);
+        g.SetLODs(l);
+    }
+
     static void MbCount(string sector, string kind, int k = 1)
     {
         if (!mbCounts.TryGetValue(sector, out var d)) mbCounts[sector] = d = new Dictionary<string, int>();
@@ -2549,6 +2567,125 @@ public static class BuildScene
         Color Livery() { double r = rng.NextDouble(); return r < 0.6 ? Palette.Mbare.LanePaint : r < 0.75 ? Palette.Mbare.KombiBlue : r < 0.85 ? Palette.Mbare.TarpGreen : r < 0.95 ? Palette.ZimYellow : Palette.Mbare.TarpRed; }
         Color[] wallCols = { Palette.Mbare.PlasterOchre, Palette.Mbare.PlasterTerracotta, Palette.Mbare.PlasterMint };
 
+        // ---------- B09: township plots (durawall, steel gates, burglar bars), petal carpets, painted shop signs ----------
+        Texture2D Weathered(string name, Color c, float amt) => Tex(name, 64, 128, (x, y) =>
+        {
+            Color b = Noise(x, y, c, amt, 6f, false);
+            float g = Mathf.Clamp01(1f - y / 34f);                      // rain-splash dirt band at the foot (v 0 = bottom)
+            float run = Mathf.PerlinNoise(x * 0.45f, 3.3f) > 0.62f ? Mathf.Clamp01((y - 96f) / 32f) * 0.18f : 0f;   // runs under the coping
+            return Color.Lerp(b, b * new Color(0.62f, 0.52f, 0.44f), g * 0.55f + run);
+        });
+        var mDura = MbdMat("MbdDurawall", B9DuraTint, Weathered("MbdDurawallTex", Palette.Hex("#8F897F"), 0.10f), 0.12f);
+        var mDuraPost = MbdMat("MbdDurawallPost", Color.white, Weathered("MbdDurawallPostTex", Palette.Hex("#857F75"), 0.08f), 0.12f);
+        Material[] duraPaint = {
+            MbdMat("MbdDurawallCream", B9DuraTint, Weathered("MbdDurawallCreamTex", Palette.Hex("#A69B81"), 0.08f), 0.12f),
+            MbdMat("MbdDurawallOchre", B9DuraTint, Weathered("MbdDurawallOchreTex", Palette.Hex("#A57D4A"), 0.08f), 0.12f),
+            MbdMat("MbdDurawallPink", B9DuraTint, Weathered("MbdDurawallPinkTex", Palette.Hex("#A6756E"), 0.08f), 0.12f),
+            MbdMat("MbdDurawallSky", B9DuraTint, Weathered("MbdDurawallSkyTex", Palette.Hex("#80959C"), 0.08f), 0.12f) };
+        Material[] gateCols = { MbdMat("MbdGateBlack", Palette.Hex("#1E1F21"), null, 0.35f), MbdMat("MbdGateGreen", Palette.Hex("#2F4A36"), null, 0.35f),
+                                MbdMat("MbdGateMaroon", Palette.Hex("#5A2626"), null, 0.35f), MbdMat("MbdGateSlate", Palette.Hex("#3E4A56"), null, 0.35f) };
+        var mBars = MbdMat("MbdBurglarBars", Palette.Hex("#26282A"), null, 0.3f);
+        Texture2D CampaignTex(string src, string file, bool clamp)
+        {
+            const string dir = "Assets/SunscarRun/Art/Textures/Campaign";
+            string dst = dir + "/" + file;
+            if (!File.Exists(dst)) { if (!File.Exists(src)) throw new System.Exception("B09 texture missing: " + src); Directory.CreateDirectory(dir); File.Copy(src, dst); AssetDatabase.ImportAsset(dst, ImportAssetOptions.ForceSynchronousImport); }
+            var ti = (TextureImporter)AssetImporter.GetAtPath(dst);
+            var wrap = clamp ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
+            if (ti && (!ti.alphaIsTransparency || ti.wrapMode != wrap || ti.anisoLevel != 4 || !ti.mipmapEnabled))
+            { ti.textureType = TextureImporterType.Default; ti.sRGBTexture = true; ti.alphaIsTransparency = true; ti.mipmapEnabled = true; ti.wrapMode = wrap; ti.anisoLevel = 4; ti.SaveAndReimport(); }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(dst);
+        }
+        // A058: soft-edged petal carpet (generated from the F8 scatter by AgentScripts/Staging/B09/petal_carpet.py), transparent, no shadows
+        var mPetal = MbdMat("MbdPetalCarpet", Color.white, CampaignTex("Assets/SunscarRun/Art/Textures/Campaign/jacaranda_petal_carpet_1024.png", "jacaranda_petal_carpet_1024.png", true), 0.05f);
+        mPetal.SetFloat("_Surface", 1f); mPetal.SetFloat("_Blend", 0f); mPetal.SetFloat("_ZWrite", 0f);
+        mPetal.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha); mPetal.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        mPetal.SetFloat("_SrcBlendAlpha", 1f); mPetal.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        mPetal.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); mPetal.SetOverrideTag("RenderType", "Transparent"); mPetal.renderQueue = 3000;
+        mPetal.SetShaderPassEnabled("ShadowCaster", false); EditorUtility.SetDirty(mPetal);
+        Mesh petalQuad;
+        {
+            var pq = new Mesh { name = "MbdPetalQuad" };
+            pq.SetVertices(new List<Vector3> { new Vector3(-0.5f, 0, -0.5f), new Vector3(0.5f, 0, -0.5f), new Vector3(-0.5f, 0, 0.5f), new Vector3(0.5f, 0, 0.5f) });
+            pq.SetUVs(0, new List<Vector2> { new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 1), new Vector2(1, 1) });
+            pq.SetTriangles(new[] { 0, 2, 1, 1, 2, 3 }, 0); pq.SetNormals(Enumerable.Repeat(Vector3.up, 4).ToList()); pq.RecalculateBounds();
+            petalQuad = SaveMesh(pq, "MbdPetalQuad");
+        }
+        // A061: painted corrugated tuckshop signboards (F7b, fictional, Shona/English)
+        string[] kioskSigns = { "kiosk_sign_1_mai_tuckshop_1024x384.png", "kiosk_sign_2_fresh_barber_1024x384.png", "kiosk_sign_3_phone_repairs_1024x384.png", "kiosk_sign_4_sadza_stew_1024x384.png" };
+        Mesh signQuad;   // vertical quad, front = +z, reads left-to-right from +z
+        {
+            var sq = new Mesh { name = "MbdSignQuad" };
+            sq.SetVertices(new List<Vector3> { new Vector3(0.5f, -0.5f, 0), new Vector3(-0.5f, -0.5f, 0), new Vector3(0.5f, 0.5f, 0), new Vector3(-0.5f, 0.5f, 0) });
+            sq.SetUVs(0, new List<Vector2> { new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 1), new Vector2(1, 1) });
+            sq.SetTriangles(new[] { 0, 2, 1, 1, 2, 3 }, 0); sq.SetNormals(Enumerable.Repeat(Vector3.forward, 4).ToList()); sq.RecalculateBounds();
+            signQuad = SaveMesh(sq, "MbdSignQuad");
+        }
+        void SignBoard(Material sm, Vector3 c, float w, float h)
+        {
+            P(mGalv, mbCube, c + new Vector3(0, 0, -0.03f), new Vector3(w + 0.08f, h + 0.08f, 0.04f));   // galvanised backing sheet
+            P(sm, signQuad, c + new Vector3(0, 0, 0.0f), new Vector3(w, h, 1f));
+        }
+        Material SignMat(int k) => MbdMat("MbdKioskSign" + (k + 1), Color.white, CampaignTex("HDStaging/campaign/signage_f7b/" + kioskSigns[k], kioskSigns[k], true), 0.25f);
+        var b9Occ = new List<(Vector3 p, float r)>();   // B09: building footprints trees must not stand in
+        bool Occupied(Vector3 p, float pad) { foreach (var o in b9Occ) { Vector3 d = p - o.p; d.y = 0; if (d.magnitude < o.r + pad) return true; } return false; }
+        // trees from the N1b roles (pass a running index so neighbours differ); cull = minimum LOD cull height, 0 = spec default
+        // B09: a model tree whose low branches cross the keep-out is walked outward (away from the nearest centreline sample) up to 4 × 1.5 m
+        GameObject SeatOut(GameObject go)
+        {
+            if (!go) return null;
+            int nb = 0; float bd = float.MaxValue; Vector3 p0 = go.transform.position;
+            for (int i = 0; i < n; i++) { Vector3 dd = p0 - center[i]; dd.y = 0; if (dd.sqrMagnitude < bd) { bd = dd.sqrMagnitude; nb = i; } }
+            Vector3 away = p0 - center[nb]; away.y = 0; away.Normalize();
+            for (int t = 0; t < 4 && SceneryAssets.KeepOutViolations(go, Clear, 3.2f) > 0; t++) go.transform.position += away * 1.5f;
+            if (SceneryAssets.KeepOutViolations(go, Clear, 3.2f) > 0) { Object.DestroyImmediate(go); skipped++; return null; }
+            return go;
+        }
+        GameObject RoleTree(string role, Vector3 pos, int idx, float minClear, float cull = 0f, bool shadows = true)
+        {
+            if (Clear(pos) < minClear || Occupied(pos, 1.2f)) { skipped++; return null; }
+            var go = SeatOut(RealismAssets.Place(role, pos, 0f, rng, idx, models));
+            if (!go) return null;
+            modelCount++; ModelCheck(go, 3.2f);
+            if (cull > 0f) B9Cull(go, cull);
+            if (!shadows) foreach (var r in go.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.Off;
+            return go;
+        }
+        // precast-panel durawall from a to b (local plot frame): posts every ~2.4 m, 1.8 m panels; some plots paint theirs
+        void Durawall(Vector3 a, Vector3 b, int hk)
+        {
+            Vector3 d = b - a; d.y = 0; float len = d.magnitude; if (len < 0.6f) return;
+            Vector3 u = d / len; var rot = Quaternion.LookRotation(u);
+            int bays = Mathf.Max(1, Mathf.RoundToInt(len / 2.4f)); float bl = len / bays;
+            var pm = hk % 3 == 1 ? duraPaint[(hk / 3) % duraPaint.Length] : mDura;
+            for (int q = 0; q <= bays; q++) P(mDuraPost, mbCube, a + u * (q * bl) + Vector3.up * 1.0f, new Vector3(0.2f, 2.0f, 0.2f), rot);
+            for (int q = 0; q < bays; q++)
+            {
+                P(pm, mbCube, a + u * ((q + 0.5f) * bl) + Vector3.up * 0.9f, new Vector3(0.07f, 1.8f, bl - 0.18f), rot);
+                P(mDuraPost, mbCube, a + u * ((q + 0.5f) * bl) + Vector3.up * 1.82f, new Vector3(0.12f, 0.06f, bl - 0.18f), rot);   // coping lip
+            }
+        }
+        // swing gate: frame, sheet lower half, vertical bars with a mid rail, gate pillars
+        void Gate(Vector3 c, float w, int hk)
+        {
+            var gm = gateCols[hk % gateCols.Length];
+            P(gm, mbCube, c + new Vector3(0, 1.72f, 0), new Vector3(w, 0.06f, 0.06f));
+            P(gm, mbCube, c + new Vector3(0, 0.1f, 0), new Vector3(w, 0.06f, 0.06f));
+            P(gm, mbCube, c + new Vector3(0, 0.92f, 0), new Vector3(w, 0.05f, 0.05f));
+            P(gm, mbCube, c + new Vector3(0, 0.5f, 0), new Vector3(w - 0.1f, 0.8f, 0.025f));
+            P(gm, mbCube, c + new Vector3(0, 0.9f, 0), new Vector3(0.05f, 1.66f, 0.06f));   // leaf split
+            for (float x = -w / 2f + 0.07f; x < w / 2f; x += 0.13f) P(gm, mbCube, c + new Vector3(x, 1.32f, 0), new Vector3(0.022f, 0.8f, 0.022f));
+            foreach (float s in new[] { -1f, 1f }) P(mDuraPost, mbCube, c + new Vector3(s * (w / 2f + 0.16f), 1.1f, 0), new Vector3(0.3f, 2.2f, 0.3f));
+        }
+        // burglar bars: a steel grille just proud of a window (local frame of the house, window centre + size)
+        void Bars(Vector3 c, float w, float h, Quaternion r)
+        {
+            P(mBars, mbCube, c + r * new Vector3(0, h / 2f, 0), new Vector3(w, 0.04f, 0.04f), r);
+            P(mBars, mbCube, c + r * new Vector3(0, -h / 2f, 0), new Vector3(w, 0.04f, 0.04f), r);
+            P(mBars, mbCube, c, new Vector3(w, 0.025f, 0.025f), r);
+            for (float x = -w / 2f; x <= w / 2f + 0.01f; x += w / Mathf.Max(3, Mathf.Round(w / 0.16f))) P(mBars, mbCube, c + r * new Vector3(x, 0, 0), new Vector3(0.022f, h, 0.022f), r);
+        }
+
         // ---------- recipes (§2.7); each writes parts into the current group at matrix mbM ----------
         void Stall(bool tall)
         {
@@ -2674,6 +2811,42 @@ public static class BuildScene
             P(m, mbCone, new Vector3(0, 2.0f, 0), new Vector3(2.4f, 0.5f, 2.4f));
             P(mWood, mbCube, new Vector3(0.4f, 0.4f, 0.3f), new Vector3(0.8f, 0.8f, 0.6f));
         }
+        // B09 plot: 19 × 16 m, local +z = street. House set back ~4 m behind the front durawall.
+        void Plot(int hk, bool back)
+        {
+            const float W = 13f, D = 14f; float zf = D / 2f;
+            // tin-roof council house (the flat-roofed favela block read as a box from above: not used on plots)
+            string key = SceneryAssets.Available("tin_house") ? "tin_house" : RealismAssets.KeyFor("mbare_house", hk);
+            float hx = ((hk * 7) % 3 - 1) * 0.4f, hy = Rnd(-3f, 3f), hs = Rnd(0.97f, 1.04f);
+            bool mirror = hk % 2 == 1;
+            var hp = new Vector3(hx, 0, 0.2f);
+            var hgo = M(key, hp, hy, hs);
+            if (hgo && mirror) { var ls = hgo.transform.localScale; hgo.transform.localScale = new Vector3(-ls.x, ls.y, ls.z); }
+            if (hgo && back) foreach (var r in hgo.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.Off;
+            var hr = Quaternion.Euler(0, hy, 0);
+            // B09-finish: the measured window frame did not match the placed model (bars floated ~0.5 m proud, mirrored, too low) -> off until re-measured
+            if (hgo && key == "tin_house" && B9BarsOnTin)
+                foreach (var w in B9TinWindows) Bars(hp + hr * Vector3.Scale(w.c, new Vector3(mirror ? -hs : hs, hs, hs)), w.w * hs, w.h * hs, hr * Quaternion.Euler(0, w.yaw, 0));
+            if (hk % 3 == 0)   // lean-to extension on the side: plastered block + mono-pitch rusty tin with an overhang
+            {
+                float sx = (mirror ? 1f : -1f) * (3.45f * hs + 1.2f) + hx;   // on the side away from the gate
+                var pl = duraPaint[(hk / 3) % duraPaint.Length];
+                P(pl, mbCube, new Vector3(sx, 1.15f, -0.6f), new Vector3(2.4f, 2.3f, 3.6f), hr);
+                P(mRust, mbCube, new Vector3(sx, 2.42f, -0.5f), new Vector3(2.8f, 0.05f, 4.3f), hr * Quaternion.Euler(-7f, 0, 0));
+                P(mWood, mbCube, new Vector3(sx, 0.95f, 1.31f), new Vector3(0.85f, 1.9f, 0.05f), hr);
+            }
+            float gx = (hk % 2 == 0 ? 1f : -1f) * 4.6f, gw = 2.8f;
+            Durawall(new Vector3(-W / 2f, 0, zf), new Vector3(gx - gw / 2f - 0.3f, 0, zf), hk);
+            Durawall(new Vector3(gx + gw / 2f + 0.3f, 0, zf), new Vector3(W / 2f, 0, zf), hk);
+            Gate(new Vector3(gx, 0, zf), gw, hk);
+            Durawall(new Vector3(-W / 2f, 0, zf), new Vector3(-W / 2f, 0, -zf), hk + 1);   // shared side wall (the next plot's -x side closes this one)
+            if (hk % 18 == 17) Durawall(new Vector3(W / 2f, 0, zf), new Vector3(W / 2f, 0, -zf), hk);
+            if (!back) Durawall(new Vector3(-W / 2f, 0, -zf), new Vector3(W / 2f, 0, -zf), hk + 2);   // back wall once per back-to-back pair
+            // drive: a parked car behind the gate on some plots; a water drum and a concrete step by others
+            string[] cars = { "car_sedan", "car_pickup", "car_hatchback", "car_wagon" };
+            if (hk % 4 == 2 && UseModel(cars[(hk / 4) % 4])) M(cars[(hk / 4) % 4], new Vector3(gx, 0, zf - 3.0f), 0f, 1f);
+            else if (hk % 4 == 0) P(gateCols[1], mbCyl, new Vector3(-gx * 0.6f, 0.45f, zf - 1.2f), new Vector3(0.6f, 0.9f, 0.6f));
+        }
         void House(Material plaster)
         {
             P(plaster, mbCube, new Vector3(0, 1.5f, 0), new Vector3(6f, 3f, 4f));
@@ -2738,23 +2911,42 @@ public static class BuildScene
             MbCount(sector, kind);
             return pos;
         }
+        // A058: fallen-petal carpet = 2 overlapping soft-edged transparent quads (no hard rim, no shadow); visible petals stay inside r
+        void Carpet(string sector, Vector3 pos, float r)
+        {
+            if (r < 1.5f) return;
+            MbBegin(sector, "Petal Carpets", false, exempt: true);   // flat ground decal, no collider; alpha 0 in the quad corners
+            float yaw = Rnd(0, 360);
+            mbM = Matrix4x4.TRS(pos + Vector3.up * 0.05f, Quaternion.Euler(0, yaw, 0), Vector3.one);
+            P(mPetal, petalQuad, Vector3.zero, new Vector3(r * 2f, 1f, r * 2f));
+            mbM = Matrix4x4.TRS(pos + Vector3.up * 0.06f, Quaternion.Euler(0, yaw + 47f, 0), Vector3.one);
+            P(mPetal, petalQuad, new Vector3(r * 0.3f, 0, 0), new Vector3(r * 1.3f, 1f, r * 1.3f));
+            mbM = Matrix4x4.identity;
+        }
+        int flamIdx = 0, fillIdx = 0;
         void PlaceTree(string sector, Vector3 pos, bool jac)
         {
+            if (Occupied(pos, 1.2f)) { skipped++; return; }
             float cl = Clear(pos);
-            bool model = jac && UseModel("jacaranda");
-            // model jacarandas: trunk >= 5 m from the wall face; the crown may overhang above 3.2 m (no colliders)
+            bool model = jac ? UseModel("jacaranda") : RealismAssets.Any("mbare_flamboyant");
+            // model trees: trunk >= 5 m from the wall face; the crown may overhang above 3.2 m (no colliders)
             if (cl < (model ? 5f : 2.2f)) { skipped++; return; }
             float carpet = Mathf.Min(5f, cl - 1.7f);
+            if (model && !jac)
+            {
+                // A057: Delonix regia = the broadleaf pair with the flame-red leaf grade, A2C leaves (B07 fix)
+                var fg = SeatOut(RealismAssets.Place("mbare_flamboyant", pos, 0f, rng, flamIdx++, models));
+                if (fg) { modelCount++; ModelCheck(fg, 3.2f); MbCount(sector, "flamboyants (model)"); return; }
+            }
             if (model)
             {
-                var go = SceneryAssets.Place("jacaranda", pos, Rnd(0, 360), Rnd(1.0f, 1.1f), models);
+                var go = SeatOut(SceneryAssets.Place("jacaranda", pos, Rnd(0, 360), Rnd(0.85f, 1.25f), models));   // B09: scale variety
                 if (go)
                 {
                     modelCount++; ModelCheck(go, 3.2f);
-                    MbBegin(sector, "Jacarandas");
-                    mbM = Matrix4x4.Translate(pos);
-                    if (carpet > 1.5f) P(mJacL, mbCyl, new Vector3(0, 0.06f, 0), new Vector3(carpet * 2f, 0.01f, carpet * 2f));
-                    mbM = Matrix4x4.identity;
+                    // B09 GPU budget: set-back trees (second row of the pairs) cast no shadow; their shade falls in the yards, not on the road
+                    if (cl > 7.5f) foreach (var r in go.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.Off;
+                    Carpet(sector, pos, carpet);
                     MbCount(sector, "jacarandas (model)");
                     return;
                 }
@@ -2853,6 +3045,7 @@ public static class BuildScene
                     Place(S, "Market Stalls", "stalls", pos, face, 4.2f, 3.2f, () => Stall(false));
                 }
             for (int k = 0; k < 6; k++) { var pos = Spot(330f + k * 25f, -1, 5f, out _); PlaceTree(S, pos, true); }
+            for (int k = 0; k < 5; k++) if (RoleTree("mbare_jac_filler", Spot(342f + k * 25f, -1, 12f, out _), fillIdx++, 8f, 0.05f, false)) MbCount(S, "jacaranda filler (model)");   // A059
             foreach (var u in new[] { 236f, 292f, 318f }) Place(S, "Umbrellas", "vendor umbrellas", Spot(u, -1, 1.2f, out var f0), f0, 2.6f, 2.6f, () => Umbrella(tarps[rng.Next(4)]));
             Billboard(S, 40f, -1, "ZUVA COLA", mRed, Palette.ZimRed);
             Billboard(S, 200f, -1, "MUSIKA FRESH", mGreen, Palette.Mbare.TarpGreen);
@@ -3033,6 +3226,29 @@ public static class BuildScene
             for (int k = 0; k < 4; k++)
             {
                 var pos = Spot(1460f + k * 22f, 1, 1.0f, out var face);
+                if (UseModel("kiosk") && SceneryAssets.Available("brick_shop"))
+                {
+                    // B09 (A061): kiosks keep the kiosk model with an F7b painted corrugated signboard on the roof edge;
+                    // the old yellow module pair becomes the N1b brick shopfront with a signboard over the door.
+                    bool kiosk = k % 2 == 0; int kk = k;
+                    var sm = SignMat(k % 4);
+                    var pm = Place(S, "Tuckshops", kiosk ? "tuckshops (kiosk)" : "tuckshops (brick shop)", pos, face, kiosk ? 4.4f : 7.2f, kiosk ? 4.6f : 7.5f, () =>
+                    {
+                        if (kiosk)
+                        {
+                            M("kiosk", Vector3.zero, 0f, 1f, new[] { wallCols[kk % 3], kk % 4 == 0 ? Palette.ZimYellow : Palette.Mbare.TarpRed, Palette.Mbare.TinGalv, Palette.Mbare.TarpBlue });
+                            foreach (float x in new[] { -1.3f, 1.3f }) P(mBars, mbCube, new Vector3(x, 3.15f, 1.95f), new Vector3(0.06f, 1.4f, 0.06f));
+                            SignBoard(sm, new Vector3(0, 3.35f, 2.0f), 3.4f, 1.27f);
+                        }
+                        else
+                        {
+                            M("brick_shop", Vector3.zero, 0f, 1f);
+                            SignBoard(sm, new Vector3(0, 3.35f, B9ShopFront + 0.06f), 4.2f, 1.58f);
+                        }
+                    });
+                    if (pm.HasValue) b9Occ.Add((pm.Value + face * new Vector3(0, 0, -0.5f), kiosk ? 2.9f : 5.6f));
+                    continue;
+                }
                 if (UseModel("kiosk") && UseModel("township_shop"))
                 {
                     bool kiosk = k % 2 == 0; int kk = k;
@@ -3077,6 +3293,11 @@ public static class BuildScene
             for (int k = 0; k < 8; k++) { var pos = Spot(1575f + k * 16f, -1, 4.5f, out _); PlaceTree(S, pos, true); }
             // T18: the avenue starts on the approach, on both sides, close behind the wall so the canopies overhang it
             for (int k = 0; k < 6; k++) foreach (int sd in new[] { -1, 1 }) { var pos = Spot(1470f + k * 18f + (sd > 0 ? 9f : 0f), sd, UseModel("jacaranda") ? 3.8f : 1.2f, out _); PlaceTree(S, pos, true); }
+            // A059: overlapping pairs on the approach (second tree set back + offset), a gap every third bay, lilac filler behind both rows
+            for (int k = 0; k < 6; k++) if (k % 3 != 2) foreach (int sd in new[] { -1, 1 }) PlaceTree(S, Spot(1477f + k * 18f + (sd > 0 ? 9f : 0f), sd, 8.5f, out _), true);
+            for (int k = 0; k < 7; k++) foreach (int sd in new[] { -1, 1 })
+                if (RoleTree("mbare_jac_filler", Spot(1468f + k * 21f + (sd > 0 ? 10f : 0f), sd, 14f, out _), fillIdx++, 9f, 0.05f, false)) MbCount(S, "jacaranda filler (model)");
+            for (int k = 0; k < 6; k++) if (RoleTree("mbare_jac_filler", Spot(1582f + k * 20f, -1, 12f, out _), fillIdx++, 9f, 0.05f, false)) MbCount(S, "jacaranda filler (model)");
             TyreStacks(S, 1600f, 1690f, 1);
             { var cp = Spot(1630f, 1, 3f, out var cf); CrowdBlock(S, cp, cf, 15); cp = Spot(1650f, 1, 3f, out cf); CrowdBlock(S, cp, cf, 15); }
             Place(S, "Flags", "flags", Spot(1665f, 1, 2f, out var ff), ff, 3.5f, 0.5f, () => Flag(6f));
@@ -3091,7 +3312,24 @@ public static class BuildScene
                 var pos = Spot(fs[k], -1, 9f, out var face);
                 Place(S, "Flats", "flats (3-storey)", pos, face * Quaternion.Euler(0, 180, 0), 42f, 15f, () => Flats(fl[k], false));
             }
-            for (int k = 0; k < 12; k++)
+            // A060/A062 (B09): township plots instead of the module boxes — N1b house (tin roof / plastered, 2-storey extension 1 in 3),
+            // precast durawall on 3 sides, steel swing gate, burglar bars, yard tree every 3rd plot, a car in some drives.
+            // Two rows back to back (the back row faces the next street), so the block reads from above too.
+            bool plotModels = RealismAssets.Any("mbare_house");
+            for (int row = 0; row < (plotModels ? 2 : 1) && plotModels; row++)
+                for (int k = 0; k < 18; k++)
+                {
+                    var pos = Spot(1716f + k * 14.5f + row * 3f, 1, row == 0 ? 7.5f : 22f, out var face);
+                    int hk = k + row * 18; bool back = row > 0;
+                    var rot = back ? face * Quaternion.Euler(0, 180f, 0) : face;
+                    var placed = Place(S, back ? "Houses Back" : "Houses", "township plots", pos, rot, 13f, 14f, () => Plot(hk, back), !back);
+                    if (placed.HasValue && hk % 3 == 1)
+                    {
+                        var yp = placed.Value + rot * new Vector3(hk % 2 == 0 ? 4.3f : -4.3f, 0, -5f);
+                        if (RoleTree("mbare_yard_tree", yp, hk, 6f, back ? 0.035f : 0.025f, !back)) MbCount(S, "yard trees (model)");
+                    }
+                }
+            for (int k = 0; k < 12 && !plotModels; k++)
             {
                 var pos = Spot(1715f + k * 22f, 1, 5f, out var face);
                 var pl = plasters[rng.Next(3)];
@@ -8031,13 +8269,17 @@ public static class SceneryAssets
     {
         var l = new List<Spec>();
         // ---- trees (staticBatch off: 20+ copies of 32k-tri meshes would bloat the static batch; SRP Batcher draws them)
-        l.Add(new Spec { key = "jacaranda", path = PJac, lod1Path = PJac1, fit = Fit.Height, target = 10f, cull = 0.025f, lod1At = 0.16f,
-            staticBatch = false, credit = CrJac });
+        l.Add(new Spec { key = "jacaranda", path = PJac, lod1Path = PJac1, fit = Fit.Height, target = 10f, cull = 0.07f, lod1At = 0.45f,   // B09: 32k LOD0 only up close (Mbare GPU budget)
+           
+            staticBatch = false, foliage = true, credit = CrJac });
+        // B09 (A057): flamboyant (Delonix regia) = the same bipinnate-leaf crown painted flame red; the tinted Sereib broadleaf read brown
+        l.Add(new Spec { key = "flamboyant_c", path = PJac, lod1Path = PJac1, fit = Fit.Height, target = 8.5f, cull = 0.045f, lod1At = 0.45f,
+            staticBatch = false, foliage = true, channels = C(T("mat:Jacaranda_Crown")), defaultPaints = P(new Color(1f, 0.50f, 0.30f)), credit = CrJac });
         l.Add(new Spec { key = "acacia", path = PAca, fit = Fit.Height, target = 8f, cull = 0.015f, lod1At = 0.10f, staticBatch = false,
             trunkRadius = 0.3f, credit = CrAca });
         // ---- kombi: body material "base" takes the livery; "secondary" (black trim) stays. Front = +Z already.
         //      The BADGE CHROME mesh is the Toyota emblem + HIACE lettering (real brand marks): always hidden (−1.9k tris).
-        l.Add(new Spec { key = "kombi", path = PKombi, fit = Fit.Length, target = 4.7f, cull = 0.01f, lod1At = 0.10f, staticBatch = false,
+        l.Add(new Spec { key = "kombi", path = PKombi, fit = Fit.Length, target = 4.7f, cull = 0.03f,   /* B09: 17 materials each, Mbare batch budget */ lod1At = 0.10f, staticBatch = false,
             hide = T("HiAce Body_BADGE*"), channels = C(T("mat:base")), defaultPaints = P(Palette.Mbare.LanePaint), prep = KombiWheels, credit = CrKombi });
         // ---- traffic pack (real scale already ~1:1 after the pack's 0.00089 root scale; the turntable disc is dropped)
         foreach (var kv in new[] { ("car_compact", "Compact Body"), ("car_coupe", "Coupe Body"), ("car_hatchback", "Hatchback Body"),
@@ -8909,7 +9151,7 @@ public static class Phase23Assets
         // vehicles (parked; staticBatch off: repeated meshes go through the SRP Batcher)
         l.Add(new SceneryAssets.Spec { key = "danfo", path = PDanfo, lod1Path = PDanfo1, lod1At = 0.1f, fit = M, target = 4.6f, yaw = -90f, primer = true, staticBatch = false,
             channels = C(T("mat:Material_0")), defaultPaints = P(Palette.Mbare.LanePaint), credit = "Lagos Danfo Bus — arcoma330" + Mod });
-        l.Add(new SceneryAssets.Spec { key = "town_bus", path = PTownBus, lod1Path = PTownBus1, lod1At = 0.12f, fit = M, target = 12f, yaw = -90f, staticBatch = false,
+        l.Add(new SceneryAssets.Spec { key = "town_bus", path = PTownBus, lod1Path = PTownBus1, lod1At = 0.12f, fit = M, target = 12f, yaw = -90f, staticBatch = false, cull = 0.025f,   /* B09: 20 materials each */
             credit = "Generic Town Bus — own.guest" + Mod });
         l.Add(new SceneryAssets.Spec { key = "hilux", path = PHilux, fit = M, target = 5.3f, yaw = 180f, staticBatch = false,
             credit = "Toyota Hilux Low Poly — sebodeweb" + BY });
@@ -8973,7 +9215,7 @@ public static class Phase23Assets
             credit = "Road Traffic Sign — jacky15621419" + Mod });
         l.Add(new SceneryAssets.Spec { key = "signal_pole", path = PGantrySign, keep = T("m_light*"), fit = H, target = 5.5f, cull = 0.01f,
             credit = "Road Traffic Sign — jacky15621419" + Mod });
-        l.Add(new SceneryAssets.Spec { key = "zesa_pole", path = PPole, fit = H, target = 9.5f, staticBatch = false, cull = 0.008f,
+        l.Add(new SceneryAssets.Spec { key = "zesa_pole", path = PPole, fit = H, target = 9.5f, staticBatch = false, cull = 0.014f, autoLod1 = 1200, lod1At = 0.12f,   /* B09: 10k-tri pole, LOD1 */
             credit = "Rooftop Utility Pole — TomasKiniulis" + Mod });
         // race infrastructure
         l.Add(new SceneryAssets.Spec { key = "start_gantry", path = PStart, fit = M, target = 20f, cull = 0f,
@@ -9556,6 +9798,10 @@ public static class HDVisuals
             D("MbJersey", "concrete_precast", 1.0f, 8f),
             D("MbStripedWall", "concrete_precast", 1.0f, 8f),
             D("MbDurawall", "concrete_precast", 1.8f, 1.55f),
+            // B09: plot durawalls (cube UVs = one panel per face) get the precast grain so sunlit panels keep texture
+            DF("MbdDurawall", "concrete_precast", 1.2f, 1f, albedo: 0.9f), DF("MbdDurawallPost", "concrete_precast", 0.3f, 1f, albedo: 0.9f),
+            DF("MbdDurawallCream", "concrete_precast", 1.2f, 1f, albedo: 0.9f), DF("MbdDurawallOchre", "concrete_precast", 1.2f, 1f, albedo: 0.9f),
+            DF("MbdDurawallPink", "concrete_precast", 1.2f, 1f, albedo: 0.9f), DF("MbdDurawallSky", "concrete_precast", 1.2f, 1f, albedo: 0.9f),
             DF("MbdPlasterOchre", "plaster_stucco", 4f, 2f, normal: 0.7f),
             DF("MbdPlasterTerracotta", "plaster_stucco", 4f, 2f, normal: 0.7f),
             DF("MbdPlasterMint", "plaster_stucco", 4f, 2f, normal: 0.7f),
@@ -10499,7 +10745,7 @@ public static class SceneryV2
                                             swaleDepth = 0.2f },   // urban verge: shallower drain (dense dressing sits in it)
                 pal = new Sv2GroundPalette { soil = Hex("#93573A"), soilAlt = Hex("#A08D74"), vegetation = Hex("#8E8650"), wear = Hex("#6B4A32"), rock = Hex("#8A8378"), macroTint = 0.08f },
                 detailSet = "laterite_red", albedoScale = 0.72f, oldGround = new[] { "Red Earth Ground" }, skipRoots = new[] { "Backdrop" },
-                pinNames = new[] { "Rufaro Stadium", "Grandstand", "Houses", "Market Stalls", "Market Parasols", "Netball", "Mural Wall", "Rank Shelters", "Catch Fence", "Billboards", "Banner Gantry", "ZESA Poles", "ZESA Lines", "Umbrellas", "Parked Kombis", "Rank Kombis", "Flags" },
+                pinNames = new[] { "Rufaro Stadium", "Grandstand", "Houses", "Houses Back", "Market Stalls", "Market Parasols", "Netball", "Mural Wall", "Rank Shelters", "Catch Fence", "Billboards", "Banner Gantry", "ZESA Poles", "ZESA Lines", "Umbrellas", "Parked Kombis", "Rank Kombis", "Flags" },
                 fog = Hex("#C8D2D2"), fogDensity = 0.0019f, groundTint = new Color(0.78f, 0.78f, 0.88f), grassKeys = new[] { "dry_grass", "grass_mid" }, grassCap = 250
             };
             case "vicfalls": return new Cfg
@@ -11207,6 +11453,7 @@ public static class RealismAssets
     public static readonly Color LeafOlive = new Color(0.86f, 0.88f, 0.70f);       // mopane / msasa dry-season olive
     public static readonly Color LeafRainforest = new Color(0.58f, 0.74f, 0.56f);  // spray-zone deep green (B08: darker, the as-shot leaf read lime in the sun)
     public static readonly Color LeafFlamboyant = new Color(1.00f, 0.42f, 0.26f);  // Delonix regia crown (Mbare)
+    public static readonly Color LeafJacaranda = new Color(0.80f, 0.62f, 1.00f);   // B09: lilac grade for the jacaranda filler
 
     public static void Register(Dictionary<string, SceneryAssets.Spec> d)
     {
@@ -11225,10 +11472,15 @@ public static class RealismAssets
         l.Add(new SceneryAssets.Spec { foliage = true, key = "broadleaf_b", path = PBroadB, lod1Path = PBroadB1, lod1At = 0.12f, fit = H, target = 9f,
             staticBatch = false, cull = 0.012f, channels = leaves, defaultPaints = P(LeafAsShot), credit = "Trees (low-Poly, 4k Tris / Tree) — Sereib" + Mod });
         // Mbare flamboyants = the broadleaf pair with a flame-red leaf grade (spreading umbrella crown like Delonix regia)
-        l.Add(new SceneryAssets.Spec { key = "flamboyant_a", path = PBroadA, lod1Path = PBroadA1, lod1At = 0.12f, fit = H, target = 9f,
+        l.Add(new SceneryAssets.Spec { foliage = true, key = "flamboyant_a", path = PBroadA, lod1Path = PBroadA1, lod1At = 0.12f, fit = H, target = 9f,
             staticBatch = false, cull = 0.012f, channels = leaves, defaultPaints = P(LeafFlamboyant), credit = "Trees (low-Poly, 4k Tris / Tree) — Sereib" + Mod });
-        l.Add(new SceneryAssets.Spec { key = "flamboyant_b", path = PBroadB, lod1Path = PBroadB1, lod1At = 0.12f, fit = H, target = 8.5f,
+        l.Add(new SceneryAssets.Spec { foliage = true, key = "flamboyant_b", path = PBroadB, lod1Path = PBroadB1, lod1At = 0.12f, fit = H, target = 8.5f,
             staticBatch = false, cull = 0.012f, channels = leaves, defaultPaints = P(LeafFlamboyant), credit = "Trees (low-Poly, 4k Tris / Tree) — Sereib" + Mod });
+        // B09 (A059): jacaranda avenue filler behind the RokoSama jacarandas = the broadleaf pair with a lilac leaf grade (no shadows, tight cull)
+        l.Add(new SceneryAssets.Spec { foliage = true, key = "jac_filler_a", path = SceneryAssets.ArtEnv + "TreeJacaranda/tree_jacaranda_lod1.glb", fit = H, target = 9f, shadows = false,
+            staticBatch = false, cull = 0.045f, credit = "JACARANDA_TREE — RokoSama (CC BY 4.0)" });   // the jacaranda LOD1 mesh as a cheap single-LOD filler (the lilac-graded broadleaf read grey-olive)
+        l.Add(new SceneryAssets.Spec { foliage = true, key = "jac_filler_b", path = SceneryAssets.ArtEnv + "TreeJacaranda/tree_jacaranda_lod1.glb", fit = H, target = 7.5f, shadows = false,
+            staticBatch = false, cull = 0.045f, credit = "JACARANDA_TREE — RokoSama (CC BY 4.0)" });
         // VF rainforest canopy (waterberry / fig / ebony stand-ins)
         l.Add(new SceneryAssets.Spec { foliage = true, key = "canopy_a", path = PCanopyA, lod1Path = PCanopyA1, lod1At = 0.15f, fit = H, target = 15f,
             staticBatch = false, cull = 0.010f, channels = leaves, defaultPaints = P(LeafRainforest), credit = "Two Deciduous Trees (low-Poly) — Sereib" + Mod });
@@ -11261,11 +11513,11 @@ public static class RealismAssets
 
         // ================= buildings (front = +Z after the yaw fix; verify in the first capture) =================
         // Mbare: tin-roof township house (single storey, real metres), unfinished-brick 2-storey, brick shop, trading store
-        l.Add(new SceneryAssets.Spec { key = "tin_house", path = PTin, fit = S, target = 1f, cull = 0.008f,
+        l.Add(new SceneryAssets.Spec { key = "tin_house", path = PTin, fit = S, target = 1f, cull = 0.015f, autoLod1 = 1400, lod1At = 0.15f,
             credit = "Slum House — akshathrao26" + Mod });
         l.Add(new SceneryAssets.Spec { key = "plaster_house", path = PFavela, fit = H, target = 7.6f, primer = true, cull = 0.008f,
             channels = C(T("mat:Materiais.002")), defaultPaints = P(Palette.Mbare.PlasterOchre), credit = "Favela brasileira — iagoDev" + Mod });
-        l.Add(new SceneryAssets.Spec { key = "brick_shop", path = PShop, fit = H, target = 7.4f, cull = 0.008f,
+        l.Add(new SceneryAssets.Spec { key = "brick_shop", path = PShop, fit = H, target = 7.4f, cull = 0.008f, autoLod1 = 600, lod1At = 0.06f,
             credit = "Brick Shop Building | Lowpoly — Fridqeir" + BY });
         l.Add(new SceneryAssets.Spec { key = "trading_store", path = PStore, fit = H, target = 6.5f, cull = 0.006f,
             credit = "Low-Poly Street house — FenixST" + Mod });
@@ -11315,8 +11567,9 @@ public static class RealismAssets
         // Savanna
         ["savanna_acacia"] = new Role { keys = T("acacia", "thorn_acacia", "acacia", "thorn_acacia"), sMin = 0.8f, sMax = 1.25f },
         // Mbare
-        ["mbare_flamboyant"] = new Role { keys = T("flamboyant_a", "flamboyant_b"), sMin = 0.9f, sMax = 1.1f },
-        ["mbare_yard_tree"] = new Role { keys = T("broadleaf_a", "woodland_tree", "jacaranda", "broadleaf_b"), sMin = 0.7f, sMax = 1.0f },
+        ["mbare_flamboyant"] = new Role { keys = T("flamboyant_c"), sMin = 0.95f, sMax = 1.2f },   // B09: flame-red jacaranda-form crown (broadleaf flame grade read brown)
+        ["mbare_yard_tree"] = new Role { keys = T("broadleaf_a", "woodland_tree", "broadleaf_b", "woodland_tree"), sMin = 0.7f, sMax = 1.0f },   // B09: no 32k jacaranda in yards
+        ["mbare_jac_filler"] = new Role { keys = T("jac_filler_a", "jac_filler_b"), sMin = 0.8f, sMax = 1.15f },
         ["mbare_house"] = new Role { keys = T("tin_house", "tin_house", "plaster_house"), sMin = 0.95f, sMax = 1.05f, randomYaw = false, yawJitter = 4f,
             paints = new[] { Pc(Palette.Mbare.PlasterOchre), Pc(Palette.Mbare.PlasterMint), Pc(Palette.Mbare.PlasterTerracotta) } },
         ["mbare_shop"] = new Role { keys = T("brick_shop", "trading_store"), sMin = 1f, sMax = 1f, randomYaw = false },

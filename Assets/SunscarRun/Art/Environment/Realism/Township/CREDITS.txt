@@ -1,2 +1,5 @@
 bld_favela_house: "Favela brasileira" — iagoDev — https://sketchfab.com/iagoDev — CC Attribution — https://sketchfab.com/3d-models/favela-brasileira-b9797c38e4e645b39f0cda8c05bebd5f
 Modified: green plaster texture -> primer (repainted Bo-Kaap pastels).
+bld_slum_house: "Slum House" — akshathrao26 — https://sketchfab.com/akshathrao26 — CC Attribution — https://sketchfab.com/3d-models/slum-house-2473e58947004b3fadc5daa6fad6afeb
+Modified: bundled concrete pavement/back wall dropped (B09 import).
+bld_brick_shop: "Brick Shop Building | Lowpoly" — Fridqeir — https://sketchfab.com/Fridqeir — CC Attribution — https://sketchfab.com/3d-models/brick-shop-building-lowpoly-548d4a0e62b54efcab4483fb6d0c3611

@@ -102,6 +102,8 @@ Modified copies (AgentScripts/Staging/Phase23/prep_phase23.py, see SketchfabStag
 | tree_fan_palm_chamaerops (B08, F3, modified: metal-rough, fronds MASK) | Realistic HD Mediterranean fan palm (2/30) | [PlantCatalog](https://sketchfab.com/PlantCatalog) | CC BY 4.0 | https://sketchfab.com/3d-models/realistic-hd-mediterranean-fan-palm-230-e9a28a9d71b243d6ade9f0a644b679a5 |
 | bld_rondavel_hut (B08, modified: LOD1 copy) | Hut with Thatched Pointed Roof | [rhcreations](https://sketchfab.com/rhcreations) | CC BY 4.0 | https://sketchfab.com/3d-models/hut-with-thatched-pointed-roof-f1bfdb0889564acd837bc95e8472c70b |
 | bld_trading_store (B08, modified: textures capped at 1K) | Low-Poly Street house | [FenixST](https://sketchfab.com/FenixST) | CC BY 4.0 | https://sketchfab.com/3d-models/low-poly-street-house-7eeaab60fcf24085b705937696d7a51b |
+| bld_slum_house (B09 import, modified: bundled pavement/back wall dropped) | Slum House | [akshathrao26](https://sketchfab.com/akshathrao26) | CC BY 4.0 | https://sketchfab.com/3d-models/slum-house-2473e58947004b3fadc5daa6fad6afeb |
+| bld_brick_shop (B09 import) | Brick Shop Building \| Lowpoly | [Fridqeir](https://sketchfab.com/Fridqeir) | CC BY 4.0 | https://sketchfab.com/3d-models/brick-shop-building-lowpoly-548d4a0e62b54efcab4483fb6d0c3611 |
 | building_mediterranean_kit | Modular modernist mediterranean buildings kit | [ChristosRami.studio](https://sketchfab.com/ChristosRami.studio) | CC BY 4.0 | https://sketchfab.com/3d-models/modular-modernist-mediterranean-buildings-kit-77d55a1a3d144af2975b22b4b439d854 |
 | boat_frickies_yacht | Frickie's yacht | [dannzjs](https://sketchfab.com/dannzjs) | CC BY 4.0 | https://sketchfab.com/3d-models/frickies-yacht-1afd320662384bc0910f1778e9cb5eae |
 | building_rusty_kiosk | Rusty Kiosk 01 | [randombug](https://sketchfab.com/randombug) | CC BY 4.0 | https://sketchfab.com/3d-models/rusty-kiosk-01-882bfc1b677f48eb82d6dc9f7516c299 |
@@ -212,6 +214,14 @@ gate_sunscar_paddock (2048×512) were generated offline by the project (prep run
 start_zambezi_circuit and start_atlantic_circuit (2048×330, the START-sign aspect) were derived from them by the B02 builder (PIL; macOS
 Impact / DIN Condensed rasterised into the image, no font files shipped). All brands are fictional (Kweza, Dustline, Tsunga, Zambezi
 Circuit, Atlantic Circuit are event/brand names made up for Sunscar Run). Dedicated CC0.
+
+### Mbare signboards and petal carpet (B09, F7b/F8): generated, fictional
+
+`Assets/SunscarRun/Art/Textures/Campaign/`: kiosk_sign_{1..4}_*_1024x384.png (Mai Rudo tuckshop, fresh barber, phone repairs, sadza &
+stew; painted corrugated sheet) are the F7b prep-run images (`HDStaging/campaign/signage_f7b/`, Python/PIL, macOS system fonts rasterised,
+no font files shipped); jacaranda_petal_carpet_1024.png was made by the B09 builder from the F8 petal scatter
+(`AgentScripts/Staging/B09/petal_carpet.py`: 4×4 tiles in a lobed, thinning disc). Brands fictional. Dedicated CC0.
+The B09 durawalls, steel gates, burglar bars and lean-to extensions are procedural (project-made meshes and generated textures).
 
 ## Code (PH1 physics, staged in AgentScripts/Staging/Physics/; in the game once integrated, see docs/PHYSICS_PLAN.md)
 
