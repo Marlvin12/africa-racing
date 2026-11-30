@@ -217,6 +217,21 @@ Not part of the 131. Handled as riders in B18 (app size, N5) unless noted.
 | V9 | Falls spray and mist | = A027 |
 | V11 | Ghost | = A006 |
 
+### 1.4 PH1 — handling + gauge (owner: "turning doesn't feel natural", "the speedometer goes crazy, circling") — added 2026-11-29
+
+Not part of the 131 (physics, not visuals). Plan, root causes, sources and acceptance targets: docs/PHYSICS_PLAN.md. Staged code:
+AgentScripts/Staging/Physics/ (`check.sh`: 67/67 logic tests, compile OK editor + player). Batch PH1 (§2, §7) runs after R1.
+
+| ID | Item | Area | Score | Evidence | Upgrade path | Eff | Imp | Batch | Status | New score | Proof capture |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| P001 | Steering feel: speed lock `lerp(30°,8°)` asks 3–6.5 g above 60 km/h (grip 1.27 g), so keyboard taps saturate the fronts → plough then late yaw | Car physics | 3 | CarController.cs:179-180; PHYSICS_PLAN §2a table | PLAN S1–S3: `SteeringModel` (OSDS port, MIT): grip-limited lock, rate by speed, opposite-lock range; `steerModel = GripLimited` per car | M | 5 | PH1 | TODO | — | VerifyPhysics StepSteer/TurnRadius/SlalomSine/DriftRecover before vs after |
+| P002 | Speedometer needle spins: explicit-Euler spring ω 18 on uncapped `unscaledDeltaTime`, unstable for frames > 46 ms (→ turns, Infinity/NaN) | HUD | 2 | CircularGauge.cs:130-135, RaceHUD.cs:887/1031 | PLAN S0: `GaugeNeedle` exact critically-damped step, dt cap, dial clamp, NaN reset (`patches/CircularGauge.diff`) | S | 5 | PH1 | TODO | — | VerifyPhysics GaugeSweep + GaugeInRace |
+| P003 | Calibrate front peak slip (WheelHit.sidewaysSlip units) for the lock surplus | Car physics | — | PHYSICS_PLAN §6 | VerifyPhysics.SlipCalib → VehicleConfig.steerSlipSurplusDeg | S | 3 | PH1 | TODO | — | SlipCalib JSON |
+| P004 | Keyboard slew in normalised units (0.25 s to full lock at any speed) and slow through centre on left↔right (`toCentre` false) | Input | 4 | CarController.cs:227-230 | Unwind-first `SteeringModel.Advance`, deg/s rates falling with speed (comes with P001) | S | 4 | PH1 | TODO | — | logic `steer.advance.unwindFirst`, StepSteer |
+| P005 | Chase cam yaw lag 0.55 s, heading-locked (car pivots on screen at turn-in; camera swings with the nose in slides) | Camera | 5 | BuildScene.cs:415-416 | PLAN S4 (optional): yaw RotationDamping 0.30, look-target blend toward velocity when \|β\| > 8° | S | 3 | PH1 | TODO | — | owner A/B |
+| P006 | Stabiliser fights the player: damps total yaw once β > 6° (step), adds counter-steer on top of the player's opposite lock (double correction → fishtail) | Car physics | 3 | CarController.cs:233-241 | Excess-yaw stabiliser (van Zanten reference, dead bands), auto counter-steer only hands-off, smooth fade-in (comes with P001) | M | 4 | PH1 | TODO | — | DriftRecover, SlalomSine |
+| P007 | All 6 cars share identical handling numbers | Car physics | 5 | ScriptableObjects/Vehicles/*.asset | After S3: per-car steer/tyre identity (later batch) | M | 2 | PH1+ | TODO | — | — |
+
 ---
 
 ## 2. Batches
@@ -240,6 +255,7 @@ N3 landmarks/skylines → N4 realistic trees/houses (N1b) → scatter and set dr
 |---|---|---|---|---|---|---|
 | **B01** | Quick | Cars + boost FX (car prefabs, `CarModelProfile`, `CarGlass`, `CarPaint`, `NitroSystem`; no track rebuild, MainMenu + Mbare for shots) | A001 A002 A003 A004 A005 A006 | 6 | F8 (flake + noise maps, generated offline) | Diffuser first: it is in every chase frame |
 | **B02** | Quick | Track quick fixes, all 4 tracks rebuilt once (gate recipe is shared) | A007 A008 A009 A010 A011 A012 A013 A014 A015 A016 A017 | 11 | **F1** HDRIs, **F7a** banners | Longest quick batch (4 rebuilds); if it overruns, A016/A017 slide to B05. **Rider FIX-N1b:** PerfRace p95 on all 4 tracks at 1920×1080 on AC power (R-N1 measured on battery at 843×465) = the perf baseline before N4 |
+| **PH1** | Physics | Handling + speedometer (after R1): `CircularGauge`, `CarController`, `VehicleConfig` (+ staged `GaugeNeedle`, `SteeringModel`); no track rebuild | P001 P002 P003 P004 P005 P006 | 6 | none | docs/PHYSICS_PLAN.md §4 stages S0–S4; gate = §5 targets + Verify regression; S0 (gauge) can ship alone |
 | **B03** | N3 | Cape Town: Table Mountain, tablecloth, peaks, Chapman's, boulders, sea | A018 A019 A020 A021 A022 A023 | 6 | **F2** water normals (generated fallback OK) | Imports N1 `landmark_table_mountain`, `rock_desert_cliff6`, `rock_cliff_lowpoly`. Builds the shared water shader used by B04. **Rider FIX-N1a:** find the Cape Town Race3Laps reset spot (worst drop 0.86 m) and the 2 props buried 0.44 m on the slope; target 0 resets |
 | **B04** | N3 | Victoria Falls: falls, gorge, river, spray, bridge, rainbow, rim boulders | A024 A025 A026 A027 A028 A029 A030 A031 | 8 | F2 (from B03) | Heaviest N3 batch: if it runs over 100 min, split A029–A031 into RW1 |
 | **B05** | N3 | Mbare + Savanna skylines and kopjes; `Sv2Landmarks.Audit` on all 4 tracks | A032 A033 A034 A035 A036 | 5 | none | Place N1 `landmark_water_tower` where a braking zone has no framed landmark |
@@ -343,6 +359,7 @@ R-N1 ended 17:20 (a60c630), so B01 starts ~17:30. Prep agents (no Unity) run in 
 | B01 | 17:30 → 19:00 | Cars + boost FX |
 | B02 | 19:00 → 20:30 | Track quick fixes, all 4 tracks |
 | R1 | 20:30 → 21:10 | Gate |
+| PH1 | after R1 (~45–90 min, one Unity agent) | Handling + gauge: S0 gauge fix, S1 steering code (Legacy, no change), S2 GT3R GripLimited + VerifyPhysics, S3 all cars + AI regression (P001–P006; docs/PHYSICS_PLAN.md). Added 2026-11-29; the slot times below were not re-planned |
 | B03 | 21:10 → 22:40 | CT mountain + coast (P-B prep: F2, F4, F3) |
 | B04 | 22:40 → Nov 30 00:10 | VF falls + gorge |
 | R2 | 00:10 → 00:50 | Gate |

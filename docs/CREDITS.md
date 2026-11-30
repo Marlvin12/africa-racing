@@ -153,7 +153,38 @@ All **CC0 1.0** (public domain) from [Poly Haven](https://polyhaven.com/license)
 | plaster_stucco (Mbare plaster) | [White Stucco](https://polyhaven.com/a/white_stucco) | Amal Kumar |
 | sand_coastal (VF Kalahari-sand verge) | [Sand 03](https://polyhaven.com/a/sand_03) | Charlotte Baglioni |
 | basalt_dark_rock (Batoka gorge) | [Dark Rock](https://polyhaven.com/a/dark_rock) | Amal Kumar |
-| HDRI Mbare + Savanna | [Kloofendal 38d Partly Cloudy](https://polyhaven.com/a/kloofendal_38d_partly_cloudy) | Greg Zaal |
-| HDRI Victoria Falls | [Kloofendal 28d Misty](https://polyhaven.com/a/kloofendal_28d_misty) | Jenelle van Heerden, Greg Zaal |
-| HDRI Cape Town | [Simon's Town Road](https://polyhaven.com/a/simons_town_road) | Greg Zaal |
+| HDRI (until B02 Mbare + Savanna; still imported) | [Kloofendal 38d Partly Cloudy](https://polyhaven.com/a/kloofendal_38d_partly_cloudy) | Greg Zaal |
+| HDRI (until B02 Victoria Falls; still imported) | [Kloofendal 28d Misty](https://polyhaven.com/a/kloofendal_28d_misty) | Jenelle van Heerden, Greg Zaal |
+| HDRI (until B02 Cape Town; still imported) | [Simon's Town Road](https://polyhaven.com/a/simons_town_road) | Greg Zaal |
 | HDRI Savanna golden hour (imported, optional, not used by default) | [Plains Sunset](https://polyhaven.com/a/plains_sunset) | Dimitrios Savva, Jarod Guest |
+| HDRI Mbare + Savanna (B02, F1) | [Waterkloof Farm](https://polyhaven.com/a/waterkloof_farm) | Jenelle van Heerden |
+| HDRI Cape Town (B02, F1) | [Aristea Wreck](https://polyhaven.com/a/aristea_wreck) | Greg Zaal |
+| HDRI Victoria Falls (B02, F1) | [Safari Sunset](https://polyhaven.com/a/safari_sunset) | Dimitrios Savva, Jarod Guest |
+
+### Campaign banners (B02, F7a): generated, fictional
+
+`Assets/SunscarRun/Art/Textures/Banners/`: sponsor_kweza_tyres, sponsor_dustline_motor_oil, sponsor_tsunga_energy, gantry_zambezi_circuit,
+gate_sunscar_paddock (2048×512) were generated offline by the project (prep run P-A, Python/PIL, `HDStaging/campaign/banners_f7a/`);
+start_zambezi_circuit and start_atlantic_circuit (2048×330, the START-sign aspect) were derived from them by the B02 builder (PIL; macOS
+Impact / DIN Condensed rasterised into the image, no font files shipped). All brands are fictional (Kweza, Dustline, Tsunga, Zambezi
+Circuit, Atlantic Circuit are event/brand names made up for Sunscar Run). Dedicated CC0.
+
+## Code (PH1 physics, staged in AgentScripts/Staging/Physics/; in the game once integrated, see docs/PHYSICS_PLAN.md)
+
+| Our file | Ported from | Author | Licence | Source |
+|---|---|---|---|---|
+| `SteeringModel.cs` (grip-limited lock, front-axle slip, opposite-lock range, unwind-first slew, key rate by speed, ESC reference yaw + dead bands) | `Source/OSDS/Private/Gameplay/OsdsDriverShaping.cpp`, `Source/OSDS/Private/Vehicle/OsdsVehicleSim.cpp` (C# rewrite of the same maths) | OSDS contributors | MIT | OSDS repository (local copy `~/Desktop/Code/osds`) |
+
+Read for patterns and numbers only (no code copied): [Randomation Vehicle Physics](https://github.com/JustInvoke/Randomation-Vehicle-Physics) (MIT), [ArcadeCarPhysics](https://github.com/SergeyMakeev/ArcadeCarPhysics) (MIT), [Tork](https://github.com/adrenak/tork) (MIT). librecorsa (AGPL-3.0): published tyre/telemetry facts only (`docs/physics/README.md`), no code.
+
+OSDS licence notice (required by MIT):
+
+> MIT License
+>
+> Copyright (c) 2026 OSDS contributors (named OSDS contributors until November 2026)
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
