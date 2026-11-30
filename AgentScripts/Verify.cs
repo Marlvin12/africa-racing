@@ -1205,6 +1205,14 @@ public static class Verify
         return Result("ShotCam", true, new Json().Add("x", x).Add("y", y).Add("z", z));
     }
 
+    // B04b captures: HUD off for the spec's signature shots (VICFALLS_SPEC §4). on = true restores it.
+    public static string HudCanvases(bool on = false)
+    {
+        RequirePlay(); int nC = 0;
+        foreach (var c in Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None)) { if (c.renderMode != RenderMode.WorldSpace) { c.enabled = on; nC++; } }
+        return Result("HudCanvases", true, new Json().Add("canvases", nC).Add("on", on));
+    }
+
     // ---------------- T10: modes + records ----------------
     // Loads a track scene in Play mode with the given mode (0 Circuit Race, 1 Time Trial); returns the racer count.
     public static async Task<string> LoadTrack(string scene, int mode = 0)
@@ -1937,7 +1945,7 @@ public static class Verify
     public static string VfFalls()
     {
         var falls = GameObject.Find("Mosi-oa-Tunya (the falls)"); var gorge = GameObject.Find("Gorges (Batoka basalt)");
-        float lipTop = float.MinValue; int layers = 0, fog = 0, maxParticles = 0, boxes = 0; bool hoop = false, foamBox = false;
+        float lipTop = float.MinValue, plumeTop = 0f; int layers = 0, fog = 0, maxParticles = 0, boxes = 0, plumeCards = 0, sprayBanks = 0; bool hoop = false, foamBox = false, bow = false;
         if (falls)
         {
             foreach (var mr in falls.GetComponentsInChildren<MeshRenderer>())
@@ -1946,6 +1954,10 @@ public static class Verify
                 if (mr.name.StartsWith("Curtain") || mr.name == "Lip Roll-over") { if (sh == "Sunscar/Falls") layers++; lipTop = Mathf.Max(lipTop, mr.bounds.max.y); }
                 if (mr.name.StartsWith("Gorge Fog") && sh == "Sunscar/Falls") fog++;
                 if (mr.name == "Rainbow") hoop = true;
+                // B04b: the smoke (noise cards that keep the silhouette), the spray banks in the chasm, one camera-centred 42 degree bow
+                if (mr.name.StartsWith("Plume C") && sh == "Sunscar/Falls") { plumeCards++; plumeTop = Mathf.Max(plumeTop, mr.bounds.max.y); }
+                if (mr.name.StartsWith("Spray Wall") && sh == "Sunscar/Falls") sprayBanks++;
+                if (mr.name == "Vf Rainbow Bow") bow = sh == "Sunscar/Rainbow" && mr.GetComponent<VfRainbow>();
                 if (mr.name == "Lip Foam" || mr.name == "Plunge Foam") foamBox = true;
             }
             foreach (var ps in falls.GetComponentsInChildren<ParticleSystem>()) maxParticles += ps.main.maxParticles;
@@ -1966,12 +1978,20 @@ public static class Verify
             if (t.name.StartsWith("Rim Rail ") && !t.name.Contains("Kerb")) { rails++; if (t.GetComponent<Collider>()) railColliders++; }
             if (t.name.StartsWith("Wall L") && t.name.EndsWith("Rail") && t.GetComponent<MeshCollider>() && !t.GetComponent<MeshRenderer>().enabled) hiddenWalls++;
         }
+        int bridgeRails = 0; bool legB = false;
+        foreach (var t in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+        {
+            if (t.name.StartsWith("Bridge Rail ") && !t.GetComponent<Collider>()) bridgeRails++;
+            if (t.name == "Zambezi (Leg B)") legB = true;
+        }
         var sky = RenderSettings.skybox ? RenderSettings.skybox.GetTexture("_MainTex") : null;
         bool clearSky = sky && sky.name.Contains("syferfontein");
         bool pass = falls && gorge && lipTop < 1f && lipTop > -6f && layers == 3 && fog == 5 && !hoop && !foamBox && boxes == 0 && cliffVerts > 20000 && river && riverY < 0f && islands
-                    && maxParticles <= 300 && rails >= 3 && railColliders == 0 && hiddenWalls == rails && clearSky;
+                    && maxParticles <= 300 && rails >= 3 && railColliders == 0 && hiddenWalls == rails && clearSky
+                    && plumeCards >= 3 && plumeTop >= 380f && plumeTop <= 430f && sprayBanks == 2 && bow && bridgeRails == 2 && legB;
         return Result("VfFalls", pass, new Json().Add("lipTopY", lipTop).Add("curtainLayers", layers).Add("fogSheets", fog).Add("hoopRainbow", hoop).Add("foamBoxes", foamBox)
             .Add("boxWalls", boxes).Add("cliffVerts", cliffVerts).Add("riverWaterShader", river).Add("riverY", riverY).Add("islands", islands).Add("maxMistParticles", maxParticles)
-            .Add("rimRails", rails).Add("railColliders", railColliders).Add("colliderWallsKept", hiddenWalls).Add("clearSkyHdri", clearSky));
+            .Add("rimRails", rails).Add("railColliders", railColliders).Add("colliderWallsKept", hiddenWalls).Add("clearSkyHdri", clearSky)
+            .Add("plumeCards", plumeCards).Add("plumeTopY", plumeTop).Add("sprayBanks", sprayBanks).Add("rainbowBow", bow).Add("bridgeRails", bridgeRails).Add("legB", legB));
     }
 }

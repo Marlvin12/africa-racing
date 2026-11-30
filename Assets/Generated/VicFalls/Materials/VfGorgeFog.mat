@@ -27,20 +27,29 @@ Material:
         m_Texture: {fileID: 2800000, guid: 9bc9003a84bac4e6ebdc51ac01b85171, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _StreakTex:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
     - _Alpha: 0.62
     - _Cut0: 0.12
     - _Cut1: 0.85
+    - _EdgeFade: 0
+    - _FogMul: 1
     - _Lum: 1
     - _Pow: 1
     - _ScrollU: 0.004
     - _SoftDist: 14
     - _Speed: 0.006
+    - _Streak: 0
     - _SunMix: 0.1
     - _TileV: 1
+    - _VCol: 0
     m_Colors:
     - _Lit: {r: 0.9843137, g: 0.98039216, b: 0.9647059, a: 1}
     - _Shadow: {r: 0.7607843, g: 0.8039216, b: 0.8392157, a: 1}
+    - _StreakCol: {r: 0.5, g: 0.6, b: 0.65, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

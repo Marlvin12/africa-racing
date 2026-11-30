@@ -3489,9 +3489,13 @@ public static class BuildScene
         return f(c);
     }
 
-    static bool VfInGorge(Vector3 p, float m)   // B04a: polygon test (ragged west rim, lip plan, closed ends) + the outlet gorge
+    // B04b zigzag (spec §3.2): at the end of Leg A the gorge turns sharply south (Leg B), narrows to a slot and ends under mist.
+    const float VfLegBZ = -270f;
+    static float VfLegBX1(float z) => VfOutletX0 + Mathf.Lerp(66f, 30f, Mathf.Clamp01((-VfOutletZ - z) / (-VfOutletZ - VfLegBZ)));
+    static bool VfInGorge(Vector3 p, float m)   // B04a: polygon test (ragged west rim, lip plan, closed ends) + the outlet gorge (+ B04b Leg B)
     {
         if (p.z > VfGorgeZ0 - m && p.z < VfGorgeZ1 + m && p.x > VfRimX(p.z) - m && p.x < VfLipX(p.z) + m) return true;
+        if (p.z > VfLegBZ - m && p.z <= -VfOutletZ + m && p.x > VfOutletX0 - m && p.x < VfLegBX1(p.z) + m) return true;
         return p.x > VfOutletX0 - m && p.x < VfRimX(p.z) + m && Mathf.Abs(p.z) < VfOutletZ + m;
     }
 
@@ -3725,6 +3729,25 @@ public static class BuildScene
                     rgo.AddComponent<MeshRenderer>().sharedMaterial = matRail;
                     GameObjectUtility.SetStaticEditorFlags(rgo, StaticEditorFlags.BatchingStatic);
                 }
+                if (type == VfWall.Steel)   // B04b (A029): the lattice wall hid Horseshoe Falls from the chase camera. Collider ribbon unchanged; three slim rails drawn over it.
+                {
+                    w.GetComponent<MeshRenderer>().enabled = false;
+                    string sn = side < 0 ? "L" : "R";
+                    var rv = new List<Vector3>(); var rt = new List<int>();
+                    for (int k = 0; k < run.count; k++)
+                    {
+                        int i = (run.start + k) % n, j = (i + 1) % n;
+                        Vector3 a = center[i] + rightV[i] * side * (WallFace(i, side) + th / 2f), b = center[j] + rightV[j] * side * (WallFace(j, side) + th / 2f);
+                        foreach (float y in new[] { 0.42f, 0.78f, 1.14f }) VfAddBox(rv, rt, a + Vector3.up * y, b + Vector3.up * y, 0.09f, 0.11f);
+                        VfAddBox(rv, rt, a + Vector3.up * 0.1f, b + Vector3.up * 0.1f, 0.5f, 0.2f);
+                        if (k % 2 == 0) VfAddBox(rv, rt, a + Vector3.up * 0.2f, a + Vector3.up * 1.22f, 0.13f, 0.13f);
+                    }
+                    var rm = new Mesh { name = $"VfBridgeRail{sn}{wi}", indexFormat = IndexFormat.UInt32 }; rm.SetVertices(rv); rm.SetTriangles(rt, 0); rm.RecalculateNormals(); rm.RecalculateBounds();
+                    var rgo = new GameObject($"Bridge Rail {sn}{wi}"); rgo.transform.SetParent(trackRoot);
+                    rgo.AddComponent<MeshFilter>().sharedMesh = SaveMesh(rm, $"VfBridgeRail{sn}{wi}");
+                    rgo.AddComponent<MeshRenderer>().sharedMaterial = matRail;
+                    GameObjectUtility.SetStaticEditorFlags(rgo, StaticEditorFlags.BatchingStatic);
+                }
                 // B02 A015: race_tire_stack models over the collider ribbon (as Mbare "Wall Models Tyres"), merged per run
                 if (type == VfWall.Tyre && InstParts("tyre_stack", null, out var tSubs, out var tMats, out var tb))
                 {
@@ -3817,7 +3840,11 @@ public static class BuildScene
                 if (!(zm > VfGorgeZ0 - E && zm < VfGorgeZ1 + E)) spans.Add((westX, BankX(zm)));
                 else
                 {
-                    if (Mathf.Abs(zm) >= VfOutletZ + E) spans.Add((westX, VfGroundEdge(zm)));
+                    if (Mathf.Abs(zm) >= VfOutletZ + E)
+                    {
+                        if (zm < 0f && zm > VfLegBZ - E) spans.Add((VfLegBX1(zm) + E, VfGroundEdge(zm)));   // B04b: Leg B
+                        else spans.Add((westX, VfGroundEdge(zm)));
+                    }
                     float bx = BankX(zm); if (bx > 0f) spans.Add((VfLipX(zm) + 1.5f, bx));
                 }
                 foreach (var (a, b) in spans)
@@ -3853,8 +3880,13 @@ public static class BuildScene
             for (float x = VfRimX(VfOutletZ) - 6f; x > VfOutletX0 + 3f; x -= 6f) PA(x, VfOutletZ + 1.8f * VfN(x / 17f, 5f), 2);
             PA(VfOutletX0, VfOutletZ, 2);
             for (float z = VfOutletZ - 6f; z > -VfOutletZ + 3f; z -= 6f) PA(VfOutletX0 - 1.8f * VfN(z / 17f, 8f), z, 3);
-            PA(VfOutletX0, -VfOutletZ, 3);
-            for (float x = VfOutletX0 + 6f; x < VfRimX(-VfOutletZ) - 3f; x += 6f) PA(x, -VfOutletZ - 1.8f * VfN(x / 17f, 11f), 4);
+            // B04b: the bend. The west wall runs on south as Leg B, across its narrow end, back up its east wall to the south wall of Leg A
+            for (float z = -VfOutletZ; z > VfLegBZ + 3f; z -= 6f) PA(VfOutletX0 - 1.8f * VfN(z / 17f, 8f), z, 3);
+            PA(VfOutletX0, VfLegBZ, 7);
+            for (float x = VfOutletX0 + 6f; x < VfLegBX1(VfLegBZ) - 3f; x += 6f) PA(x, VfLegBZ - 1.5f * VfN(x / 9f, 2f), 7);
+            for (float z = VfLegBZ; z < -VfOutletZ - 3f; z += 6f) PA(VfLegBX1(z) + 1.8f * VfN(z / 17f, 13f), z, 7);
+            PA(VfLegBX1(-VfOutletZ), -VfOutletZ, 4);
+            for (float x = VfLegBX1(-VfOutletZ) + 6f; x < VfRimX(-VfOutletZ) - 3f; x += 6f) PA(x, -VfOutletZ - 1.8f * VfN(x / 17f, 11f), 4);
             PA(VfRimX(-VfOutletZ), -VfOutletZ, 5);                                                  // the Knife-Edge
             for (float z = -VfOutletZ - 3f; z > VfGorgeZ0; z -= 3f) PA(VfRimX(z), z, 5);
             for (float x = VfRimX(VfGorgeZ0); x < VfLipX(VfGorgeZ0) + 6f; x += 6f) PA(x, VfGorgeZ0 - 1.5f * VfN(x / 14f, 4f), 6);
@@ -3872,7 +3904,7 @@ public static class BuildScene
             }
             CliffGo("Rim Cliffs", cv, cuv, ct, new[] { matCliffWet, matCliffDry });
             // rim cap: bare wet rock from the barrier (or 9.5 m back) to the edge; flat by the barrier, then falling 1.2 m to the edge
-            for (int g = 0; g <= 6; g++)
+            for (int g = 0; g <= 7; g++)
             {
                 int a = grp.IndexOf(g), b = grp.LastIndexOf(g); if (a < 0) continue; if (a > 0) a--;
                 int a0 = a, cnt = b - a + 1; if (cnt < 2) continue;
@@ -3922,6 +3954,9 @@ public static class BuildScene
             EditorUtility.SetDirty(matGorgeW); AssetDatabase.SaveAssetIfDirty(matGorgeW);
             float[] lz = { -94f, -70f, -30f, 30f, 70f, 94f }, lb = { 0f, 14f, 50f, 50f, 14f, 0f };
             VfSheet("Zambezi (Leg A)", gz, 24, 6, (i, j) => new Vector3(368f + i * 10.5f, ry, lz[j]), null, (i, j) => new Vector2(lb[j], 0f), null, matGorgeW, true);
+            float[] bz = { 0f, 0.1f, 0.9f, 1f };
+            VfSheet("Zambezi (Leg B)", gz, 4, 12, (i, j) => { float z = -90f - j * 17.5f, x1 = VfLegBX1(Mathf.Max(z, VfLegBZ)) + 10f; return new Vector3(Mathf.Lerp(368f, x1, bz[i]), ry - 0.03f, z); },
+                null, (i, j) => new Vector2(i == 0 || i == 3 ? 0f : 12f, 0f), null, matGorgeW, true);
             VfSheet("Zambezi (First Gorge)", gz, 2, 2, (i, j) => new Vector3(i == 0 ? 594f : 790f, ry - 0.05f, j == 0 ? VfGorgeZ0 - 14f : VfGorgeZ1 + 14f), null, (i, j) => new Vector2(2f, 0f), null, matGorgeW, true);
 
             // --- islands: Cataract Island and Livingstone Island on the lip, low flat river islands (more near the lip), pale rock islets ---
@@ -4152,7 +4187,7 @@ public static class BuildScene
     static float VfWaterAt(float z)   // at the lip: the buttresses part the water; lower down the streams close over them (curtain alpha)
     {
         float d = VfWaterBase(z);
-        foreach (var b in VfButtresses) d *= 1f - VfWin(z, b.c - b.hw, b.c + b.hw, 2f + 1.5f * VfN(z / 5f, b.c));
+        foreach (var b in VfButtresses) d *= 1f - 0.8f * VfWin(z, b.c - b.hw, b.c + b.hw, 2f + 1.5f * VfN(z / 5f, b.c));
         return d;
     }
     static float VfButt(float z) { float p = 0f; foreach (var b in VfButtresses) p = Mathf.Max(p, VfWin(z, b.c - b.hw * 0.6f, b.c + b.hw * 0.6f, Mathf.Max(3f, b.hw))); return p; }
@@ -4324,6 +4359,16 @@ public static class BuildScene
         var mFoam = VfFallsMat("VfRiverFoam", texFoam, new Color(1.05f, 1.06f, 1.05f, 1f), new Color(0.80f, 0.85f, 0.82f, 1f), 1f, 0.06f, 1f, true, 0.9f, 0f, 3000, 0f, 0.05f, 0.6f);
         var mFog = VfFallsMat("VfGorgeFog", texFog, mistLit, mistShade, 1f, 0.006f, 1f, true, 0.62f, 14f, 3005, 0.004f, 0.12f, 0.85f);
         var mFogFloor = VfFallsMat("VfGorgeFogFloor", texFog, mistLit, mistShade, 1f, 0f, 1f, true, 0.97f, 20f, 3004);
+        // B04b: break the even white (ribbons of darker, thinner water from the ropes sheet) and shade the curtain by the sun (vertex colour)
+        void Fix(Material fm) { EditorUtility.SetDirty(fm); AssetDatabase.SaveAssetIfDirty(fm); }
+        foreach (var cm in new[] { mBody, mRopes }) { cm.SetTexture("_StreakTex", texRopes); cm.SetFloat("_VCol", 1f); cm.SetColor("_StreakCol", new Color(0.50f, 0.61f, 0.66f, 1f)); }
+        mBody.SetFloat("_Streak", 0.85f); mRopes.SetFloat("_Streak", 0.35f); Fix(mBody); Fix(mRopes);
+        Color Shade(float z, float d)
+        {
+            float sl = (VfLipX(z + 2f) - VfLipX(z - 2f)) / 4f;   // the sun shines along the gorge (toward -z): faces turned toward +z are lit, the others are in shade
+            float l = Mathf.Clamp01(0.62f + 2.4f * sl + 0.8f * (VfN(z / 23f, 6.6f) - 0.5f));
+            return Color.Lerp(new Color(0.64f, 0.74f, 0.80f), Color.white, l) * Mathf.Lerp(1f, 0.82f, VfS(8f, 60f, d));
+        }
         float[] dRows = { 0f, 2f, 5f, 10f, 18f, 28f, 40f, 52f, 64f, 76f, 88f, 98f };
         float Fade(float y, float z) { float mt = VfMistTop(z); return VfS(mt - 25f, mt + 2f, y); }
         Vector3 CurtP(int i, int j, float o0, float o1) { float z = Z(i), d = dRows[j]; return new Vector3(VfLipX(z) - o0 - o1 * d - VfChute(z) * d, VfLipY - d, z); }
@@ -4333,11 +4378,12 @@ public static class BuildScene
                 // June water: separate streams with basalt between them near the lip, closing into one white wall lower down
                 float z = Z(i), w = VfWaterAt(z), d = dRows[j];
                 float a = w * (0.45f + 0.8f * VfN(z / 6f, 1.1f)) * (0.22f + 0.78f * VfS(0.30f, 0.44f, VfN(z / 3.1f, 8.8f)));
-                a = Mathf.Lerp(a, VfWaterBase(z) * 1.05f, VfS(14f, 70f, d) * 0.85f);
-                return new Color(1, 1, 1, Mathf.Clamp01(a * 1.2f) * Fade(VfLipY - d, z));
+                a = Mathf.Lerp(a, VfWaterBase(z) * 1.05f, VfS(14f, 70f, d) * 0.7f);
+                var c = Shade(z, d); c.a = Mathf.Clamp01(a * 1.2f) * Fade(VfLipY - d, z);
+                return c;
             }, mBody);
         VfSheet("Curtain Ropes", root, nz, dRows.Length, (i, j) => CurtP(i, j, 3.0f, 0.07f), (i, j) => new Vector2(Z(i) / 55f + 0.37f, dRows[j] / 105f), (i, j) => Vector2.right,
-            (i, j) => new Color(1, 1, 1, Mathf.Clamp01(Mathf.Pow(Mathf.Lerp(VfWaterAt(Z(i)), VfWaterBase(Z(i)), VfS(20f, 70f, dRows[j])), 1.4f) * (0.7f + 0.6f * VfN(Z(i) / 11f, 4.4f))) * Fade(VfLipY - dRows[j], Z(i)) * VfS(0f, 6f, dRows[j])), mRopes);
+            (i, j) => { var c = Color.Lerp(Shade(Z(i), dRows[j]), Color.white, 0.35f); c.a = Mathf.Clamp01(Mathf.Pow(Mathf.Lerp(VfWaterAt(Z(i)), VfWaterBase(Z(i)), VfS(20f, 70f, dRows[j])), 1.4f) * (0.7f + 0.6f * VfN(Z(i) / 11f, 4.4f))) * Fade(VfLipY - dRows[j], Z(i)) * VfS(0f, 6f, dRows[j]); return c; }, mRopes);
         // lip roll-over: the river bends over the edge on a 3 m radius, bottle green -> olive-gold -> white (spec §3.3 layer 2)
         Color cGreen = Palette.Hex("#4E6A55"), cGold = Palette.Hex("#8A8048"), cPale = Palette.Hex("#D2D4B4");
         float[] la = { 0f, 25f, 50f, 72f, 90f };
@@ -4345,7 +4391,7 @@ public static class BuildScene
         {
             float z = Z(i), lx = VfLipX(z);
             if (j < 5) { float a = la[j] * Mathf.Deg2Rad; return new Vector3(lx - 1.9f + 3f * (1f - Mathf.Sin(a)), VfRiverY + 0.03f - 3f * (1f - Mathf.Cos(a)), z); }
-            float d = j == 5 ? 6f : 11f;
+            float d = j == 5 ? 8f : 17f;
             return new Vector3(lx - 1.9f - 0.05f * d - VfChute(z) * d, VfLipY - d, z);
         }
         Color[] lc = { cGreen, Color.Lerp(cGreen, cGold, 0.6f), cGold, cGold, Color.Lerp(cGold, cPale, 0.4f), cPale, Color.white };
@@ -4410,14 +4456,128 @@ public static class BuildScene
             return ps;
         }
         float zc = (VfGorgeZ0 + VfGorgeZ1) / 2f, zl = VfGorgeZ1 - VfGorgeZ0;
-        // gorge fill billows (<= 120 alive) churning up through the fog sheets; the veil falling off the lip (kept from T18)
-        Mist("Gorge Fill", new Vector3(676f, -64f, zc), new Vector3(70f, 12f, zl - 70f), 10f, new Vector2(9f, 12f), new Vector2(38f, 64f), new Vector2(2f, 4f), -1.0f, 0.4f, 120, 1.0f);
-        Mist("Cascade Spray", new Vector3(VfTrenchX1 - 5f, VfLipY - 14f, zc), new Vector3(5f, 10f, zl - 70f), 18f, new Vector2(3.5f, 5f), new Vector2(7f, 13f), new Vector2(-26f, -20f), -1.5f, 0.3f, 90, 0.8f);
-        // INTERIM (B04b replaces both, spec §3.5): a modest column above the lip and the thin drift over the rim road
-        Mist("Spray Column", new Vector3(712f, 12f, 70f), new Vector3(40f, 14f, 640f), 3.6f, new Vector2(14f, 18f), new Vector2(50f, 80f), new Vector2(5f, 8f), -1.2f, 0.16f, 60, 1.2f);
-        Mist("Rim Drift", new Vector3(606f, 2f, 150f), new Vector3(30f, 4f, 600f), 1.6f, new Vector2(14f, 20f), new Vector2(18f, 30f), new Vector2(0.3f, 1.5f), -1.8f, 0.12f, 30, 0.6f);
+        // ---------- B04b (spec §3.5): the spray wall, the smoke (plume) and the drift; <= 300 particles alive in total ----------
+        var texPuff = VfTex("mist_puff_sheet_2x2_512.png", true);
+        var puffMat = VfFx("VfMistPuff", Color.white, texPuff); puffMat.renderQueue = 3011; Fix(puffMat);
+        Color mistBase = Palette.Hex("#AEBBC6"), mistSun = Palette.Hex("#F6F3EC");
+        void Puff(ParticleSystem ps, float alpha)
+        {
+            ps.GetComponent<ParticleSystemRenderer>().sharedMaterial = puffMat;
+            var ts = ps.textureSheetAnimation; ts.enabled = true; ts.numTilesX = 2; ts.numTilesY = 2; ts.animation = ParticleSystemAnimationType.WholeSheet;
+            ts.frameOverTime = new ParticleSystem.MinMaxCurve(0f); ts.startFrame = new ParticleSystem.MinMaxCurve(0f, 0.999f); ts.cycleCount = 1;
+            var main = ps.main; main.startColor = new ParticleSystem.MinMaxGradient(Palette.WithAlpha(Color.Lerp(mistBase, mistSun, 0.45f), alpha), Palette.WithAlpha(mistSun, alpha));
+        }
+        // gorge fill billows churning up through the fog sheets; the veil falling off the lip (kept from T18)
+        Mist("Gorge Fill", new Vector3(676f, -64f, zc), new Vector3(70f, 12f, zl - 70f), 6.5f, new Vector2(9f, 12f), new Vector2(38f, 64f), new Vector2(2f, 4f), -1.0f, 0.4f, 70, 1.0f);
+        Mist("Cascade Spray", new Vector3(VfTrenchX1 - 5f, VfLipY - 14f, zc), new Vector3(5f, 10f, zl - 70f), 14f, new Vector2(3.5f, 5f), new Vector2(7f, 13f), new Vector2(-26f, -20f), -1.5f, 0.3f, 60, 0.8f);
+        Puff(Mist("Spray Wall", new Vector3(704f, -6f, zc + 20f), new Vector3(26f, 10f, zl - 150f), 4.6f, new Vector2(12f, 18f), new Vector2(50f, 90f), new Vector2(6f, 9f), -2.5f, 0.55f, 70, 2f), 0.55f);
+        Puff(Mist("Plume", new Vector3(700f, 70f, 50f), new Vector3(50f, 40f, 760f), 1.2f, new Vector2(40f, 60f), new Vector2(80f, 160f), new Vector2(5f, 7.5f), -1.6f, 0.6f, 60, 3f), 0.6f);
+        Puff(Mist("Rim Drift", new Vector3(600f, 3.2f, 150f), new Vector3(40f, 4.5f, 640f), 3.3f, new Vector2(10f, 14f), new Vector2(14f, 26f), new Vector2(0.2f, 1.2f), -2.5f, 0.2f, 40, 0.7f), 0.2f);
+
+        // The plume and spray wall as soft noise cards (the silhouette must survive when particles are culled or sparse):
+        // two spray banks in the chasm (the foot of the falls and the far wall dissolve; spray stands up over the lip),
+        // two long plume cards along the falls and five cross cards so the smoke has depth when you look along the gorge.
+        float Hump(float z) => Mathf.Max(Mathf.Exp(-Mathf.Pow((z - 240f) / 170f, 2f)), 0.92f * Mathf.Exp(-Mathf.Pow((z + 140f) / 150f, 2f)));   // over Main Falls and Rainbow Falls
+        float Ends(float z) => VfS(VfGorgeZ0 - 40f, VfGorgeZ0 + 70f, z) * (1f - VfS(VfGorgeZ1 - 80f, VfGorgeZ1 + 30f, z));
+        var mSpray = VfFallsMat("VfSprayWall", texFog, new Color(1.04f, 1.04f, 1.03f, 1f), new Color(0.84f, 0.88f, 0.92f, 1f), 1f, 0.035f, 1f, true, 1f, 16f, 3006, 0.004f, 0.08f, 0.9f);
+        var mPlumeBack = VfFallsMat("VfPlumeBack", texFog, new Color(1.05f, 1.04f, 1.01f, 1f), new Color(0.80f, 0.85f, 0.90f, 1f), 1f, 0.02f, 1f, true, 1f, 40f, 2996, 0.003f, 0.12f, 0.85f);
+        var mPlumeFront = VfFallsMat("VfPlumeFront", texFog, new Color(1.05f, 1.04f, 1.01f, 1f), new Color(0.80f, 0.85f, 0.90f, 1f), 1f, 0.02f, 1f, true, 1f, 40f, 3007, 0.003f, 0.12f, 0.85f);
+        foreach (var pm in new[] { mSpray, mPlumeBack, mPlumeFront }) { pm.SetFloat("_FogMul", pm == mSpray ? 0.6f : 0.25f); pm.SetFloat("_EdgeFade", pm == mSpray ? 0.12f : 0.45f); Fix(pm); }
+        const int ns = 96; float ZS(int i) => Mathf.Lerp(VfGorgeZ0 - 12f, VfGorgeZ1 + 12f, i / (ns - 1f));
+        void SprayBank(string name, float back, float[] ys, float[] al, float hs, float uvS, float uvO, float mix)
+        {
+            Vector3 SP(int i, int j)
+            {
+                float z = ZS(i), y = ys[j] > 0f ? ys[j] * hs * (0.55f + 0.6f * Hump(z)) : ys[j];
+                return new Vector3(VfLipX(z) - back - 0.22f * Mathf.Max(0f, y + 20f) + 4f * Mathf.Sin(z / 31f + j * 0.9f), y, z + 0.1f * Mathf.Max(0f, y));
+            }
+            VfSheet(name, root, ns, ys.Length, SP, (i, j) => { var q = SP(i, j); return new Vector2(q.z / uvS + uvO, q.y / uvS); }, (i, j) => new Vector2(mix, 0f),
+                (i, j) =>
+                {
+                    var q = SP(i, j); var c = Color.Lerp(mistBase, mistSun, VfS(-45f, 25f, q.y));
+                    c.a = al[j] * Ends(q.z) * (0.62f + 0.38f * Hump(q.z)) * (0.75f + 0.5f * VfN(q.z / 40f, j * 0.7f + back));
+                    return c;
+                }, mSpray);
+        }
+        SprayBank("Spray Wall Near", 14f, new[] { -62f, -42f, -24f, -10f, 0f, 9f, 20f, 34f, 52f, 76f, 108f }, new[] { 1f, 1f, 0.9f, 0.66f, 0.5f, 0.44f, 0.38f, 0.3f, 0.2f, 0.09f, 0f }, 1f, 170f, 0f, 0.8f);
+        SprayBank("Spray Wall Mid", 50f, new[] { -80f, -56f, -38f, -24f, -13f, -5f, 5f, 16f, 30f, 46f }, new[] { 1f, 1f, 0.95f, 0.75f, 0.52f, 0.36f, 0.22f, 0.12f, 0.05f, 0f }, 1f, 115f, 0.37f, 0.7f);
+        const int np = 58; float ZP(int i) => Mathf.Lerp(-540f, 630f, i / (np - 1f));
+        float HTop(float z) => (90f + 320f * Hump(z)) * (0.35f + 0.65f * Ends(z));   // two humps to 380-410 m, merged at the base along the whole lip
+        float[] tp = { 0f, 0.06f, 0.14f, 0.26f, 0.4f, 0.55f, 0.7f, 0.85f, 1f }, ap = { 0.3f, 0.6f, 0.85f, 0.9f, 0.85f, 0.72f, 0.52f, 0.26f, 0f };
+        void PlumeCard(string name, float x0, float lean, float hk, float yFrom, float uvO, float aMul, Material mat)
+        {
+            Vector3 PP(int i, int j) { float z = ZP(i), y = Mathf.Lerp(yFrom, HTop(z) * hk, tp[j]); return new Vector3(VfLipX(Mathf.Clamp(z, VfGorgeZ0, VfGorgeZ1)) + x0 - lean * Mathf.Max(0f, y) + 9f * Mathf.Sin(z / 53f + j), y, z + 0.12f * Mathf.Max(0f, y)); }
+            VfSheet(name, root, np, tp.Length, PP, (i, j) => { var q = PP(i, j); return new Vector2(q.z / 270f + uvO, q.y / 270f); }, (i, j) => new Vector2(j >= 6 ? 1f : 0.62f, 0f),
+                (i, j) =>
+                {
+                    var q = PP(i, j); float z = ZP(i);
+                    float side = Mathf.Clamp01(0.5f - (Hump(z + 20f) - Hump(z - 20f)) * 4f);   // the flank that faces the sun (+z) is lit
+                    var c = Color.Lerp(mistBase, mistSun, Mathf.Clamp01(0.25f + 0.45f * VfS(15f, 230f, q.y) + 0.4f * side));
+                    c.a = ap[j] * aMul * VfS(yFrom, yFrom + 60f, q.y + 0.01f) * VfS(-540f, -440f, z) * (1f - VfS(540f, 630f, z)) * (0.8f + 0.4f * VfN(z / 70f, j * 1.3f + uvO));
+                    return c;
+                }, mat);
+        }
+        PlumeCard("Plume Card Chasm", -30f, 0.15f, 1f, 6f, 0f, 1f, mPlumeFront);        // stands in the chasm, leans toward the rainforest rim
+        PlumeCard("Plume Card River", 34f, 0.1f, 0.9f, 22f, 0.43f, 0.85f, mPlumeBack);   // behind the lip: starts above the palm-island horizon
+        float[] crossZ = { 300f, 185f, 30f, -95f, -190f };
+        for (int k = 0; k < crossZ.Length; k++)
+        {
+            float cz = crossZ[k], hc = HTop(cz) * 0.96f; int kk = k;
+            Vector3 CP(int i, int j) { float y = Mathf.Lerp(8f, hc, j / 8f), u = i / 4f - 1f; return new Vector3(712f - 0.15f * y + u * (70f + 0.13f * y), y, cz + 6f * Mathf.Sin(y / 60f + kk)); }
+            VfSheet($"Plume Cross {k}", root, 9, 9, CP, (i, j) => { var q = CP(i, j); return new Vector2(q.x / 200f + 0.29f * kk, q.y / 200f); }, (i, j) => new Vector2(0.7f, 0f),
+                (i, j) =>
+                {
+                    float y = Mathf.Lerp(8f, hc, j / 8f), u = i / 4f - 1f;
+                    var c = Color.Lerp(mistBase, mistSun, 0.45f + 0.55f * VfS(10f, 200f, y));
+                    c.a = 0.62f * Mathf.Pow(Mathf.Max(0f, 1f - u * u), 1.5f) * VfS(14f, 85f, y) * (1f - VfS(0.68f * hc, hc, y));
+                    return c;
+                }, mPlumeFront);
+        }
+        // Leg B ends under mist (the gorge does not show a dead end)
+        for (int k = 0; k < 3; k++)
+        {
+            int kk = k;
+            VfSheet($"Leg B Mist {k}", root, 4, 8, (i, j) => new Vector3(Mathf.Lerp(366f, 452f, i / 3f), -22f - 16f * kk + 2f * Mathf.Sin(i + j), -175f - j * 16f),
+                (i, j) => new Vector2(i * 0.2f + 0.3f * kk, j * 0.12f + 0.2f * kk), (i, j) => new Vector2(kk == 2 ? 0f : 1f, 0f),
+                (i, j) => { var c = Color.Lerp(mistShade, Color.white, kk == 0 ? 0.8f : 0.4f); c.a = VfS(0f, 4f, j) * (kk == 2 ? 1f : 0.85f); return c; }, kk == 2 ? mFogFloor : mFog);
+        }
+
+        // ---------- B04b (spec §3.6, A030): one physically placed rainbow, 42 degrees round the anti-solar point, only where the view passes through spray ----------
+        {
+            var sh = Shader.Find("Sunscar/Rainbow");
+            if (!sh) { AssetDatabase.ImportAsset("Assets/SunscarRun/Shaders/Rainbow.shader", ImportAssetOptions.ForceSynchronousImport); sh = Shader.Find("Sunscar/Rainbow"); }
+            var ramp = VfTex("rainbow_spectral_ramp_256x8.png", true);
+            if (!sh || !ramp) throw new System.Exception("rainbow shader or F10 ramp missing");
+            var rmat = new Material(sh) { name = "VfRainbow" }; rmat.SetTexture("_MainTex", ramp); rmat.SetFloat("_Peak", 0.3f);
+            rmat.SetVector("_BoxMin", new Vector4(610f, -110f, -430f, 0f)); rmat.SetVector("_BoxMax", new Vector4(760f, 150f, 520f, 0f)); rmat.SetFloat("_PathFull", 330f); rmat.SetFloat("_Near", 60f);
+            rmat.renderQueue = 3009; Save(rmat, "VfRainbow");
+            var rv = new List<Vector3>(); var ruv = new List<Vector2>(); var rc = new List<Color>(); var rt = new List<int>();
+            void Ring(float d0, float d1, bool flip, float strength)
+            {
+                int q0 = rv.Count; const int seg = 120;
+                for (int k = 0; k <= seg; k++)
+                {
+                    float ph = k / (float)seg * Mathf.PI * 2f;
+                    for (int e = 0; e < 2; e++)
+                    {
+                        float r = (e == 0 ? d0 : d1) * Mathf.Deg2Rad;
+                        rv.Add(new Vector3(Mathf.Sin(r) * Mathf.Cos(ph), Mathf.Sin(r) * Mathf.Sin(ph), Mathf.Cos(r)) * 30f);
+                        ruv.Add(new Vector2(flip ? 1f - e : e, k / (float)seg)); rc.Add(new Color(1, 1, 1, strength));
+                    }
+                    if (k < seg) { int q = q0 + k * 2; rt.AddRange(new[] { q, q + 1, q + 2, q + 1, q + 3, q + 2 }); }
+                }
+            }
+            Ring(39.4f, 43.0f, false, 1f);       // primary: violet inside, red outside
+            Ring(49.8f, 54.2f, true, 0.22f);      // secondary: reversed, faint
+            var rm = new Mesh { name = "VfRainbowRing" }; rm.SetVertices(rv); rm.SetUVs(0, ruv); rm.SetColors(rc); rm.SetTriangles(rt, 0);
+            rm.bounds = new Bounds(Vector3.zero, Vector3.one * 100000f);
+            var rgo = new GameObject("Vf Rainbow Bow"); rgo.transform.SetParent(root);
+            rgo.AddComponent<MeshFilter>().sharedMesh = SaveMesh(rm, "VfRainbowRing");
+            var rr = rgo.AddComponent<MeshRenderer>(); rr.sharedMaterial = rmat; rr.shadowCastingMode = ShadowCastingMode.Off; rr.receiveShadows = false;
+            rgo.AddComponent<VfRainbow>().sunForward = Quaternion.Euler(20f, 180f, 0f) * Vector3.forward;
+        }
         int water = 0; for (int i = 0; i < nz; i++) if (VfWaterAt(Z(i)) > 0.2f) water++;
-        log.AppendLine($"falls: curtain z {zA:F0}..{zB:F0} ({zB - zA:F0} m, {100f * water / nz:F0} % water) in {VfWaterSpans.Length} water spans with {VfButtresses.Length} buttresses, lip y {VfLipY}, layers body + ropes + lip roll-over + veil; lip foam streaks; gorge fill 4 fog sheets + floor at {VfMistTop(200f):F0}/{VfMistTop(470f):F0} m; particles max 300 (gorge fill 120, veil 90, interim column 60, drift 30); no hoop rainbow (B04b), no foam boxes");
+        log.AppendLine($"falls: curtain z {zA:F0}..{zB:F0} ({zB - zA:F0} m, {100f * water / nz:F0} % water) in {VfWaterSpans.Length} water spans with {VfButtresses.Length} buttresses, lip y {VfLipY}, layers body + ropes + lip roll-over + veil; lip foam streaks; gorge fill 4 fog sheets + floor at {VfMistTop(200f):F0}/{VfMistTop(470f):F0} m; particles max 300 (gorge fill 70, veil 60, spray wall 70, plume 60, drift 40); B04b: 2 spray banks, 2 plume cards + 5 cross cards (humps to {HTop(240f):F0} / {HTop(-140f):F0} m), 42 deg rainbow ring (camera-centred, spray-masked), ribbons + sun shading on the curtain; no foam boxes");
     }
 
     static void VfDress(List<Vector3> center, List<Vector3> tan, List<float> arc, float L,
@@ -4631,16 +4791,51 @@ public static class BuildScene
                 Put("Kalahari West", "Baobab", "baobab", b2, 6f, true, () => Baobab(19f, 5.5f));
             log.AppendLine($"Big Tree at ({bt.x:F0},{bt.z:F0}), clear {Clear(bt):F1} m");
         }
-        // basalt boulders along the gorge rims (on the plateau side of the edge)
-        for (int k = 25; k < 40; k++)   // B04a: the First Gorge rim stays clear (windows); A031 (B04b) places the modelled boulders
+        // B04b (A031, spec §3.2): boulder models in warm basalt, sunk 20-30 %, in small clusters on the hairpin promontory, by Danger Point
+        // and on the Leg A / Leg B rims. No ellipsoids. The First Gorge view windows stay clear.
         {
-            Vector3 p = k < 25 ? new Vector3(VfTrenchX0 - Rnd(4f, 9f), 0, Rnd(-700f, 700f)) : new Vector3(Rnd(VfOutletX0, VfTrenchX0 - 10f), 0, (k % 2 == 0 ? 1 : -1) * (VfOutletZ + Rnd(4f, 9f)));
-            float sz = Rnd(2f, 5f);
-            if (Clear(p) < sz + 1.6f || VfInGorge(p, sz * 0.5f)) { skipped++; continue; }
-            MbBegin("Gorge Rim", "Basalt Boulders", false);
-            mbM = Matrix4x4.TRS(p, Quaternion.Euler(0, Rnd(0, 360), 0), Vector3.one);
-            P(mBasalt, mbSph, new Vector3(0, sz * 0.25f, 0), new Vector3(sz, sz * 0.6f, sz * 0.8f));
-            mbM = Matrix4x4.identity; MbCount("Gorge Rim", "basalt boulder");
+            string[] bk = { "boulder_03", "boulder_04", "boulder_05", "boulder_09" };
+            var bMats = new Dictionary<(Material, int), Material>(); int nb = 0;
+            void Basalt(GameObject g, int tone)
+            {
+                foreach (var r in g.GetComponentsInChildren<Renderer>())
+                {
+                    var ms = r.sharedMaterials;
+                    for (int q = 0; q < ms.Length; q++)
+                    {
+                        if (!ms[q]) continue;
+                        if (!bMats.TryGetValue((ms[q], tone), out var gm))
+                        {   // the pack's albedo is blue-grey: warm, darker copies give chocolate-brown basalt (spec: sunlit #5E4A3A)
+                            gm = new Material(ms[q]);
+                            Color c = tone == 0 ? new Color(0.72f, 0.54f, 0.42f) : new Color(0.56f, 0.44f, 0.36f);
+                            foreach (string pn in new[] { "baseColorFactor", "_BaseColor", "_Color" }) if (gm.HasProperty(pn)) gm.SetColor(pn, c);
+                            gm.enableInstancing = true;
+                            bMats[(ms[q], tone)] = Save(gm, $"VfdBasaltBoulder{bMats.Count}");
+                        }
+                        ms[q] = gm;
+                    }
+                    r.sharedMaterials = ms;
+                }
+            }
+            var spots = new List<Vector3>();
+            for (int k = 0; k < 16; k++) spots.Add(new Vector3(Rnd(VfOutletX0 + 70f, VfTrenchX0 - 14f), 0, (k % 2 == 0 ? 1 : -1) * (VfOutletZ + Rnd(5f, 11f))));   // Leg A rims
+            for (int k = 0; k < 6; k++) spots.Add(new Vector3(VfOutletX0 - Rnd(6f, 12f), 0, Rnd(-250f, 70f)));                                                      // west rim of the bend and Leg B
+            for (int k = 0; k < 6; k++) spots.Add(new Vector3(VfLegBX1(-180f) + Rnd(8f, 16f), 0, Rnd(-260f, -110f)));                                               // east rim of Leg B
+            for (int k = 0; k < 6; k++) spots.Add(new Vector3(Rnd(606f, 622f), 0, Rnd(462f, 505f)));                                                                // hairpin promontory (Devil's Cataract viewpoint)
+            for (int k = 0; k < 4; k++) spots.Add(new Vector3(Rnd(596f, 600f), 0, Rnd(88f, 100f)));                                                                 // Danger Point
+            foreach (var c0 in spots)
+            {
+                int cnt = 1 + rng.Next(3);
+                for (int q = 0; q < cnt && UseModel("boulder_04"); q++)
+                {
+                    float sz = q == 0 ? Rnd(2.4f, 4.6f) : Rnd(1.1f, 2.2f);
+                    Vector3 p = q == 0 ? c0 : c0 + new Vector3(Rnd(-3.5f, 3.5f), 0, Rnd(-3.5f, 3.5f));
+                    if (Clear(p) < sz + 1.8f || VfInGorge(p, sz * 0.6f)) { skipped++; continue; }
+                    var go = P3(bk[rng.Next(4)], p - Vector3.up * sz * Rnd(0.2f, 0.3f) * 0.6f, sz, "Gorge Rim", "basalt boulder (model)");
+                    if (go) { nb++; Basalt(go, rng.Next(2)); }
+                }
+            }
+            log.AppendLine($"basalt boulders (B04b A031): {nb} rock models on the Leg A / Leg B rims, the hairpin promontory and Danger Point, 0 ellipsoids");
         }
         // hotel terrace (fictional "Zambezi Terrace Hotel", Edwardian colonnade) on the north plateau, looking at the bridge
         {
@@ -4658,45 +4853,72 @@ public static class BuildScene
             else skipped++;
         }
 
-        // ---------- the Zambezi Bridge: deck girder, two arch ribs, spandrel posts, braces, bungee platform, border booths ----------
+        // ---------- the Zambezi Bridge (B04b A029, spec §3.7): a shallow two-hinged crescent. Span 156 m, rise 27 m (0.175), the arch is the
+        // bottom chord, a flat top chord runs under the deck, 20 panels with a vertical and one diagonal each (mirrored about the crown),
+        // the two arch planes lean in (17 m apart at the springings, 9 m at the top), skewback seats part-way down the walls,
+        // short braced girders to the banks, silver-grey-green paint, a yellow footway railing, one flush rail pair. ----------
         {
-            float x = 590f, half = VfOutletZ, crown = -6f, spring = -58f;
-            float Y(float z) => crown + (spring - crown) * (z / half) * (z / half);
+            float x = 590f, sp = 78f, crown = -6f, spring = -33f, top = -1.5f;
+            float Y(float z) => crown + (spring - crown) * (z / sp) * (z / sp);
+            float HX(float y) => 4.5f + 4f * Mathf.Clamp01((top - y) / (top - spring));
+            var mBrSteel = MbdMat("VfdBridgeSteel", Palette.Hex("#AEB5A8"), null, 0.35f); mBrSteel.SetFloat("_Metallic", 0.3f); EditorUtility.SetDirty(mBrSteel); AssetDatabase.SaveAssetIfDirty(mBrSteel);
+            var mBrDark = MbdMat("VfdBridgeSteelShade", Palette.Hex("#8E968C"), null, 0.3f); mBrDark.SetFloat("_Metallic", 0.3f); EditorUtility.SetDirty(mBrDark); AssetDatabase.SaveAssetIfDirty(mBrDark);
+            var mYellow = MbdMat("VfdBridgeYellow", Palette.Hex("#D8B02A"), null, 0.3f);
+            var mPlank = MbdMat("VfdBridgePlank", Palette.Hex("#7A6650"), null, 0.1f);
+            var mRailDk = MbdMat("VfdBridgeTrackRail", Palette.Hex("#4A4744"), null, 0.55f);
             var g = MbBegin("Zambezi Bridge", "Steel", true, exempt: true);
             g.gorgeOk = true;
-            P(steel, mbCube, new Vector3(x, -1.25f, 0), new Vector3(13.2f, 2.4f, 200f));
-            P(steel, mbCube, new Vector3(x, -2.9f, 0), new Vector3(9f, 0.9f, 200f));
-            int segs = 30;
-            foreach (float rx in new[] { -5f, 5f })
-                for (int k = 0; k < segs; k++)
-                {
-                    float za = -half + 2f * half * k / segs, zb = -half + 2f * half * (k + 1) / segs;
-                    Vector3 a = new Vector3(x + rx, Y(za), za), b = new Vector3(x + rx, Y(zb), zb);
-                    P(steel, mbCube, (a + b) / 2f, new Vector3(1.6f, 3.2f, Vector3.Distance(a, b) + 0.3f), Quaternion.LookRotation(b - a));
-                }
-            for (int k = 0; k <= 16; k++)
+            void Bar(Material bm, Vector3 a, Vector3 b, float w, float h) { P(bm, mbCube, (a + b) / 2f, new Vector3(w, h, Vector3.Distance(a, b) + 0.1f), Quaternion.LookRotation(b - a)); }
+            P(mBrDark, mbCube, new Vector3(x, -0.45f, 0), new Vector3(19.4f, 0.8f, 200f));                    // deck slab with footways outside the racing rails
+            foreach (float sd in new[] { -1f, 1f })
             {
-                float z = -80f + k * 10f, y = Y(z);
-                foreach (float rx in new[] { -5f, 5f })
-                    P(steel, mbCube, new Vector3(x + rx, (y - 3.3f) / 2f, z), new Vector3(0.7f, Mathf.Abs(y + 3.3f) + 0.1f, 0.7f));
-                P(steel, mbCube, new Vector3(x, y, z), new Vector3(10f, 0.6f, 0.6f));
-                if (k < 16)
+                P(mPlank, mbCube, new Vector3(x + sd * 8.6f, 0f, 0), new Vector3(1.7f, 0.08f, 200f));         // footway planks
+                Bar(mBrSteel, new Vector3(x + sd * 4.5f, top, -100f), new Vector3(x + sd * 4.5f, top, 100f), 0.8f, 0.6f);   // flat top chord under the deck
+                foreach (float ry in new[] { 0.6f, 1.1f }) P(mYellow, mbCube, new Vector3(x + sd * 9.5f, ry, 0), new Vector3(0.09f, 0.09f, 200f));
+                for (int k = 0; k <= 50; k++) P(mYellow, mbCube, new Vector3(x + sd * 9.5f, 0.5f, -100f + k * 4f), new Vector3(0.1f, 1.3f, 0.1f));
+            }
+            foreach (float rx in new[] { -8.07f, -9.14f }) P(mRailDk, mbCube, new Vector3(x + rx, 0.07f, 0), new Vector3(0.07f, 0.07f, 200f));   // 1.07 m gauge rail pair, visual only
+            const int panels = 20; float pl = 2f * sp / panels;
+            foreach (float sd in new[] { -1f, 1f })
+                for (int k = 0; k < panels; k++)
                 {
-                    float z2 = z + 10f, y2 = Y(z2);
-                    foreach (float rx in new[] { -5f, 5f })
+                    float za = -sp + pl * k, zb = za + pl, ya = Y(za), yb = Y(zb);
+                    Vector3 a = new Vector3(x + sd * HX(ya), ya, za), b = new Vector3(x + sd * HX(yb), yb, zb);
+                    Vector3 ta = new Vector3(x + sd * 4.5f, top, za), tb = new Vector3(x + sd * 4.5f, top, zb);
+                    Bar(mBrSteel, a, b, 1.0f, 1.2f);                                       // arch rib (bottom chord)
+                    Bar(mBrSteel, a, ta, 0.5f, 0.6f);                                      // vertical at every panel point
+                    if (k == panels - 1) Bar(mBrSteel, b, tb, 0.5f, 0.6f);
+                    if (zb <= 0.01f) Bar(mBrDark, ta, b, 0.4f, 0.4f); else Bar(mBrDark, tb, a, 0.4f, 0.4f);   // one diagonal per panel: top of the outer vertical to the foot of the inner one
+                }
+            for (int k = 0; k <= panels; k++)
+            {
+                float z = -sp + pl * k, y = Y(z), hx = HX(y);
+                Bar(mBrDark, new Vector3(x - hx, y, z), new Vector3(x + hx, y, z), 0.3f, 0.3f);              // strut between the ribs
+                if (k < panels) { float z2 = z + pl, y2 = Y(z2), h2 = HX(y2), zs = k % 2 == 0 ? 1f : -1f; Bar(mBrDark, new Vector3(x - zs * hx, y, z), new Vector3(x + zs * h2, y2, z2), 0.25f, 0.25f); }
+                Bar(mBrDark, new Vector3(x - 4.5f, top, z), new Vector3(x + 4.5f, top, z), 0.3f, 0.3f);      // floor beam
+            }
+            foreach (float e in new[] { -1f, 1f })
+            {
+                foreach (float sd in new[] { -1f, 1f })   // end spans: braced girders 3.8 m deep from the arch to the bank
+                {
+                    float xx = x + sd * 4.5f;
+                    Bar(mBrSteel, new Vector3(xx, top - 3.8f, e * sp), new Vector3(xx, top - 3.8f, e * 100f), 0.6f, 0.6f);
+                    for (int k = 0; k < 3; k++)
                     {
-                        Vector3 a = new Vector3(x + rx, y, z), b = new Vector3(x + rx, -3.3f, z2);
-                        P(steel, mbCube, (a + b) / 2f, new Vector3(0.35f, 0.35f, Vector3.Distance(a, b)), Quaternion.LookRotation(b - a));
+                        float za = e * (sp + k * 7.33f), zb = e * (sp + (k + 1) * 7.33f);
+                        Bar(mBrSteel, new Vector3(xx, top, zb), new Vector3(xx, top - 3.8f, zb), 0.4f, 0.4f);
+                        Bar(mBrDark, new Vector3(xx, top, za), new Vector3(xx, top - 3.8f, zb), 0.3f, 0.3f);
                     }
                 }
+                P(stone, mbCube, new Vector3(x, spring - 2.5f, e * (sp + 4f)), new Vector3(22f, 7f, 10f));   // skewback seat on the gorge wall (the wall carries on below)
             }
-            // abutments down the gorge walls
-            foreach (float zs in new[] { -1f, 1f })
-                P(stone, mbCube, new Vector3(x, (spring - 4f) / 2f, zs * (half + 4f)), new Vector3(14f, Mathf.Abs(spring) + 4f, 8f));
-            // bungee platform mid-span (outside the left railing), with a small figure
-            P(steel, mbCube, new Vector3(x + 9.5f, -0.6f, 4f), new Vector3(4f, 0.3f, 3f));
-            P(mLily, mbCyl, new Vector3(x + 10.5f, 0.3f, 4f), new Vector3(0.45f, 1.5f, 0.45f));
-            MbCount("Zambezi Bridge", "arch ribs x2 (30 segments), spandrel posts 34, deck girder 200 m, bungee platform");
+            // bungee platform mid-span, outside the yellow railing: a small steel cage, a rope coil and one figure
+            P(mBrSteel, mbCube, new Vector3(x + 10.9f, -0.1f, 4f), new Vector3(2.8f, 0.2f, 3f));
+            foreach (float cz in new[] { 2.6f, 5.4f }) { P(mYellow, mbCube, new Vector3(x + 12.2f, 0.55f, cz), new Vector3(0.08f, 1.1f, 0.08f)); }
+            P(mYellow, mbCube, new Vector3(x + 12.2f, 1.1f, 4f), new Vector3(0.08f, 0.08f, 2.9f));
+            P(mLily, mbCyl, new Vector3(x + 11f, 0.25f, 5f), new Vector3(0.7f, 0.25f, 0.7f));
+            P(mBasalt, mbCyl, new Vector3(x + 11.2f, 0.85f, 3.6f), new Vector3(0.42f, 1.7f, 0.42f));
+            MbCount("Zambezi Bridge", "crescent arch (span 156 m, rise 27 m, 20 panels, N-truss, leaning planes), end girders, skewback seats, yellow footway railing, rail pair, bungee cage");
             // border booths (fictional) at each end, behind the walls
             foreach (float zs in new[] { -1f, 1f })
             {
