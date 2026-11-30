@@ -1,5 +1,7 @@
 # Night 2 backlog — Scenery V2 (2026-11-29 ~15:00 → 2026-11-30 08:00 CST)
 
+
+> **BATTERY RULE (added 19:20 Nov 29 — Mac unplugged):** before starting any Unity-driving agent run `pmset -g batt`. If on battery and < 25 %, do NOT start new Unity work (let a running agent finish and commit); resume when 'AC Power'/charging. Perf p95 measured on battery is INVALID (macOS throttles) — log it as invalid and re-measure on AC.
 Owner's ask (12:45): "run it overnight right after the final build" — Scenery V2 from docs/SCENERY_ART_DIRECTION.md
 (current scores: Mbare 3.7, Savanna 3.0, Victoria Falls 3.1, Cape Town 2.9 → target ≥ 7/10 each).
 

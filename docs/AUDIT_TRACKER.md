@@ -1,5 +1,7 @@
 # Sunscar Run: audit campaign tracker (all 131 below-7 items)
 
+
+> **BATTERY RULE (added 19:20 Nov 29 — Mac unplugged):** before starting any Unity-driving agent run `pmset -g batt`. If on battery and < 25 %, do NOT start new Unity work (let a running agent finish and commit); resume when 'AC Power'/charging. Perf p95 measured on battery is INVALID (macOS throttles) — log it as invalid and re-measure on AC.
 Written 2026-11-29 17:20 CST. **Owner order (17:14): "the plan is to fix everything, all 131 of the items, even if it takes 2 days".**
 Source of every row: `docs/ASSET_QUALITY_AUDIT.md` (158 inventoried, 147 rated, 131 < 7, 16 ≥ 7). This file is the single
 status board for the campaign. It replaces N3, N4, N5, R-N2 and R-N-final in `docs/NIGHT2_BACKLOG.md` (mapping in §5), so
