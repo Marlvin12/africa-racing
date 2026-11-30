@@ -1,0 +1,5 @@
+facade_door_worn_red: "Worn Red Door" by FinleySearle (https://sketchfab.com/FinleySearle) - CC Attribution (http://creativecommons.org/licenses/by/4.0/) - https://sketchfab.com/3d-models/worn-red-door-f0733c41fdf94391b4b699806858dc39
+facade_door_double_blue: "Old_Door_Blue" by goodronx (https://sketchfab.com/goodronx) - CC Attribution (http://creativecommons.org/licenses/by/4.0/) - https://sketchfab.com/3d-models/old-door-blue-5ab1321da2b74521bbf9c1baa47ad496
+facade_window_sash_white: "Double-Hung White Window" by Sacapuntas96 (https://sketchfab.com/Sacapuntas96) - CC Attribution (http://creativecommons.org/licenses/by/4.0/) - https://sketchfab.com/3d-models/double-hung-white-window-58848fe0bc1b45bcb9779d93c5652289
+facade_cornice_crown: "Building Cornice (Crown) Model" by Nana.philip (https://sketchfab.com/Nana.philip) - CC Attribution (http://creativecommons.org/licenses/by/4.0/) - https://sketchfab.com/3d-models/building-cornice-crown-model-3f600689c70c4f4b9f48e9459e603634
+Modified: scaled to metres, pivots bottom-centre; cornice = one run of the pack.

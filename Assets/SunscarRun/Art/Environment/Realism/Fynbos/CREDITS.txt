@@ -1,0 +1,4 @@
+veg_fynbos_lupine: "Realistic HD Yellow bush lupine (21/25)" — PlantCatalog — https://sketchfab.com/PlantCatalog — CC Attribution — https://sketchfab.com/3d-models/realistic-hd-yellow-bush-lupine-2125-6533bddc1d4a423ab8817c9219d44ba0
+veg_fynbos_bottlebrush: "Realistic HD Bottlebrush rigidus (6/20)" — PlantCatalog — https://sketchfab.com/PlantCatalog — CC Attribution — https://sketchfab.com/3d-models/realistic-hd-bottlebrush-rigidus-620-3624ef0bcfe44c80a9fb55fcacb3a505
+veg_fynbos_rosemary: "Realistic HD Rosemary willow (31/99)" — PlantCatalog — https://sketchfab.com/PlantCatalog — CC Attribution — https://sketchfab.com/3d-models/realistic-hd-rosemary-willow-3199-d49044c897ba4d3182a53b1c02c27e88
+Modified: leaf cards thinned, stalks dropped, grey-olive grade, MASK; LOD1 copies.

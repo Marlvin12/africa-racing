@@ -1,0 +1,2 @@
+tree_pine_kcisa: "KCISA-수원화성행궁_소나무(Fine Tree)" — kcisameta — https://sketchfab.com/kcisameta — CC Attribution — https://sketchfab.com/3d-models/kcisa--fine-tree-3acb4031a6234a7590ea9ed78ad7c8bd
+Modified: bark decimated, needles MASK + tinted; LOD1 copy.

@@ -1,0 +1,2 @@
+bld_favela_house: "Favela brasileira" — iagoDev — https://sketchfab.com/iagoDev — CC Attribution — https://sketchfab.com/3d-models/favela-brasileira-b9797c38e4e645b39f0cda8c05bebd5f
+Modified: green plaster texture -> primer (repainted Bo-Kaap pastels).
