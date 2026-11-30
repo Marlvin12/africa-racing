@@ -1898,4 +1898,36 @@ public static class Verify
         return Result("JuiceShot", true, new Json().Add("kind", kind).Add("kmh", c.SpeedKmh).Add("tank", c.Nitro.Tank)
             .Add("quads", SkidmarkManager.Instance ? SkidmarkManager.Instance.QuadsAdded : -1).Add("sparks", c.GetComponent<ImpactFX>().SparksEmitted));
     }
+
+    // B03 (A018–A023): Cape Town landmarks. In the CapeTown scene (Play or Edit): the massif is 4 sculpted meshes with the
+    // Sunscar/BackdropRock shader, the tablecloth is one Sunscar/Tablecloth sheet, the sea uses Sunscar/Water, Chapman's is a
+    // sculpted strip, and no backdrop / cliff renderer is a Unity primitive or a low-poly sphere/prism.
+    public static string CtLandmarks()
+    {
+        var back = GameObject.Find("Backdrop (Table Mountain)");
+        int massif = 0, minVerts = int.MaxValue, prims = 0; bool cloth = false, sea = false, cliff = false; string bad = "";
+        if (back)
+            foreach (var mr in back.GetComponentsInChildren<MeshRenderer>())
+            {
+                var mesh = mr.GetComponent<MeshFilter>().sharedMesh; string sh = mr.sharedMaterial ? mr.sharedMaterial.shader.name : "";
+                if (sh == "Sunscar/BackdropRock") { massif++; minVerts = Mathf.Min(minVerts, mesh.vertexCount); }
+                else if (sh == "Sunscar/Tablecloth") cloth = mesh.vertexCount > 4000;
+                else { prims++; bad = mr.name; }
+            }
+        foreach (var n in new[] { "Atlantic North", "Atlantic West" })
+        {
+            var g = GameObject.Find(n); var mr = g ? g.GetComponent<MeshRenderer>() : null;
+            sea = mr && mr.sharedMaterial && mr.sharedMaterial.shader.name == "Sunscar/Water" && mr.sharedMaterial.GetTexture("_NormalA");
+            if (!sea) break;
+        }
+        var cr = GameObject.Find("Chapman's Cliff");
+        if (cr)
+        {
+            var rf = cr.transform.Find("Rock Face"); var mf = rf ? rf.GetComponent<MeshFilter>() : null;
+            cliff = mf && mf.sharedMesh && mf.sharedMesh.vertexCount > 5000 && cr.GetComponentsInChildren<MeshRenderer>().Length == 1;
+        }
+        bool pass = massif == 4 && minVerts > 3000 && cloth && sea && cliff && prims == 0;
+        return Result("CtLandmarks", pass, new Json().Add("massifMeshes", massif).Add("minMassifVerts", minVerts == int.MaxValue ? 0 : minVerts).Add("tableclothSheet", cloth)
+            .Add("seaWaterShader", sea).Add("cliffStrip", cliff).Add("otherBackdropRenderers", prims).Add("first", bad));
+    }
 }

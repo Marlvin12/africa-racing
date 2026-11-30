@@ -4588,7 +4588,9 @@ public static class BuildScene
             return Noise(x, y, b, 0.12f, 7f, false);
         });
         var matGround = Mat("CtGround", Color.white, groundTex, Vector2.one, 0.03f);
-        var matQuayG = Mat("CtQuayGround", Palette.CapeTown.Quay, Tex("CtQuayTex", 32, 32, (x, y) => (x % 16 == 0 || y % 16 == 0) ? Color.Lerp(Palette.CapeTown.Quay, Palette.Shadow, 0.35f) : Noise(x, y, Palette.CapeTown.Quay, 0.06f, 4f, false), point: true), Vector2.one, 0.1f);
+        // B03 (A023): cast-concrete quay slabs with thin joints (the 16-px dark grid read as brown planks)
+        Color quayC = Color.Lerp(Palette.CapeTown.Quay, Palette.Hex("#B9B6AE"), 0.6f) * 0.62f; quayC.a = 1f;
+        var matQuayG = Mat("CtQuayGround", Color.white, Tex("CtQuayTex", 128, 128, (x, y) => (x % 64 == 0 || y % 64 == 0) ? Color.Lerp(quayC, Palette.Shadow, 0.22f) : Noise(x, y, quayC, 0.05f, 6f, false)), Vector2.one, 0.1f);
         var matCurb = Mat("CtCurb", Color.white, Tex("CtCurbTex", 2, 2, (x, y) => y == 0 ? Palette.CapeTown.BoKaapRed : Palette.CapeTown.Barrier, point: true), new Vector2(1f, 0.5f), 0.2f);
         var matStone = Mat("CtStoneWall", Color.white, Tex("CtStoneTex", 16, 8, (x, y) =>
         {
@@ -4613,7 +4615,9 @@ public static class BuildScene
         var matGantry = Mat("CtGantry", Palette.CapeTown.ClockRed, null, Vector2.one, 0.4f);
         var matPod = Mat("CtStartPod", Palette.ZimRed, null, Vector2.one, 0.5f);
         matPod.EnableKeyword("_EMISSION"); matPod.SetColor("_EmissionColor", Palette.ZimRed * 0.6f); matPod.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-        var matSea = Mat("CtAtlantic", Palette.CapeTown.Atlantic, Tex("CtSeaTex", 64, 64, (x, y) => Noise(x, y, Palette.White, 0.10f, 3f, true)), new Vector2(60f, 60f), 0.9f);
+        // B03 (A023): the Atlantic is the Sunscar/Water shader (F2 scrolling normals, Fresnel sky, shore foam, shallow-to-deep tint)
+        var matSea = WaterMat("CtAtlantic", Color.Lerp(Palette.CapeTown.AtlanticDeep, Palette.Shadow, 0.35f), Color.Lerp(Palette.CapeTown.Atlantic, Palette.Hex("#3FA7A0"), 0.38f), Palette.Hex("#CBDCF6"));
+        matSea.SetVector("_Shore", new Vector4(CtSeaX, CtSeaZ, CtSeaSouth, 0f));
 
         var trackRoot = new GameObject("Track").transform;
 
@@ -4636,9 +4640,10 @@ public static class BuildScene
             G("Atlantic North", -3200f, 2600f, CtSeaZ, 3200f, CtSeaY, matSea, 1f, false);
             G("Atlantic West", -3200f, CtSeaX, CtSeaSouth, CtSeaZ, CtSeaY, matSea, 1f, false);
             // quay / sea wall faces down to the water (visual only)
-            Box("Sea Wall North", gr, new Vector3(1000f, (CtSeaY - 0.6f) / 2f + 0.3f, CtSeaZ + 0.6f), Quaternion.identity, new Vector3(3200f, Mathf.Abs(CtSeaY) + 1.2f, 1.2f), matStone, false);
-            Box("Sea Wall West", gr, new Vector3(CtSeaX - 0.6f, (CtSeaY - 0.6f) / 2f + 0.3f, (CtSeaSouth + CtSeaZ) / 2f), Quaternion.identity, new Vector3(1.2f, Mathf.Abs(CtSeaY) + 1.2f, CtSeaZ - CtSeaSouth), matStone, false);
-            Box("Sea Wall South-West", gr, new Vector3((-3200f + CtSeaX) / 2f, (CtSeaY - 0.6f) / 2f + 0.3f, CtSeaSouth - 0.6f), Quaternion.identity, new Vector3(3200f + CtSeaX, Mathf.Abs(CtSeaY) + 1.2f, 1.2f), matStone, false);
+            var matSeaWall = Mat("CtSeaWall", Color.Lerp(Palette.CapeTown.SeaWall, Palette.Shadow, 0.25f), null, Vector2.one, 0.15f);   // B03: the 0..1 box UVs smeared the stone texture over 900 m
+            Box("Sea Wall North", gr, new Vector3((CtSeaX + 2600f) / 2f, (CtSeaY - 0.6f) / 2f + 0.3f, CtSeaZ + 0.6f), Quaternion.identity, new Vector3(2600f - CtSeaX, Mathf.Abs(CtSeaY) + 1.2f, 1.2f), matSeaWall, false);   // B03: was 3200 wide = 386 m of wall standing in the open sea west of the corner
+            Box("Sea Wall West", gr, new Vector3(CtSeaX - 0.6f, (CtSeaY - 0.6f) / 2f + 0.3f, (CtSeaSouth + CtSeaZ) / 2f), Quaternion.identity, new Vector3(1.2f, Mathf.Abs(CtSeaY) + 1.2f, CtSeaZ - CtSeaSouth), matSeaWall, false);
+            Box("Sea Wall South-West", gr, new Vector3((-3200f + CtSeaX) / 2f, (CtSeaY - 0.6f) / 2f + 0.3f, CtSeaSouth - 0.6f), Quaternion.identity, new Vector3(3200f + CtSeaX, Mathf.Abs(CtSeaY) + 1.2f, 1.2f), matSeaWall, false);
         }
 
         // ---------- road (fresh tar / Bo-Kaap cobble), curbs, run-off: D10 RoadGen (cobble = alt slot, yellow left line) ----------
@@ -4787,7 +4792,7 @@ public static class BuildScene
         mbGroups = new List<MbGroup>(); mbCounts = new Dictionary<string, Dictionary<string, int>>(); mbM = Matrix4x4.identity;
         var tmpCube = GameObject.CreatePrimitive(PrimitiveType.Cube); mbCube = tmpCube.GetComponent<MeshFilter>().sharedMesh; Object.DestroyImmediate(tmpCube);
         mbCyl = SaveMesh(MbLowCyl(8, false), "CtdCyl"); mbCone = SaveMesh(MbLowCyl(8, true), "CtdCone"); mbSph = SaveMesh(MbLowSphere(8, 6), "CtdSphere"); mbSphS = SaveMesh(MbLowSphere(5, 3), "CtdSphereS");
-        var mCyl16 = SaveMesh(MbLowCyl(16, false), "CtdCyl16"); var mCone16 = SaveMesh(MbLowCyl(16, true), "CtdCone16"); var mSphB = SaveMesh(MbLowSphere(12, 8), "CtdSphereB");
+        var mCyl16 = SaveMesh(MbLowCyl(16, false), "CtdCyl16"); var mCone16 = SaveMesh(MbLowCyl(16, true), "CtdCone16");
         var rng = new System.Random(1652);   // the Cape's first fort
         float Rnd(float a, float b) => a + (float)rng.NextDouble() * (b - a);
         var right = tan.Select(t => Vector3.Cross(Vector3.up, t).normalized).ToArray();
@@ -4817,14 +4822,6 @@ public static class BuildScene
         var mFyn = MbdMat("CtdFynbos", Palette.CapeTown.Fynbos, null, 0.05f);
         var mFynD = MbdMat("CtdFynbosDry", Palette.CapeTown.FynbosDry, null, 0.05f);
         var mProtea = MbdMat("CtdProtea", Palette.CapeTown.Protea, null, 0.2f);
-        var mGranite = MbdMat("CtdGranite", Palette.CapeTown.Granite, null, 0.1f);
-        var mSand = MbdMat("CtdSandstone", Color.Lerp(Palette.CapeTown.Sandstone, Palette.CapeTown.SandstoneWarm, 0.6f), null, 0.05f);   // T18: warmed, the pure grey read neutral
-        var mPeakFyn = MbdMat("CtdPeakFynbos", Palette.CapeTown.PeakFynbos, null, 0.05f);
-        var mPeakSand = MbdMat("CtdPeakSandstone", Palette.CapeTown.SandstoneWarm, null, 0.05f);
-        var mSandLit = MbdMat("CtdSandstoneLit", Color.Lerp(Color.Lerp(Palette.CapeTown.SandstoneLit, Palette.CapeTown.Granite, 0.55f), Palette.CapeTown.SandstoneWarm, 0.5f), null, 0.05f);   // T18: + warm sandstone   // warm, so the mesa never reads flat gray in the haze
-        var mGraaf = MbdMat("CtdGraafwater", Palette.CapeTown.Graafwater, null, 0.05f);
-        var mCloud = MbdMat("CtdTablecloth", Palette.CapeTown.Tablecloth, null, 0f);
-        mCloud.EnableKeyword("_EMISSION"); mCloud.SetColor("_EmissionColor", Palette.CapeTown.Tablecloth * 0.6f); mCloud.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
         var mWhite = MbdMat("CtdWhite", Palette.CapeTown.Barrier, null, 0.3f);
         var mDark = MbdMat("CtdWindow", Palette.Mbare.Glass, null, 0.6f);
         var mClock = MbdMat("CtdClockRed", Palette.CapeTown.ClockRed, null, 0.2f);
@@ -4981,41 +4978,111 @@ public static class BuildScene
             mbM = Matrix4x4.identity;
         }
 
-        // ---------- Chapman's cliff: sandstone face on granite toe beyond the right wall; granite boulders by the sea ----------
+        // ---------- Chapman's cliff (B03 A021): one sculpted rock strip per run of samples beyond the right wall — a cut
+        //            sandstone face with two ledges, noise-displaced blocks, HD rock PBR (u along the road, v up the face),
+        //            a fynbos cap and a back slope. The 83 flat slabs are gone. Boulders (A022) are placed after CtP3 below. ----------
         {
-            int built = 0;
-            for (int i = 0; i < n; i += 3)
+            var valid = new bool[n]; var dep = new float[n]; var offs = new float[n];
+            for (int i = 0; i < n; i++)
             {
-                if (sectorName(i) != "Chapman's Cliff Road") continue;
-                if (center[i].x > -40f) continue;   // the cliff rises only along the west coast
-                float off = wallFace(i, 1) + thick(i, 1) + 2.6f;
-                float depth = 14f;
-                Vector3 p = center[i] + right[i] * (off + depth / 2f);
-                if (center[i].z > 200f) continue;
-                bool fit = true;
-                foreach (float a in new[] { -1f, 1f }) foreach (float b in new[] { -1f, 0f, 1f })
-                    if (Clear(p + right[i] * a * (depth / 2f) + tan[i] * b * 3.8f) < 1.6f) fit = false;
-                if (!fit) { skipped++; continue; }
-                MbBegin("Chapman's Cliff", "Rock Face", true);
-                var rot = Quaternion.LookRotation(tan[i]);
-                mbM = Matrix4x4.TRS(p, rot, Vector3.one);
-                float h = 22f + 14f * Mathf.PerlinNoise(i * 0.02f, 3.3f);
-                P(mGranite, mbCube, new Vector3(0, 3f, 0), new Vector3(depth, 6f, 7.2f));
-                P(i % 9 == 0 ? mSandLit : mSand, mbCube, new Vector3(Rnd(0.5f, 2f), 6f + (h - 6f) / 2f, 0), new Vector3(depth - 2f, h - 6f, 7.0f), Quaternion.Euler(Rnd(-4f, 4f), 0, Rnd(-6f, 0f)));
-                P(mFyn, mbSphS, new Vector3(2f, h + 0.5f, 0), new Vector3(depth, 2.5f, 8f));
-                mbM = Matrix4x4.identity; built++;
+                if (sectorName(i) != "Chapman's Cliff Road" || center[i].x > -40f || center[i].z > 200f) continue;
+                offs[i] = wallFace(i, 1) + thick(i, 1) + 2.6f;
+                float dd = 0f;
+                for (float o = 0f; o <= 32f; o += 2f) { if (Clear(center[i] + right[i] * (offs[i] + o)) < 2.0f || CtInSea(center[i] + right[i] * (offs[i] + o), 1f)) break; dd = o; }
+                dep[i] = dd;
             }
-            MbCount("Chapman's Cliff", "rock-face slab", built);
-            for (int k = 0; k < 60; k++)
+            for (int i = 0; i < n; i++) { float mn = dep[i]; for (int k = -4; k <= 4; k++) { int q = i + k; if (q >= 0 && q < n) mn = Mathf.Min(mn, dep[q] + Mathf.Abs(k) * 1.5f); } valid[i] = mn >= 9f; if (valid[i]) dep[i] = mn; }
+            // profile: (offset fraction of depth, height fraction). 0..8 = rock face, 8..10 = fynbos cap, 10..12 = back slope
+            const int R = 16;   // rock rows: strata in pairs (riser + ledge), leaning back 0.45 of the depth
+            var pfl = new List<float> { 0f }; var phl = new List<float> { -0.06f };
+            for (int r = 1; r <= R; r++) { float t = r / (float)R; pfl.Add(0.45f * Mathf.Pow(t, 1.25f)); phl.Add(Mathf.Pow(t, 0.95f)); }
+            pfl.AddRange(new[] { 0.57f, 0.72f, 0.86f, 1.00f }); phl.AddRange(new[] { 1.05f, 1.00f, 0.55f, -0.05f });
+            float[] pf = pfl.ToArray(), ph = phl.ToArray();
+            int J = pf.Length, rockRows = R, runs = 0, cliffVerts = 0, viol = 0; float cliffLen = 0f, hMax = 0f;
+            var cv = new List<Vector3>(); var cuv = new List<Vector2>(); var tRock = new List<int>(); var tTop = new List<int>();
+            int i0 = 0;
+            while (i0 < n)
             {
-                Vector3 p = new Vector3(CtSeaX + Rnd(1f, 12f), 0, Rnd(CtSeaSouth + 20f, CtSeaZ - 60f));
-                float sz = Rnd(1.5f, 4.5f);
-                if (Clear(p) < sz + 1.6f || CtInSea(p, -0.5f)) { skipped++; continue; }
-                MbBegin("Chapman's Cliff", "Granite Boulders", false);
-                mbM = Matrix4x4.TRS(p, Quaternion.Euler(0, Rnd(0, 360), 0), Vector3.one);
-                P(mGranite, mbSph, new Vector3(0, sz * 0.2f, 0), new Vector3(sz, sz * 0.7f, sz * 0.85f));
-                mbM = Matrix4x4.identity; MbCount("Chapman's Cliff", "granite boulder");
+                if (!valid[i0]) { i0++; continue; }
+                int i1 = i0; while (i1 + 1 < n && valid[i1 + 1]) i1++;
+                if (i1 - i0 >= 10)
+                {
+                    runs++; cliffLen += arc[i1] - arc[i0];
+                    int v0 = cv.Count;
+                    for (int i = i0; i <= i1; i++)
+                    {
+                        float taper = Mathf.Min(CtSS(0f, 7f, i - i0), CtSS(0f, 7f, i1 - i));
+                        float D = Mathf.Min(dep[i], 30f);
+                        float hh = (19f + 17f * Mathf.PerlinNoise(arc[i] / 95f, 3.3f)) * Mathf.Lerp(0.12f, 1f, taper) * Mathf.Clamp(D / 16f, 0.55f, 1f);
+                        hMax = Mathf.Max(hMax, hh);
+                        float vlen = 0f; Vector3 prev = Vector3.zero;
+                        for (int j = 0; j < J; j++)
+                        {
+                            float o = pf[j] * D, y = ph[j] * hh;
+                            if (j >= 1 && j <= R + 1)
+                            {
+                                int st = (j + 1) / 2;
+                                o += (Mathf.PerlinNoise(st * 7.31f, arc[i] / 70f) - 0.5f) * 3.4f * Mathf.Lerp(0.2f, 1f, taper) * Mathf.Min(1f, j / 3f);
+                                float big = Mathf.PerlinNoise(arc[i] / 11f + 40f, y / 7f) - 0.5f, blk = Mathf.PerlinNoise(arc[i] / 3.6f, y / 2.4f + 9f);
+                                o += (big * 5.5f + (Mathf.Round(blk * 3f) / 3f - 0.5f) * 1.8f) * Mathf.Lerp(0.3f, 1f, taper) * Mathf.Min(1f, j / 2f);
+                                y += (Mathf.PerlinNoise(arc[i] / 6f, j * 1.7f) - 0.5f) * hh * 0.07f;
+                                o = Mathf.Max(o, -0.35f);
+                            }
+                            Vector3 p = center[i] + right[i] * (offs[i] + o) + Vector3.up * y;
+                            if (j > 0) vlen += Vector3.Distance(p, prev); prev = p;
+                            cv.Add(p); cuv.Add(new Vector2(arc[i] / 9f, vlen / 9f));
+                            if (p.y <= 4.5f && Clear(p) < 1.5f - 0.02f) viol++;
+                        }
+                    }
+                    for (int i = 0; i < i1 - i0; i++) for (int j = 0; j < J - 1; j++)
+                    {
+                        int a = v0 + i * J + j, b = a + J, c = a + 1, d = b + 1;
+                        (j < rockRows ? tRock : tTop).AddRange(new[] { a, b, c, b, d, c });
+                    }
+                }
+                i0 = i1 + 1;
             }
+            if (viol > 0) throw new System.Exception($"CapeTown keep-out violated: Chapman's cliff strip ({viol} vertices)");
+            if (cv.Count > 0)
+            {
+                var cm = new Mesh { name = "CtChapmansCliff", indexFormat = cv.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+                {   // flat-shade the rock (one vertex per triangle corner): faceted blocks and crisp ledges instead of a smooth wall
+                    var fv = new List<Vector3>(cv); var fu = new List<Vector2>(cuv); var ft = new List<int>(tRock.Count);
+                    foreach (int ix in tRock) { ft.Add(fv.Count); fv.Add(cv[ix]); fu.Add(cuv[ix]); }
+                    cv = fv; cuv = fu; tRock = ft;
+                }
+                cm.indexFormat = cv.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+                cm.SetVertices(cv); cm.SetUVs(0, cuv); cm.subMeshCount = 2; cm.SetTriangles(tRock, 0); cm.SetTriangles(tTop, 1);
+                cm.RecalculateNormals(); cm.RecalculateTangents(); cm.RecalculateBounds();
+                cliffVerts = cv.Count;
+                // HD rock set, tinted to warm Table Mountain sandstone (same maths as HDVisuals.ApplyBase: tint = palette / albedo mean)
+                var mRock = MbdMat("CtdCliffRock", Color.Lerp(Palette.CapeTown.SandstoneWarm, Palette.CapeTown.Granite, 0.35f), null, 0.12f);
+                var set = HDVisuals.Sets.First(x => x.name == "basalt_dark_rock");
+                var alb = AssetDatabase.LoadAssetAtPath<Texture2D>(HDVisuals.Albedo(set));
+                string stats = HDVisuals.TexDir + "/basalt_dark_rock/dark_rock_stats.txt";
+                if (alb && File.Exists(stats))
+                {
+                    var f = File.ReadAllLines(stats)[0].Split(' ').Select(x => float.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                    Color lin = mRock.GetColor("_BaseColor").linear;
+                    var tint = new Color(Mathf.Min(40f, 0.60f * lin.r / Mathf.Max(1e-4f, f[0])), Mathf.Min(40f, 0.53f * lin.g / Mathf.Max(1e-4f, f[1])), Mathf.Min(40f, 0.45f * lin.b / Mathf.Max(1e-4f, f[2])), 1f);
+                    mRock.SetColor("_BaseColor", tint.gamma); mRock.SetTexture("_BaseMap", alb); mRock.SetTextureScale("_BaseMap", new Vector2(1f, 1f));
+                    var nor = AssetDatabase.LoadAssetAtPath<Texture2D>(HDVisuals.Normal(set)); var mask = AssetDatabase.LoadAssetAtPath<Texture2D>(HDVisuals.MaskMap(set));
+                    if (nor) { mRock.SetTexture("_BumpMap", nor); mRock.SetFloat("_BumpScale", 1.0f); mRock.EnableKeyword("_NORMALMAP"); }
+                    if (mask) { mRock.SetTexture("_OcclusionMap", mask); mRock.SetFloat("_OcclusionStrength", 1f); mRock.EnableKeyword("_OCCLUSIONMAP"); }
+                    var det = AssetDatabase.LoadAssetAtPath<Texture2D>(HDVisuals.DetailMap(set));
+                    if (det) { mRock.SetTexture("_DetailAlbedoMap", det); mRock.SetTextureScale("_DetailAlbedoMap", new Vector2(5f, 5f)); mRock.SetTexture("_DetailNormalMap", nor); mRock.SetFloat("_DetailNormalMapScale", 0.8f); mRock.EnableKeyword("_DETAIL_MULX2"); }
+                    EditorUtility.SetDirty(mRock);
+                }
+                var mTop = MbdMat("CtdCliffTop", Color.white, Tex("CtCliffTopTex", 64, 64, (x, y) => Noise(x, y, Color.Lerp(Palette.CapeTown.Fynbos, Palette.CapeTown.FynbosDry, ((x * 13 + y * 7) % 11) / 11f * 0.6f), 0.14f, 5f, false)), 0.04f);
+                mTop.SetTextureScale("_BaseMap", new Vector2(0.5f, 0.5f));
+                var croot = new GameObject("Chapman's Cliff").transform; croot.SetParent(root);
+                var go = new GameObject("Rock Face"); go.transform.SetParent(croot);
+                go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(cm, "CtChapmansCliff");
+                var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterials = new[] { mRock, mTop }; mr.shadowCastingMode = ShadowCastingMode.On;
+                GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+            }
+            MbCount("Chapman's Cliff", "sculpted rock strip", runs);
+            log.AppendLine($"Chapman's cliff (B03): {runs} sculpted strips, {cliffLen:F0} m of face, up to {hMax:F0} m high, {cliffVerts} verts, HD rock PBR + fynbos cap, 0 slabs");
         }
 
         // Phase 3 models (plan §4): umbrella pines (near the road), upper Bo-Kaap blocks, a yacht, kiosks
@@ -5028,6 +5095,49 @@ public static class BuildScene
             if (!go) return null;
             ctP3viol += SceneryAssets.KeepOutViolations(go, Clear, below);
             MbCount(sector, kind); return go;
+        }
+        // ---------- granite boulders by the sea (B03 A022): rock models sunk 15–30 %, granite tint, in clusters of 2–4 ----------
+        {
+            string[] bk = { "boulder_03", "boulder_04", "boulder_05", "boulder_09" };
+            Color[] gran = { Palette.CapeTown.Granite, Color.Lerp(Palette.CapeTown.Granite, Palette.CapeTown.Sandstone, 0.5f), Color.Lerp(Palette.CapeTown.Granite, Palette.Shadow, 0.25f) };
+            int nb = 0;
+            var granMats = new Dictionary<(Material, int), Material>();
+            // the pack's albedo is blue-grey (B02 A016): warm copies of its materials give Cape granite (#B8A48C family)
+            void Granite(GameObject g, int tone)
+            {
+                foreach (var r in g.GetComponentsInChildren<Renderer>())
+                {
+                    var ms = r.sharedMaterials;
+                    for (int q = 0; q < ms.Length; q++)
+                    {
+                        if (!ms[q]) continue;
+                        if (!granMats.TryGetValue((ms[q], tone), out var gm))
+                        {   // own copies under the Cape Town folder (SceneryAssets.Painted keys by 8-bit hex, so a tint above 1 would collide)
+                            gm = new Material(ms[q]);
+                            Color c = tone == 0 ? new Color(1.75f, 1.52f, 1.28f) : tone == 1 ? new Color(1.55f, 1.42f, 1.28f) : new Color(1.4f, 1.2f, 1.0f);
+                            foreach (string pn in new[] { "baseColorFactor", "_BaseColor", "_Color" }) if (gm.HasProperty(pn)) gm.SetColor(pn, c);
+                            gm.enableInstancing = true;
+                            granMats[(ms[q], tone)] = Save(gm, $"CtdGraniteBoulder{granMats.Count}");
+                        }
+                        ms[q] = gm;
+                    }
+                    r.sharedMaterials = ms;
+                }
+            }
+            for (int k = 0; k < 26 && UseModel("boulder_04"); k++)
+            {
+                Vector3 c0 = new Vector3(CtSeaX + Rnd(2f, 11f), 0, Rnd(CtSeaSouth + 20f, CtSeaZ - 60f));
+                int cnt = 2 + rng.Next(3);
+                for (int q = 0; q < cnt; q++)
+                {
+                    float sz = q == 0 ? Rnd(3.2f, 5.5f) : Rnd(1.4f, 3f);
+                    Vector3 p = q == 0 ? c0 : c0 + new Vector3(Rnd(-4.5f, 4.5f), 0, Rnd(-4.5f, 4.5f));
+                    if (Clear(p) < sz + 1.8f || CtInSea(p, -0.5f)) { skipped++; continue; }
+                    var go = CtP3(bk[rng.Next(4)], p - Vector3.up * sz * Rnd(0.15f, 0.3f) * 0.6f, Rnd(0, 360), sz, "Chapman's Cliff", "granite boulder (model)", new[] { gran[rng.Next(3)] }, 4.5f);
+                    if (go) { nb++; Granite(go, rng.Next(3)); }
+                }
+            }
+            log.AppendLine($"granite boulders (B03): {nb} rock models in clusters along the west shore, 0 spheres");
         }
         // ---------- umbrella pines + fynbos (switchbacks, hairpin, infield, cliff road) ----------
         System.Action<Vector3, bool> pine = (p, near) => { if (near && ctPines < 30 && Fits(p, 6.5f) && CtP3("umbrella_pine", p, Rnd(0, 360), Rnd(0.85f, 1.15f), "Hillside", "umbrella pine (model)") != null) { ctPines++; return; } float h = Rnd(9f, 15f); Put("Hillside", near ? "Pines" : "Pines Far", "umbrella pine", p, h * 0.5f, near, () => Pine(h)); };
@@ -5061,34 +5171,53 @@ public static class BuildScene
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = m; mr.shadowCastingMode = ShadowCastingMode.Off;
             }
-            var slope = CtPrism(new[] { new Vector2(-1900, 0), new Vector2(1900, 0), new Vector2(1500, 260), new Vector2(-1450, 260) }, 700f, "CtTableSlope");
-            var band = CtPrism(new[] { new Vector2(-1450, 255), new Vector2(1500, 255), new Vector2(1470, 320), new Vector2(-1430, 320) }, 640f, "CtTableBand");
-            var cliff = CtPrism(new[] { new Vector2(-1430, 315), new Vector2(1470, 315), new Vector2(1450, 690), new Vector2(1380, 720), new Vector2(-1350, 720), new Vector2(-1415, 690) }, 600f, "CtTableCliff");
-            Piece("Table Mountain Slopes", slope, mFyn, tm, Quaternion.identity);
-            Piece("Table Mountain Graafwater Band", band, mGraaf, tm + new Vector3(0, 0, -10f), Quaternion.identity);
-            Piece("Table Mountain Sandstone", cliff, mSandLit, tm + new Vector3(0, 0, -20f), Quaternion.identity);
-            // Devil's Peak (east) and Lion's Head (west, a sharp peak), Signal Hill (flat-topped, low, north of Lion's Head)
-            // T18: fynbos-green bodies with warm sandstone crowns (the all-sandstone prisms read neutral grey in the sea haze)
-            var devil = CtPrism(new[] { new Vector2(-500, 0), new Vector2(520, 0), new Vector2(60, 640), new Vector2(-40, 640) }, 600f, "CtDevilsPeak");
-            Piece("Devil's Peak", devil, mPeakFyn, tm + new Vector3(1850f, 0, 150f), Quaternion.Euler(0, -15f, 0));
-            var devilCap = CtPrism(new[] { new Vector2(-236, 400), new Vector2(256, 400), new Vector2(64, 644), new Vector2(-44, 644) }, 620f, "CtDevilsPeakCap");
-            Piece("Devil's Peak Crown", devilCap, mPeakSand, tm + new Vector3(1850f, 0, 150f), Quaternion.Euler(0, -15f, 0));
-            var lion = CtPrism(new[] { new Vector2(-430, 0), new Vector2(430, 0), new Vector2(160, 330), new Vector2(40, 480), new Vector2(-60, 470), new Vector2(-180, 300) }, 500f, "CtLionsHead");
-            Piece("Lion's Head", lion, mPeakFyn, new Vector3(-1350f, 0, -1500f), Quaternion.Euler(0, 35f, 0));
-            var lionCap = CtPrism(new[] { new Vector2(-185, 296), new Vector2(165, 326), new Vector2(43, 484), new Vector2(-63, 474) }, 520f, "CtLionsHeadCap");
-            Piece("Lion's Head Crown", lionCap, mPeakSand, new Vector3(-1350f, 0, -1500f), Quaternion.Euler(0, 35f, 0));
-            var signal = CtPrism(new[] { new Vector2(-700, 0), new Vector2(700, 0), new Vector2(450, 190), new Vector2(-520, 200) }, 420f, "CtSignalHill");
-            Piece("Signal Hill", signal, mFyn, new Vector3(-1150f, 0, -900f), Quaternion.Euler(0, 55f, 0));
-            // tablecloth: puffs along the plateau + a curtain pouring over the north edge
-            MbBegin("Backdrop", "Tablecloth", false, exempt: true);
-            for (int k = 0; k < 26; k++)
+            // B03 (A018–A020): sculpted massif (height functions CtTmH / CtDpH / CtLhH / CtShH) with the Sunscar/BackdropRock
+            // shader; the tablecloth is a shader cloud sheet (Sunscar/Tablecloth). The CtPrism box, pyramids and 39 spheres are gone.
+            var noise = CtNoiseTex();
+            Color haze = Palette.Hex("#CBDCF6");   // = SceneryV2 capetown fog
+            Material Rock(string name, float cliffBase, float bandAmt, float vegTop, float vegFade, float vegSlope, float tilt, float warm)
             {
-                float x = -1300f + k * 105f + Rnd(-20f, 20f);
-                P(mCloud, mSphB, tm + new Vector3(x, 745f + Rnd(-8f, 12f), 120f + Rnd(-60f, 60f)), new Vector3(Rnd(220f, 300f), Rnd(70f, 100f), Rnd(250f, 380f)));
-                if (k % 2 == 0) P(mCloud, mSphB, tm + new Vector3(x + Rnd(-30f, 30f), 680f + Rnd(-20f, 10f), 288f), new Vector3(Rnd(150f, 210f), Rnd(120f, 170f), 50f));   // pouring over the north face
+                var sh = Shader.Find("Sunscar/BackdropRock"); if (!sh) throw new System.Exception("Sunscar/BackdropRock shader missing");
+                var m = new Material(sh) { name = name };
+                m.SetTexture("_NoiseTex", noise);
+                m.SetColor("_RockA", Color.Lerp(Palette.CapeTown.SandstoneLit, Color.white, 0.12f)); m.SetColor("_RockB", Color.Lerp(Palette.CapeTown.Sandstone, Palette.Shadow, 0.55f));
+                m.SetColor("_Warm", Color.Lerp(Palette.CapeTown.SandstoneWarm, Color.white, 1f - warm)); m.SetColor("_Band", Palette.CapeTown.Graafwater);
+                m.SetColor("_Veg", Palette.CapeTown.Fynbos); m.SetColor("_VegDark", Color.Lerp(Palette.CapeTown.Fynbos, Palette.Shadow, 0.55f));
+                m.SetFloat("_CliffBase", cliffBase); m.SetFloat("_BandH", 46f); m.SetFloat("_BandAmt", bandAmt);
+                m.SetFloat("_VegTop", vegTop); m.SetFloat("_VegFade", vegFade); m.SetFloat("_VegSlope", vegSlope); m.SetFloat("_Tilt", tilt);
+                m.SetColor("_HazeColor", haze);
+                return Save(m, name);
             }
-            MbCount("Backdrop", "tablecloth puffs", 39);
-            log.AppendLine($"backdrop: Table Mountain 3,350 m wide x 720 m at z {tm.z:F0} (slopes / Graafwater band / sheer sandstone), tablecloth 39 puffs, Devil's Peak, Lion's Head 480 m, Signal Hill 200 m");
+            void Massif(string name, Mesh mesh, Material m, Vector3 pos)
+            {
+                Piece(name, mesh, m, pos, Quaternion.identity);
+                var mr = backdrop.Find(name).GetComponent<MeshRenderer>();
+                mr.lightProbeUsage = LightProbeUsage.Off; mr.reflectionProbeUsage = ReflectionProbeUsage.Off; mr.receiveShadows = false;
+            }
+            var rowsTm = new List<float> { -640, -500, -380, -280, -200, -140, -95, -60, -35, -18, -8 };
+            rowsTm.AddRange(CtRows(0f, 176f, 4.5f));
+            rowsTm.AddRange(new float[] { 186, 200, 218, 240, 268, 302, 344, 396, 458, 530, 612, 700, 790, 870 });
+            var tmMesh = CtMassif("CtTableMountain", -2050f, 2050f, 500, CtTmEdge, rowsTm.ToArray(), CtTmH, 10f);
+            Massif("Table Mountain", tmMesh, Rock("CtdMassifTable", 392f, 0.42f, 400f, 110f, 0.66f, 0.012f, 0.55f), tm);
+            Vector3 dp = tm + new Vector3(1720f, 0, 500f);   // north-east of the table, towards the city (was 150: 77 % fogged)
+            Vector3 lh = new Vector3(-1350f, 0, -1500f), shp = new Vector3(-1150f, 0, -900f);
+            var peakMat = Rock("CtdMassifPeak", 420f, 0.18f, 360f, 160f, 0.64f, 0.09f, 0.7f);
+            var hillMat = Rock("CtdMassifHill", 900f, 0f, 400f, 100f, 0.36f, 0.05f, 0.7f);
+            Massif("Devil's Peak", CtMassif("CtDevilsPeak", -800f, 1100f, 128, null, CtRows(-800f, 980f, 15f), CtDpH, 10f), peakMat, dp);
+            Massif("Lion's Head", CtMassif("CtLionsHead", -660f, 660f, 122, null, CtRows(-660f, 660f, 11f), CtLhH, 10f), peakMat, lh);
+            Massif("Signal Hill", CtMassif("CtSignalHill", -640f, 640f, 72, null, CtRows(-860f, 860f, 20f), CtShH, 10f), hillMat, shp);
+            // tablecloth
+            {
+                var sh = Shader.Find("Sunscar/Tablecloth"); if (!sh) throw new System.Exception("Sunscar/Tablecloth shader missing");
+                var cm = new Material(sh) { name = "CtdTableclothSheet" };
+                cm.SetTexture("_NoiseTex", noise); cm.SetColor("_Lit", Palette.CapeTown.Tablecloth); cm.SetColor("_Shade", Color.Lerp(Palette.CapeTown.Tablecloth, Palette.Hex("#6F7F96"), 0.62f));
+                Save(cm, "CtdTableclothSheet");
+                Piece("Tablecloth", CtTableclothMesh("CtTablecloth"), cm, tm, Quaternion.identity);
+                var mr = backdrop.Find("Tablecloth").GetComponent<MeshRenderer>();
+                mr.lightProbeUsage = LightProbeUsage.Off; mr.reflectionProbeUsage = ReflectionProbeUsage.Off; mr.receiveShadows = false;
+            }
+            MbCount("Backdrop", "sculpted massif meshes", 4); MbCount("Backdrop", "tablecloth cloud sheet", 1);
+            log.AppendLine($"backdrop (B03): Table Mountain {tmMesh.vertexCount} verts (3 cliff tiers, talus, end buttresses) at z {tm.z:F0}, Devil's Peak, Lion's Head (crown), Signal Hill, tablecloth sheet (4 shells), 0 primitives");
         }
 
         // ================= flush: one mesh per group; keep-out assertion per vertex =================
@@ -5151,7 +5280,7 @@ public static class BuildScene
         }
         foreach (var kv in mbCounts) log.AppendLine($"dressing {kv.Key}: " + string.Join(", ", kv.Value.Select(x => $"{x.Value} {x.Key}")));
         int matCount = mbGroups.SelectMany(g => g.parts.Keys).Distinct().Count();
-        log.AppendLine($"dressing totals: {renderers} merged renderers + 6 backdrop prisms, {verts} verts, {matCount} materials, {skipped} placements skipped (keep-out / sea), 0 colliders");
+        log.AppendLine($"dressing totals: {renderers} merged renderers + 4 massif meshes + tablecloth sheet, {verts} verts, {matCount} materials, {skipped} placements skipped (keep-out / sea), 0 colliders");
         {
             // upper Bo-Kaap: 6-storey kit blocks behind the 2-storey terraces, Bo-Kaap pastels (the terraces stay ProBuilder/primitive)
             Color[] bk = { Palette.CapeTown.BoKaapPink, Palette.CapeTown.BoKaapBlue, Palette.CapeTown.BoKaapGreen, Palette.CapeTown.BoKaapYellow, Palette.CapeTown.BoKaapPurple, Palette.CapeTown.BoKaapRed };
@@ -5192,6 +5321,230 @@ public static class BuildScene
         bool ok = violations == 0;
         log.AppendLine($"keep-out assertion {(ok ? "PASSED" : "FAILED")}: prop vertices below 4.5 m > 1.5 m beyond the local outer wall face ({violations} violations{(ok ? "" : ", first " + firstViol)})");
         if (!ok) throw new System.Exception("CapeTown keep-out violated: " + firstViol);
+    }
+
+    // ================= B03 (A018–A023): Cape Town landmarks — sculpted massif, tablecloth, sea, Chapman's cliff =================
+    // The N1 `landmark_table_mountain` glb was not used: its 140 m DEM grid cannot carry cliff bands and its tile has vertical
+    // skirt walls (SAD "N1 asset prep results"); the massif is the SAD §3.4 procedural fallback (height functions below).
+    static float CtPn(float x, float y) => Mathf.PerlinNoise(x + 5137.3f, y + 3071.9f);
+    static float CtFb(float x, float y, int oct) { float s = 0f, a = 0.5f, nrm = 0f; for (int o = 0; o < oct; o++) { s += a * CtPn(x, y); nrm += a; a *= 0.5f; x = x * 2.03f + 17.1f; y = y * 2.03f + 9.7f; } return s / nrm; }
+    static float CtRidgeN(float x, float y) { float p = CtPn(x, y); return 1f - Mathf.Abs(2f * p - 1f); }   // 0..1, sharp crests at 1
+    static float CtSS(float a, float b, float x) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(a, b, x));
+    static readonly Vector3 CtToSun = -(Quaternion.Euler(38f, 112f, 0f) * Vector3.forward);   // HDVisuals.Skies["capetown"].sunPitch, CtLighting yaw
+
+    // Table Mountain, local to (330, 0, -2150): +x east (Devil's Peak side), +z north (the city). The rim line wanders
+    // (bays + buttress noses), the face drops in three cliff tiers with two ledges, then a concave talus with ravines.
+    static float CtTmEdge(float x)
+    {
+        float e = 300f + 150f * (CtFb(x / 900f, 3.1f, 2) - 0.5f) + 75f * CtRidgeN(x / 230f, 7.7f) + 44f * (CtPn(x / 60f, 1.3f) - 0.5f);
+        return e - 420f * CtSS(1150f, 1750f, Mathf.Abs(x));   // the ends curve back
+    }
+    static float CtTmH(float x, float z)
+    {
+        float d = z - CtTmEdge(x), ax = Mathf.Abs(x);
+        float top = 720f + 26f * (CtFb(x / 420f, z / 420f, 3) - 0.5f) - 28f * Mathf.InverseLerp(0f, 1500f, ax) - Mathf.Max(0f, -d - 380f) * 0.9f;
+        float w = 125f + 50f * (CtPn(x / 300f, 9.1f) - 0.5f);
+        float cliffBase = 395f + 60f * (CtPn(x / 520f, 5.5f) - 0.5f);
+        float u = d / w + 0.12f * (CtPn(x / 170f, 2.2f) - 0.5f);
+        float s = (CtSS(0.00f, 0.20f, u) + CtSS(0.36f, 0.56f, u) + CtSS(0.74f, 0.96f, u)) / 3f;
+        float h = Mathf.Lerp(top, cliffBase, s);
+        if (u > 1f)
+        {
+            float t = Mathf.Clamp01((u - 1f) * w / 660f);
+            float rav = CtRidgeN(x / 180f + 0.35f * CtPn(z / 220f, 4.4f), 12.3f);
+            h = cliffBase * Mathf.Pow(1f - t, 1.55f) + ((rav - 0.55f) * 62f + (CtFb(x / 55f, z / 55f, 2) - 0.5f) * 16f) * Mathf.Sin(t * Mathf.PI) - 14f * t;
+        }
+        // the ends: a steep end buttress down to the saddle (east, Devil's Peak) / Kloof Nek (west, Lion's Head)
+        float m = 1f - CtSS(1430f, 1560f, ax + 90f * (CtPn(z / 140f, x / 900f) - 0.5f));
+        float sad = x > 0f ? 430f : 215f;
+        float low = sad * (1f - CtSS(-120f, 620f, d)) * (1f - 0.35f * CtSS(1500f, 2000f, ax)) + (CtFb(x / 90f, z / 90f, 2) - 0.5f) * 22f - 14f * CtSS(500f, 700f, d);
+        return Mathf.Lerp(low, h, m);
+    }
+    // Devil's Peak, local to its summit foot: a pointed, craggy peak with a long east shoulder (Minor Peak).
+    static float CtDpH(float x, float z)
+    {
+        float wx = x + 150f * (CtFb(x / 420f + 2f, z / 420f + 8f, 2) - 0.5f), wz = z + 150f * (CtFb(x / 420f + 31f, z / 420f + 5f, 2) - 0.5f);
+        float ax = wx > 0f ? wx / 1000f : wx / 700f, az = wz > 0f ? wz / 900f : wz / 700f;
+        float cone = Mathf.Clamp01(1f - Mathf.Sqrt(ax * ax + az * az));
+        cone *= 0.74f + 0.52f * CtRidgeN(x / 360f + 6f, z / 360f + 2f);   // buttress ridges and gullies: not a pyramid
+        float h = 500f * Mathf.Pow(Mathf.Min(cone, 1.05f), 1.5f) + 150f * Mathf.Pow(Mathf.Min(cone, 1.05f), 6f);
+        h += (CtRidgeN(x / 160f + 3f, z / 160f + 9f) - 0.5f) * 95f * Mathf.Sin(Mathf.Clamp01(cone * 1.25f) * Mathf.PI);
+        h += 150f * Mathf.Exp(-((x - 430f) * (x - 430f) + (z - 40f) * (z - 40f)) / (190f * 190f)) * CtSS(0f, 0.3f, cone)
+           + 120f * Mathf.Exp(-((x + 340f) * (x + 340f) + (z - 90f) * (z - 90f)) / (150f * 150f)) * CtSS(0f, 0.3f, cone);   // Minor Peak (east) and the knuckle above the saddle (west)
+        return h + (CtFb(x / 45f, z / 45f, 2) - 0.5f) * 18f * CtSS(0f, 0.2f, cone) - 12f * (1f - CtSS(0f, 0.08f, cone));
+    }
+    // Lion's Head: a cone of fynbos with the steep sandstone crown on top.
+    static float CtLhH(float x, float z)
+    {
+        float ang = Mathf.Atan2(z, x);
+        float r = Mathf.Sqrt(x * x + z * z) / (560f * (1f + 0.14f * (CtPn(Mathf.Cos(ang) * 1.3f + 4f, Mathf.Sin(ang) * 1.3f + 4f) - 0.5f) * 2f));
+        float cone = Mathf.Clamp01(1f - r);
+        float h = 345f * Mathf.Pow(cone, 1.05f);
+        float rc = Mathf.Sqrt((x - 12f) * (x - 12f) + z * z) + 34f * (CtPn(x / 45f, z / 45f) - 0.5f) * 2f;
+        h += 138f * CtSS(150f, 62f, rc) * (0.9f + 0.1f * CtPn(x / 28f, z / 28f)) + 22f * CtSS(260f, 150f, rc);
+        h += (CtRidgeN(x / 120f + 1f, z / 120f + 5f) - 0.5f) * 44f * Mathf.Sin(Mathf.Clamp01(cone * 1.4f) * Mathf.PI);
+        return h + (CtFb(x / 40f, z / 40f, 2) - 0.5f) * 12f * CtSS(0f, 0.2f, cone) - 12f * (1f - CtSS(0f, 0.08f, cone));
+    }
+    // Signal Hill: the long, low, flat-topped "lion's rump" running north-north-east from Lion's Head.
+    static float CtShH(float x, float z)
+    {
+        float along = x * 0.316f + z * 0.949f, across = x * 0.949f - z * 0.316f;
+        float la = Mathf.Abs(along) / 760f, lc = Mathf.Abs(across) / (across > 0f ? 340f : 310f);
+        float rr = Mathf.Pow(la, 2.6f) + lc * lc;
+        float h = 212f * Mathf.Pow(Mathf.Clamp01(1f - rr), 0.75f);
+        h += (CtFb(x / 150f, z / 150f, 3) - 0.5f) * 34f * CtSS(0f, 0.5f, 1f - rr) + 16f * Mathf.Sin(along / 190f) * CtSS(0f, 0.6f, 1f - rr);
+        return h - 12f * (1f - CtSS(0f, 0.06f, 1f - rr));
+    }
+
+    // Heightfield on a warped grid: column i at x, row j at z = edge(x) + rows[j]. Vertex colour r = cavity AO, g = sun shadow
+    // (both from the height function; the massif is far beyond the shadow distance).
+    static Mesh CtMassif(string name, float x0, float x1, int nx, System.Func<float, float> edge, float[] rows, System.Func<float, float, float> H, float sink)
+    {
+        int nz = rows.Length;
+        var v = new Vector3[nx * nz]; var col = new Color[nx * nz]; var uv = new Vector2[nx * nz];
+        Vector3 sun = CtToSun;
+        for (int i = 0; i < nx; i++)
+        {
+            float x = Mathf.Lerp(x0, x1, i / (nx - 1f)); float e = edge != null ? edge(x) : 0f;
+            for (int j = 0; j < nz; j++)
+            {
+                float z = e + rows[j]; float h = H(x, z); int k = i * nz + j;
+                v[k] = new Vector3(x, h - sink, z); uv[k] = new Vector2(x / 100f, z / 100f);
+                float occ = 0f;
+                foreach (float r in new[] { 35f, 90f, 200f })
+                    for (int a = 0; a < 6; a++) occ += Mathf.Max(0f, H(x + Mathf.Cos(a * 1.047f) * r, z + Mathf.Sin(a * 1.047f) * r) - h) / r;
+                float ao = 1f / (1f + occ * 0.22f);
+                float sh = 1f, t = 14f;
+                for (int s = 0; s < 22 && sh > 0f; s++, t *= 1.21f)
+                {
+                    Vector3 q = new Vector3(x, h, z) + sun * t;
+                    sh = Mathf.Min(sh, Mathf.Clamp01(0.5f + (q.y - H(q.x, q.z)) / (t * 0.26f)));
+                }
+                col[k] = new Color(ao, sh, 0f, 1f);
+            }
+        }
+        var tris = new List<int>((nx - 1) * (nz - 1) * 6);
+        for (int i = 0; i < nx - 1; i++) for (int j = 0; j < nz - 1; j++)
+        {
+            int a = i * nz + j, b = (i + 1) * nz + j, c = a + 1, d = b + 1;
+            tris.AddRange(new[] { a, c, b, b, c, d });
+        }
+        var m = new Mesh { name = name, indexFormat = v.Length > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+        m.vertices = v; m.colors = col; m.uv = uv; m.SetTriangles(tris, 0);
+        m.RecalculateNormals(); m.RecalculateBounds();
+        return SaveMesh(m, name);
+    }
+    static float[] CtRows(float a, float b, float step) { var l = new List<float>(); for (float z = a; z <= b + 0.01f; z += step) l.Add(z); return l.ToArray(); }
+
+    // The tablecloth: K shells draped over the plateau (a dilated rock surface, so the cloud leads off the rim and hangs in
+    // front of the cliff), spilling down in tongues of different length. See Sunscar/Tablecloth for the vertex channels.
+    static Mesh CtTableclothMesh(string name)
+    {
+        const int K = 4, nx = 132;
+        float[] rows = { -560, -470, -390, -310, -240, -180, -125, -80, -45, -20, 0, 14, 28, 44, 62, 82, 104, 130, 160, 195, 235, 280 };
+        int nz = rows.Length;
+        var v = new List<Vector3>(); var col = new List<Color>(); var uv = new List<Vector2>(); var uv2 = new List<Vector2>(); var tris = new List<int>();
+        for (int k = 0; k < K; k++)
+        {
+            float thick = 14f + 17f * k, lead = 14f + 15f * k; int v0 = v.Count;
+            for (int i = 0; i < nx; i++)
+            {
+                float x = Mathf.Lerp(-1680f, 1680f, i / (nx - 1f)); float e = CtTmEdge(x);
+                float spill = 42f + 300f * CtSS(0.46f, 0.72f, CtFb(x / 330f + 7f + k * 0.17f, 0.5f, 3));   // mostly a short lip, a few tongues to ~340 m
+                float endFade = 1f - CtSS(1330f, 1600f, Mathf.Abs(x) + 110f * (CtPn(x / 90f, 6.6f + k) - 0.5f));
+                float flow = 0f; Vector3 prev = Vector3.zero;
+                for (int j = 0; j < nz; j++)
+                {
+                    float d = rows[j], z = e + d, hr = 0f;
+                    foreach (float q in new[] { 0f, 0.5f, 1f, 1.7f }) hr = Mathf.Max(hr, CtTmH(x, z - lead * q));
+                    // a roll cloud: thickest just behind the rim and falling away over the plateau, lumps running along the mountain, so
+                    // from below the front roll is one silhouette (separate lump crests read as ribbons with sky between them)
+                    float lump = 34f * CtFb(x / 250f + k * 3.1f, z / 900f, 3) + 9f * CtPn(x / 70f, z / 300f + k * 1.7f);
+                    float roll = Mathf.Lerp(0.25f, 1f, CtSS(-430f, -30f, d));
+                    float y = hr + (thick + lump * (0.55f + 0.45f * k / (K - 1f))) * roll;
+                    float drop = Mathf.Max(0f, 720f + thick + 12f - y);
+                    float a = (1f - CtSS(0.40f, 1.0f, drop / spill)) * endFade * (k == K - 1 ? CtSS(-560f, -400f, d) : CtSS(-150f, -30f, d)) * (1f - 0.14f * k);
+                    var p = new Vector3(x, y, z + lead * 0.6f);
+                    if (j > 0) flow += Vector3.Distance(p, prev); prev = p;
+                    v.Add(p); col.Add(new Color(Mathf.Clamp01(0.25f + 0.5f * k / (K - 1f) + 0.35f * (1f - Mathf.Clamp01(drop / spill))), 0f, 0f, a));
+                    uv.Add(new Vector2(x / 1000f, flow / 1000f)); uv2.Add(new Vector2(k / (K - 1f), 0f));
+                }
+            }
+            for (int i = 0; i < nx - 1; i++) for (int j = 0; j < nz - 1; j++)
+            {
+                int a = v0 + i * nz + j, b = v0 + (i + 1) * nz + j, c = a + 1, dd = b + 1;
+                tris.AddRange(new[] { a, c, b, b, c, dd });
+            }
+        }
+        var m = new Mesh { name = name, indexFormat = v.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+        m.SetVertices(v); m.SetColors(col); m.SetUVs(0, uv); m.SetUVs(1, uv2); m.SetTriangles(tris, 0);
+        m.RecalculateNormals(); m.RecalculateBounds();
+        return SaveMesh(m, name);
+    }
+
+    // Tileable RGBA noise (linear): R = broad fbm, G = medium fbm, B = ridged, A = fine. Shared by the massif and the cloud.
+    static Texture2D CtNoiseTex()
+    {
+        const int S = 256;
+        float Hash(int x, int y, int seed) { unchecked { uint h = (uint)(x * 374761393 + y * 668265263 + seed * 1274126177); h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16; return (h & 0xFFFFFF) / 16777215f; } }
+        float Val(float x, float y, int per, int seed)
+        {
+            int xi = Mathf.FloorToInt(x), yi = Mathf.FloorToInt(y); float fx = x - xi, fy = y - yi;
+            fx = fx * fx * (3f - 2f * fx); fy = fy * fy * (3f - 2f * fy);
+            int W(int q) => ((q % per) + per) % per;
+            return Mathf.Lerp(Mathf.Lerp(Hash(W(xi), W(yi), seed), Hash(W(xi + 1), W(yi), seed), fx), Mathf.Lerp(Hash(W(xi), W(yi + 1), seed), Hash(W(xi + 1), W(yi + 1), seed), fx), fy);
+        }
+        float Fbm(float u, float w, int per, int oct, int seed, bool ridged)
+        {
+            float s = 0f, a = 0.5f, nrm = 0f;
+            for (int o = 0; o < oct; o++) { int p = per << o; float q = Val(u * p, w * p, p, seed + o * 17); if (ridged) q = 1f - Mathf.Abs(2f * q - 1f); s += a * q; nrm += a; a *= 0.5f; }
+            return s / nrm;
+        }
+        float St(float q, float gain) => Mathf.Clamp01((q - 0.5f) * gain + 0.5f);
+        var t = new Texture2D(S, S, TextureFormat.RGBA32, true, true) { name = "CtNoiseRGBA", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
+        var px = new Color[S * S];
+        for (int y = 0; y < S; y++) for (int x = 0; x < S; x++)
+        {
+            float u = x / (float)S, w = y / (float)S;
+            px[y * S + x] = new Color(St(Fbm(u, w, 3, 5, 11, false), 2.2f), St(Fbm(u, w, 6, 4, 23, false), 2.2f), St(Fbm(u, w, 5, 4, 37, true), 1.6f), St(Fbm(u, w, 24, 3, 51, false), 2.0f));
+        }
+        t.SetPixels(px); t.Apply(true);
+        string path = $"{gen}/CtNoiseRGBA.asset";
+        AssetDatabase.DeleteAsset(path); AssetDatabase.CreateAsset(t, path);
+        return t;
+    }
+
+    // F2 water maps (HDStaging/campaign/water_f2, credits HDStaging/campaign/CREDITS.txt) -> Art/Textures/Water.
+    public const string WaterTexDir = "Assets/SunscarRun/Art/Textures/Water";
+    public static Texture2D WaterTex(string file, bool normal)
+    {
+        string src = "HDStaging/campaign/water_f2/" + file, dst = WaterTexDir + "/" + file;
+        if (!File.Exists(dst))
+        {
+            if (!File.Exists(src)) return null;
+            Directory.CreateDirectory(WaterTexDir); File.Copy(src, dst);
+            AssetDatabase.ImportAsset(dst, ImportAssetOptions.ForceSynchronousImport);
+        }
+        var ti = (TextureImporter)AssetImporter.GetAtPath(dst);
+        if (ti && (ti.sRGBTexture || (normal && ti.textureType != TextureImporterType.NormalMap) || ti.wrapMode != TextureWrapMode.Repeat))
+        {
+            ti.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            ti.sRGBTexture = false; ti.wrapMode = TextureWrapMode.Repeat; ti.mipmapEnabled = true; ti.anisoLevel = 8; ti.maxTextureSize = 1024;
+            ti.SaveAndReimport();
+        }
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(dst);
+    }
+    // The shared water material (sea here, the Zambezi in B04: set _ShoreMode 1 and put the bank distance in uv2.x).
+    static Material WaterMat(string name, Color deep, Color shallow, Color horizon)
+    {
+        var sh = Shader.Find("Sunscar/Water"); if (!sh) throw new System.Exception("Sunscar/Water shader missing");
+        var m = new Material(sh) { name = name };
+        var nSea = WaterTex("water_normal_sea_1k.png", true); var nRip = WaterTex("water_normal_ripple_1k.png", true);
+        var foam = WaterTex("foam_mask_acg_foam002_1k.png", false); var crest = WaterTex("foam_mask_crest_1k.png", false);
+        if (nSea) m.SetTexture("_NormalA", nSea); if (nRip) m.SetTexture("_NormalB", nRip);
+        if (foam) m.SetTexture("_FoamTex", foam); if (crest) m.SetTexture("_CrestTex", crest);
+        m.SetColor("_Deep", deep); m.SetColor("_Shallow", shallow); m.SetColor("_Horizon", horizon);
+        return Save(m, name);
     }
 
     static void CtLighting()
@@ -6775,7 +7128,7 @@ public static class HDVisuals
         ["savanna"]  = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 1.2f, sunColour = new Color(1f, 0.97f, 0.92f) },
         ["mbare"]    = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 1.2f, sunColour = new Color(1f, 0.97f, 0.92f), sunBlend = 0.2f },
         ["vicfalls"] = new Sky { hdri = "safari_sunset_2k.hdr",   sunU = 0.6021f, sunElev = 4.0f, exposure = 0.7f, sunColour = new Color(1f, 0.84f, 0.64f), sunBlend = 0.45f, matchElevation = false, sunPitch = 24f },
-        ["capetown"] = new Sky { hdri = "aristea_wreck_2k.hdr",   sunU = 0.6243f, sunElev = 47.4f, exposure = 1.3f, sunColour = new Color(1f, 0.98f, 0.96f), matchElevation = false, sunPitch = 38f },
+        ["capetown"] = new Sky { hdri = "aristea_wreck_2k.hdr",   sunU = 0.6243f, sunElev = 47.4f, exposure = 0.95f, sunColour = new Color(1f, 0.98f, 0.96f), matchElevation = false, sunPitch = 38f },   // B03: 1.3 blew the sunward half white (R1)
         // optional golden-hour variant (sun 4° above the horizon: only with a low key light, e.g. an evening event)
         ["savanna_golden"] = new Sky { hdri = "plains_sunset_2k.hdr", sunU = 0.6024f, sunElev = 4.0f, exposure = 0.35f, sunColour = new Color(1f, 0.53f, 0.18f), sunBlend = 0.5f },
     };

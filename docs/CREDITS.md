@@ -161,6 +161,15 @@ All **CC0 1.0** (public domain) from [Poly Haven](https://polyhaven.com/license)
 | HDRI Cape Town (B02, F1) | [Aristea Wreck](https://polyhaven.com/a/aristea_wreck) | Greg Zaal |
 | HDRI Victoria Falls (B02, F1) | [Safari Sunset](https://polyhaven.com/a/safari_sunset) | Dimitrios Savva, Jarod Guest |
 
+### Water maps (B03, F2)
+
+`Assets/SunscarRun/Art/Textures/Water/` (imported by `BuildScene.WaterTex`, used by the `Sunscar/Water` shader: Cape Town sea, B04 Zambezi):
+`water_normal_sea_1k.png`, `water_normal_ripple_1k.png` and `foam_mask_crest_1k.png` were generated offline by the project (prep run P-B,
+`HDStaging/campaign/water_f2/`, CC0); `foam_mask_acg_foam002_1k.png` is levels-remapped from ambientCG
+[Foam 002](https://ambientcg.com/view?id=Foam002) (CC0 1.0). The Chapman's cliff uses the Poly Haven `basalt_dark_rock` set above, tinted sandstone.
+The Table Mountain massif, peaks and tablecloth are procedural (project-made meshes and shaders, no third-party data; the staged Sketchfab
+"Table Mountain" model was not used).
+
 ### Campaign banners (B02, F7a): generated, fictional
 
 `Assets/SunscarRun/Art/Textures/Banners/`: sponsor_kweza_tyres, sponsor_dustline_motor_oil, sponsor_tsunga_energy, gantry_zambezi_circuit,
