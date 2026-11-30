@@ -386,3 +386,4 @@ rows; impact ≥ 4 rows never slip.
 - CMP_B01_A002_garage.png: the GT3 R side window still reads pale/frosted in the garage — A002 must be judged on the garage view too.
 - Key-hint bar in the garage shows a blank "Q" keycap (no label) — add as a new row (A132, UI) if not already covered; must be fixed before the final.
 - Credits counter shows CR 139,250 from test runs — R-final/campaign final must reset local progress (and the cloud slot merge issue).
+- Owner (18:4x): "Victoria Falls doesn't look like Victoria Falls" → B04 (and later VF batches) must follow docs/VICFALLS_SPEC.md (being written by a Fable art-direction agent): face-on ~1.7 km curtain across a narrow gorge, Mosi-oa-Tunya spray column, rainbows, zigzag Batoka gorges, the 1905 steel-arch bridge, rainforest on the spray side. R2 must capture the spec's signature shots and judge "would a Zimbabwean who has been there recognise it".
