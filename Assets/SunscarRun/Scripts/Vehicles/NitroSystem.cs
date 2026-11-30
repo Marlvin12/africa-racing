@@ -11,7 +11,8 @@ using UnityEngine;
 [RequireComponent(typeof(CarController))]
 public class NitroSystem : MonoBehaviour
 {
-    [Tooltip("Exhaust flame material (additive, HDR tint); flames are skipped when empty")]
+    [Tooltip("Exhaust flame material (additive, HDR tint); flames are skipped when empty. B01: only gates the flames now; " +
+             "the cone flames use Resources/FX/NitroFlameCone (Sunscar/NitroFlame) and fall back to this as a particle look")]
     public Material flameMaterial;
     [Tooltip("Tailpipe positions in the car root's local space")]
     public Vector3[] tailpipes = { new Vector3(-0.32f, 0.42f, -2.28f), new Vector3(0.32f, 0.42f, -2.28f) };
@@ -42,6 +43,20 @@ public class NitroSystem : MonoBehaviour
     int sectorIndex = int.MinValue;
     bool wallHitThisSector;
     ParticleSystem[] flames;
+    // B01 (A004): cone-mesh flames (outer + hot inner core per tailpipe), flicker 0.8-1.2 at 30 Hz, exhaust-pop light
+    Transform[] cones;
+    Renderer[] coneRenderers;
+    MaterialPropertyBlock coneMpb;
+    Light popLight;
+    float popT = -1f, flickerT, flickerLen = 1f, flickerWide = 1f;
+    bool wasActive;
+    static Mesh coneMesh;
+    static Material coneMaterial;
+    static bool coneMaterialLooked;
+    static readonly int BoostId = Shader.PropertyToID("_Boost");
+    static readonly int SeedId = Shader.PropertyToID("_Seed");
+    static readonly int CoreMixId = Shader.PropertyToID("_CoreMix");
+    const float PopDuration = 0.14f;
     AudioSource whoosh, hiss;
     static AudioClip whooshClip, hissClip;
 
@@ -55,6 +70,9 @@ public class NitroSystem : MonoBehaviour
         rb = GetComponent<Rigidbody>();
         cfg = car.config ? car.config : ScriptableObject.CreateInstance<VehicleConfig>();
         Tank = cfg.nitroStart;
+        // B01: the GT3 R's real twin pipes sit centred under the diffuser, not at the builder's generic +-0.32 m
+        var skins = GetComponent<CarSkins>();
+        if (skins && string.Equals(skins.Active, "gt3r", StringComparison.OrdinalIgnoreCase)) tailpipes = new[] { new Vector3(-0.065f, 0.36f, -2.25f), new Vector3(0.065f, 0.36f, -2.25f) };
         BuildFlames();
         if (playAudio) BuildAudio();
     }
@@ -164,6 +182,7 @@ public class NitroSystem : MonoBehaviour
                 var em = flames[i].emission;
                 em.rateOverTime = Active ? 90f : 0f;
             }
+        if (cones != null) UpdateCones();
         if (hiss)
         {
             float bus = AudioMix.Master * AudioMix.Sfx;
@@ -174,10 +193,126 @@ public class NitroSystem : MonoBehaviour
         }
     }
 
-    // ---- exhaust flames: 2 cone emitters, ZimYellow core → MbCurbRed, lifetime 0.12 s ----
+    void UpdateCones()
+    {
+        if (Active && !wasActive) popT = 0f;   // exhaust pop on ignition
+        wasActive = Active;
+        // flicker: new random length/width scale 0.8-1.2 every 1/30 s
+        flickerT -= Time.deltaTime;
+        if (flickerT <= 0f) { flickerT = 1f / 30f; flickerLen = UnityEngine.Random.Range(0.8f, 1.2f); flickerWide = UnityEngine.Random.Range(0.9f, 1.1f); }
+        float b = Boost01;
+        bool on = b > 0.01f;
+        for (int i = 0; i < cones.Length; i++)
+        {
+            var r = coneRenderers[i];
+            if (r.enabled != on) r.enabled = on;
+            if (!on) continue;
+            bool core = (i & 1) == 1;
+            float len = (core ? 0.7f : 1.7f) * Mathf.Lerp(0.35f, 1f, b) * (core ? Mathf.Lerp(flickerLen, 1f, 0.5f) : flickerLen);
+            float wide = (core ? 0.55f : 1f) * flickerWide;
+            cones[i].localScale = new Vector3(wide, wide, len);
+            r.GetPropertyBlock(coneMpb);
+            coneMpb.SetFloat(BoostId, b);
+            r.SetPropertyBlock(coneMpb);
+        }
+        if (popLight)
+        {
+            if (popT >= 0f)
+            {
+                popT += Time.deltaTime;
+                float k = 1f - popT / PopDuration;
+                popLight.enabled = k > 0f;
+                popLight.intensity = 9f * Mathf.Max(0f, k);
+                if (k <= 0f) popT = -1f;
+            }
+            else if (popLight.enabled) popLight.enabled = false;
+        }
+    }
+
+    static Material ConeMaterial()
+    {
+        if (!coneMaterialLooked) { coneMaterial = Resources.Load<Material>("FX/NitroFlameCone"); coneMaterialLooked = true; }
+        return coneMaterial;
+    }
+
+    // Open cone along +Z (nozzle at z 0, tip at z 1), flared like a jet plume: r = 0.075 at the nozzle, widest ~0.11 at
+    // 30 %, closing to a point. UV.x around, UV.y along. Normals radial (the shader's facing term needs them).
+    static Mesh ConeMesh()
+    {
+        if (coneMesh) return coneMesh;
+        const int seg = 18, rings = 10;
+        var v = new Vector3[(seg + 1) * (rings + 1)]; var n = new Vector3[v.Length]; var uv = new Vector2[v.Length];
+        var tri = new int[seg * rings * 6];
+        int k = 0;
+        for (int j = 0; j <= rings; j++)
+        {
+            float t = j / (float)rings;
+            float rad = Mathf.Lerp(0.075f, 0.11f, Mathf.Sin(Mathf.Min(t / 0.3f, 1f) * Mathf.PI * 0.5f)) * Mathf.Sqrt(Mathf.Max(0f, 1f - t * t));
+            for (int i = 0; i <= seg; i++, k++)
+            {
+                float a = i / (float)seg * Mathf.PI * 2f;
+                var dir = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f);
+                v[k] = dir * rad + Vector3.forward * t;
+                n[k] = (dir + Vector3.forward * 0.45f).normalized;
+                uv[k] = new Vector2(i / (float)seg, t);
+            }
+        }
+        k = 0;
+        for (int j = 0; j < rings; j++)
+            for (int i = 0; i < seg; i++)
+            {
+                int a = j * (seg + 1) + i, b = a + seg + 1;
+                tri[k++] = a; tri[k++] = b; tri[k++] = a + 1;
+                tri[k++] = a + 1; tri[k++] = b; tri[k++] = b + 1;
+            }
+        coneMesh = new Mesh { name = "Nitro Flame Cone", vertices = v, normals = n, uv = uv, triangles = tri };
+        coneMesh.bounds = new Bounds(new Vector3(0f, 0f, 0.6f), new Vector3(0.5f, 0.5f, 1.6f));   // x len scale (<= 2.1) via the transform
+        return coneMesh;
+    }
+
+    void BuildCones(Material mat)
+    {
+        coneMpb = new MaterialPropertyBlock();
+        cones = new Transform[tailpipes.Length * 2];
+        coneRenderers = new Renderer[cones.Length];
+        for (int i = 0; i < cones.Length; i++)
+        {
+            bool core = (i & 1) == 1;
+            var go = new GameObject(core ? "Nitro Flame Core " + (i / 2) : "Nitro Flame " + (i / 2), typeof(MeshFilter), typeof(MeshRenderer));
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = tailpipes[i / 2];
+            go.transform.localRotation = Quaternion.LookRotation(Vector3.back);
+            go.GetComponent<MeshFilter>().sharedMesh = ConeMesh();
+            var r = go.GetComponent<MeshRenderer>();
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
+            r.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off; r.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+            r.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+            r.GetPropertyBlock(coneMpb);
+            coneMpb.SetFloat(SeedId, i * 0.271f + (GetInstanceID() & 255) * 0.013f);
+            coneMpb.SetFloat(BoostId, 0f);
+            coneMpb.SetFloat(CoreMixId, core ? 1f : 0f);
+            r.SetPropertyBlock(coneMpb);
+            r.enabled = false;
+            cones[i] = go.transform;
+            coneRenderers[i] = r;
+        }
+        // exhaust-pop flash: one small point light between the pipes, off except for 0.14 s on ignition
+        var lg = new GameObject("Nitro Pop Light");
+        lg.transform.SetParent(transform, false);
+        Vector3 mid = Vector3.zero; foreach (var p in tailpipes) mid += p; mid /= Mathf.Max(1, tailpipes.Length);
+        lg.transform.localPosition = mid + Vector3.back * 0.35f;
+        popLight = lg.AddComponent<Light>();
+        popLight.type = LightType.Point; popLight.range = 4.5f; popLight.color = new Color(1f, 0.62f, 0.32f);
+        popLight.shadows = LightShadows.None; popLight.renderMode = LightRenderMode.ForcePixel; popLight.enabled = false;
+    }
+
+    // ---- exhaust flames: B01 cone meshes (above); legacy fallback: 2 cone emitters, ZimYellow core → MbCurbRed ----
     void BuildFlames()
     {
         if (!flameMaterial) return;
+        var cm = ConeMaterial();
+        if (cm) { BuildCones(cm); return; }
         flames = new ParticleSystem[tailpipes.Length];
         for (int i = 0; i < tailpipes.Length; i++)
         {

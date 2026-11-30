@@ -34,7 +34,7 @@ public static class CarGlass
         shared.SetFloat("_Surface", 1f); shared.SetFloat("_Blend", 0f);
         shared.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
         shared.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-        shared.SetFloat("_ZWrite", 0f); shared.SetFloat("_Cull", 0f);
+        shared.SetFloat("_ZWrite", 0f); shared.SetFloat("_Cull", 2f);   // B01: back-face cull (no sun streak on the inner face in the cockpit view)
         shared.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
         shared.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
         shared.SetColor("_BaseColor", new Color(0.035f, 0.045f, 0.055f, 0.62f));
@@ -45,6 +45,7 @@ public static class CarGlass
     public static void Fix(GameObject root)
     {
         if (!root) return;
+        CarTrim.Fix(root);   // B01: diffuser / interior trim slots
         foreach (var r in root.GetComponentsInChildren<Renderer>(true))
         {
             var mats = r.sharedMaterials; bool changed = false;

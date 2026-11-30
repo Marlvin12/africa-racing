@@ -164,7 +164,12 @@ public class GhostPlayer : MonoBehaviour
 
     void BuildClone()
     {
-        mat = ghostMaterial ? new Material(ghostMaterial) : MakeMaterial();   // own instance: the fade writes its colour
+        // B01 (A006): prefer the depth-prepass + Fresnel-rim ghost (Resources/FX/GhostRim, Sunscar/GhostRim) over the flat
+        // alpha-blended GhostMat, which stacked the clone's inner parts into a noisy smear over the road.
+        var rim = Resources.Load<Material>("FX/GhostRim");
+        var src = rim ? rim : ghostMaterial;
+        mat = src ? new Material(src) : MakeMaterial();   // own instance: the fade writes its colour
+        if (rim) { var c = tint; mat.SetColor(BaseColor, c); }
         if (!mat) return;
         var go = new GameObject("Ghost (best lap)");
         root = go.transform;

@@ -16,6 +16,14 @@ public class CarPaint : MonoBehaviour
     public bool finish = true;
     [Range(0f, 1f)] public float smoothness = 0.88f;   // 0.85-0.92 reads as clear coat under the reflection probes
     [Range(0f, 1f)] public float metallic = 0f;        // 0 solid paint; 0.5-0.7 metallic paint (no flake layer yet)
+    [Header("Clear coat (B01, A003)")]
+    [Tooltip("Race-light paint: deeper base (value down, saturation up) under a high-gloss coat with a little metallic, so a " +
+             "swatch reads as lacquered paint, not chalk, under the HDRI sun. Overrides smoothness/metallic above when on.")]
+    public bool clearCoat = true;
+    [Range(0.5f, 1f)] public float coatValue = 0.72f;     // HSV value multiplier on the swatch
+    [Range(1f, 1.5f)] public float coatSaturation = 1.15f;
+    [Range(0f, 1f)] public float coatSmoothness = 0.93f;
+    [Range(0f, 1f)] public float coatMetallic = 0.35f;
 
     static readonly int GltfBase = Shader.PropertyToID("baseColorFactor"); // glTFast shader graph
     static readonly int UrpBase = Shader.PropertyToID("_BaseColor");
@@ -38,6 +46,15 @@ public class CarPaint : MonoBehaviour
         return false;
     }
 
+    /// <summary>The colour the paint slots actually get for swatch `swatch` (clear coat deepens it).</summary>
+    public Color RenderColor(Color swatch)
+    {
+        if (!clearCoat) return swatch;
+        Color.RGBToHSV(swatch, out float h, out float sat, out float val);
+        var c = Color.HSVToRGB(h, Mathf.Clamp01(sat * coatSaturation), val * coatValue); c.a = swatch.a;
+        return c;
+    }
+
     public void Apply()
     {
         var mpb = new MaterialPropertyBlock();
@@ -48,8 +65,9 @@ public class CarPaint : MonoBehaviour
             {
                 if (!mats[i] || !IsPaint(mats[i].name)) continue;
                 r.GetPropertyBlock(mpb, i);
-                mpb.SetColor(GltfBase, color);
-                mpb.SetColor(UrpBase, color);
+                Color c = RenderColor(color);
+                mpb.SetColor(GltfBase, c);
+                mpb.SetColor(UrpBase, c);
                 if (solid)
                 {
                     if (mats[i].HasProperty(GltfTex) && mats[i].GetTexture(GltfTex)) mpb.SetTexture(GltfTex, Texture2D.whiteTexture);
@@ -59,8 +77,9 @@ public class CarPaint : MonoBehaviour
                 if (finish)
                 {
                     // glTFast: roughness = factor x texture G; URP Lit: smoothness (no metallic map on the paint slots)
-                    mpb.SetFloat(GltfMetal, metallic); mpb.SetFloat(GltfRough, 1f - smoothness);
-                    mpb.SetFloat(UrpMetal, metallic); mpb.SetFloat(UrpSmooth, smoothness);
+                    float sm = clearCoat ? coatSmoothness : smoothness, me = clearCoat ? coatMetallic : metallic;
+                    mpb.SetFloat(GltfMetal, me); mpb.SetFloat(GltfRough, 1f - sm);
+                    mpb.SetFloat(UrpMetal, me); mpb.SetFloat(UrpSmooth, sm);
                 }
                 r.SetPropertyBlock(mpb, i);
             }
