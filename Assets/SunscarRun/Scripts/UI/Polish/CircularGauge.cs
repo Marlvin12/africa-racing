@@ -2,7 +2,8 @@
 //   * outer SPEED arc (blue gradient, 270° sweep from 225° to -45°) on a dim track ring
 //   * inner TACH arc (white, thin) with a red redline segment from redline01 to 1, flashing above shiftAt01
 //   * major/minor tick marks + numerals (km/h, every 40) generated once
-//   * needle (white, amber tip) following SPEED with a critically-damped spring
+//   * needle (white, amber tip) following SPEED with a critically-damped spring (PH1/P002: GaugeNeedle, exact closed-form
+//     step, so a slow frame / hitch / rewind can no longer make it spin; see GaugeNeedle.cs)
 //   * centre: speed digits (Number role, monospaced), "KM/H", gear letter in a small amber ring in the bottom gap
 // Drive it with Set(speedKmh, rpm01, gear). ArcFill / TachFill are exposed for tests (RaceHUD.RpmBarFill should
 // return TachFill so the existing Verify.cs check |fill - Rpm01| stays valid).
@@ -21,13 +22,17 @@ public class CircularGauge : MonoBehaviour
     Image speedTrack, speedArc, tachTrack, tachArc, redArc, needle, gearRing;
     TMP_Text speedText, unitText, gearText;
     RectTransform needlePivot;
-    float needleDeg, needleVel;
+    GaugeNeedle needleSpring;   // PH1/P002 (was an explicit Euler spring: unstable for frames > 46 ms)
     int shownSpeed = -1, shownGear = int.MinValue;
 
     public float ArcFill { get; private set; }
     public float TachFill { get; private set; }
     public string GearText => gearText ? gearText.text : "";
     public string SpeedText => speedText ? speedText.text : "";
+    /// <summary>Needle angle (math degrees, 225 = 0 km/h .. -45 = max). Tests.</summary>
+    public float NeedleDeg => needleSpring.Value;
+    /// <summary>Puts the needle on a speed at once (race start, reset to track). Never needed for stability.</summary>
+    public void SnapNeedle(float speedKmh) => needleSpring.Snap(StartDeg - Mathf.Clamp01(speedKmh / maxSpeedKmh) * Sweep);
 
     /// <summary>Builds the gauge of <paramref name="diameter"/> px (HUD: 300) inside a round glass backplate.</summary>
     public static CircularGauge Create(Transform parent, Vector2 anchor, Vector2 pos, float diameter = 300f, float maxKmh = 300f)
@@ -109,7 +114,7 @@ public class CircularGauge : MonoBehaviour
         UIShapes.Img(gearRing.transform, "Gear Face", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(56f, 56f), PaletteUI.A(PaletteUI.Glass, 0.9f), UIKit.Circle());
         gearText = UIShapes.Text(gearRing.transform, "N", UITheme.Role.H2, TextAlignmentOptions.Center);
         gearText.fontSize = 40f;
-        needleDeg = StartDeg;
+        needleSpring.Snap(StartDeg);
     }
 
     /// <summary>Per frame (unscaled dt is fine; the HUD hides while paused).</summary>
@@ -127,14 +132,13 @@ public class CircularGauge : MonoBehaviour
         tachArc.color = rpm01 >= redline01 ? (flash ? PaletteUI.A(PaletteUI.Redline, 0.35f) : PaletteUI.Redline) : PaletteUI.TachArc;
         gearRing.color = flash ? PaletteUI.Redline : PaletteUI.Amber;
 
-        // needle: spring toward the speed angle (ω 18 rad/s, critically damped) — reads as a physical needle, never snaps
+        // needle: spring toward the speed angle (ω 18 rad/s, critically damped) — reads as a physical needle, never snaps.
+        // PH1/P002: exact step (stable for any dt), dt capped, angle held on the dial, NaN-safe.
         float target = StartDeg - s01 * Sweep;
-        const float w = 18f;
-        float acc = w * w * (target - needleDeg) - 2f * w * needleVel;
-        needleVel += acc * dt; needleDeg += needleVel * dt;
-        needlePivot.localRotation = Quaternion.Euler(0f, 0f, needleDeg - 90f);
+        float deg = needleSpring.Step(target, 18f, dt, StartDeg - Sweep, StartDeg);
+        needlePivot.localRotation = Quaternion.Euler(0f, 0f, deg - 90f);
 
-        int kmh = Mathf.RoundToInt(speedKmh);
+        int kmh = float.IsNaN(speedKmh) ? 0 : Mathf.RoundToInt(Mathf.Clamp(speedKmh, 0f, 999f));
         if (kmh != shownSpeed) { shownSpeed = kmh; speedText.SetText("<mspace=0.56em>{0}</mspace>", kmh); }   // SetText: no per-change string alloc
         if (gear != shownGear) { shownGear = gear; gearText.text = RaceHUD.GearLabel(gear); UITween.Punch(gearRing.transform, 1.18f, 0.18f); }
     }
