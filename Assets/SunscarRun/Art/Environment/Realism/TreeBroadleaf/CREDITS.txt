@@ -1,0 +1,2 @@
+tree_broadleaf_sereib: "Trees (low-Poly, 4k Tris / Tree)" — Sereib — https://sketchfab.com/Sereib — CC Attribution — https://sketchfab.com/3d-models/trees-low-poly-4k-tris-tree-6fad6d1b2d7e4b2187ea6e6a721606ff
+Modified: 2-tree file split into tree_broadleaf_a/_b, leaves BLEND -> MASK; LOD1 copies.

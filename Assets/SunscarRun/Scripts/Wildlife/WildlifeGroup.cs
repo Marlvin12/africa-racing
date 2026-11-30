@@ -68,6 +68,11 @@ public class WildlifeGroup : MonoBehaviour
             if (!m.agent) continue;
             m.home = m.agent.transform.position;
             m.s = mode == WildlifePathMode.Stay ? 0f : Mathf.Clamp(m.slot, 0f, length);
+            if (mode != WildlifePathMode.Stay && path.Length >= 2)   // B08 (W003): each member starts on its own slot, not stacked on path[0]
+            {
+                Vector3 p = PointAt(m.s, out Vector3 fwd, out float sk);
+                m.agent.Seat(p + Vector3.Cross(Vector3.up, fwd) * m.lateral, fwd, sk);
+            }
             Rest(m);
         }
         pauseUntil = Time.time + startDelay;

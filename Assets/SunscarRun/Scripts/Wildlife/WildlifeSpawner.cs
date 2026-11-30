@@ -100,8 +100,8 @@ public static class WildlifeSpawner
                 mode = WildlifePathMode.PingPong, speed = 1f, fileGap = 9f, startDelay = 20f, pause = new Vector2(35f, 60f),
                 // WL1 (after B04a/b): re-derived from the built river. Zimbabwe bank (Plateau North, y 0) ends at z ≈ 508 for x 790–800;
                 // open water y −1.5 in between; Cataract Island rock (centre 780, 415; 104 × 62 m) is dry from z ≈ 446 down. Lip x ≈ 742 here.
-                path = new[] { new Vector3(806, float.NaN, 540), new Vector3(797, w, 506), new Vector3(789, w, 485), new Vector3(780, w, 463), new Vector3(772, w, 449), new Vector3(766, float.NaN, 432), new Vector3(761, float.NaN, 410) },
-                sink = new[] { 0f, 0.3f, 1.3f, 1.2f, 0.5f, 0f, 0f },
+                path = new[] { new Vector3(806, float.NaN, 540), new Vector3(798.5f, float.NaN, 509.5f), new Vector3(797, w, 506), new Vector3(789, w, 485), new Vector3(780, w, 463), new Vector3(772, w, 449), new Vector3(766, float.NaN, 432), new Vector3(761, float.NaN, 410) },
+                sink = new[] { 0f, 0f, 0.3f, 1.3f, 1.2f, 0.5f, 0f, 0f },   // B08 (W003): ground-seated bank-edge point at z 509.5 (the bank ends at z ≈ 508): no lerp to water level across 34 m of bank
                 alert = 0f, zone = 0f, graze = 0.8f,
                 voice = WildlifeCall.Rumble, voiceEvery = new Vector2(40f, 90f), voiceRange = 420f },
             // A lone bull feeding on Livingstone Island: the skyline above Horseshoe Falls as you enter the bridge.

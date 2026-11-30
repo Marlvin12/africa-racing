@@ -228,6 +228,13 @@ public class WildlifeAgent : MonoBehaviour
     }
 
     public void Stop() { moving = false; moveSpeed = 0f; }
+    // B08 (W003): start a path walker at its own file slot instead of the group's first path point (no stacking)
+    public void Seat(Vector3 ground, Vector3 forward, float sinkDepth)
+    {
+        groundY = ground.y; sink = curSink = sinkDepth; moving = false;
+        forward.y = 0f; var rot = forward.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(forward) : transform.rotation;
+        transform.SetPositionAndRotation(new Vector3(ground.x, ground.y - sinkDepth, ground.z), rot);
+    }
     public void Face(Vector3 worldPoint) { Vector3 d = worldPoint - transform.position; d.y = 0f; if (d.sqrMagnitude > 0.01f) { faceYaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg; facing = true; } }
     public void ClearFace() { facing = false; }
     public bool Arrived(float tolerance = 0.6f) { Vector3 d = moveTarget - transform.position; d.y = 0f; return d.sqrMagnitude <= tolerance * tolerance; }

@@ -1,0 +1,2 @@
+bld_trading_store: "Low-Poly Street house" — FenixST — https://sketchfab.com/FenixST — CC Attribution — https://sketchfab.com/3d-models/low-poly-street-house-7eeaab60fcf24085b705937696d7a51b
+Modified: textures capped at 1K.

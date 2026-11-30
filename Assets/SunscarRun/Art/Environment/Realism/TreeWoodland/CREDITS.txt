@@ -1,0 +1,2 @@
+tree_woodland_scadl: "Acacia" — scadl — https://sketchfab.com/scadl — CC Attribution — https://sketchfab.com/3d-models/acacia-6ebb011b88ce43e6b7f8b21ac3a6af96
+Modified: bark decimated, leaves MASK + olive grade; LOD1 copy.

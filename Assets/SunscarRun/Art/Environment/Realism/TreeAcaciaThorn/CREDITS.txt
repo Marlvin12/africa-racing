@@ -1,0 +1,2 @@
+tree_acacia_lexram: "AcaciaTree" — lex_ram — https://sketchfab.com/lex_ram — CC Attribution — https://sketchfab.com/3d-models/acaciatree-a5f1cf12dd08415e9fa20060ce4ad3aa
+Modified: spec-gloss -> metal-rough, leaf alpha keyed (MASK 0.5), olive grade; LOD1 copy.

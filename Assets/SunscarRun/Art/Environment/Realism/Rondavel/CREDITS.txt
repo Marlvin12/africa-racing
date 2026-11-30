@@ -1,0 +1,2 @@
+bld_rondavel_hut: "Hut with Thatched Pointed Roof" — rhcreations — https://sketchfab.com/rhcreations — CC Attribution — https://sketchfab.com/3d-models/hut-with-thatched-pointed-roof-f1bfdb0889564acd837bc95e8472c70b
+Modified: LOD1 copy (thatch decimated 9.2k -> 1.4k).

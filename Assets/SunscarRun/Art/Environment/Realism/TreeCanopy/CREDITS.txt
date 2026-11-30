@@ -1,0 +1,2 @@
+tree_deciduous_sereib: "Two Deciduous Trees (low-Poly)" — Sereib — https://sketchfab.com/Sereib — CC Attribution — https://sketchfab.com/3d-models/two-deciduous-trees-low-poly-0ca0c7b2a7ae4f62aca6b04bcacf2594
+Modified: 2-tree file split into tree_canopy_a/_b, leaves BLEND -> MASK, leaf cards thinned 60%; LOD1 copies.

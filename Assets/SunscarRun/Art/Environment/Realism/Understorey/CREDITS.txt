@@ -1,0 +1,3 @@
+veg_broadleaf_plants: "Broadleaf plants pack (gameready, LODs)" — lolipop_1707 — https://sketchfab.com/lolipop_1707 — CC Attribution — https://sketchfab.com/3d-models/broadleaf-plants-pack-gameready-lods-67ec484b217647a8b7ba2994fbe2283c
+veg_fern_polypody: "Realistic HD Common polypody fern (43/55)" — PlantCatalog — https://sketchfab.com/PlantCatalog — CC Attribution — https://sketchfab.com/3d-models/realistic-hd-common-polypody-fern-4355-891b474098c54e8db9d5fb07b372e2c9
+Modified: LOD0 rows only, MASK; fern spec-gloss -> metal-rough, MASK.

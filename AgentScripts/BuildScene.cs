@@ -3862,7 +3862,8 @@ public static class BuildScene
                 go.AddComponent<MeshRenderer>().sharedMaterials = mats;
                 GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic | StaticEditorFlags.ReflectionProbeStatic);
             }
-            CliffGo("Rim Cliffs", cv, cuv, ct, new[] { matCliffWet, matCliffDry });
+            var gWet = VfBasaltMat("VfGorgeBasaltWet", true); var gDry = VfBasaltMat("VfGorgeBasaltDry", false);
+            CliffGo("Rim Cliffs", cv, cuv, ct, new[] { gWet ?? matCliffWet, gDry ?? matCliffDry });
             // rim cap: bare wet rock from the barrier (or 9.5 m back) to the edge; flat by the barrier, then falling 1.2 m to the edge
             for (int g = 0; g <= 7; g++)
             {
@@ -3883,7 +3884,7 @@ public static class BuildScene
             for (float z = VfGorgeZ0 - 6f; z <= VfGorgeZ1 + 6f; z += 3f) fpath.Add(new Vector3(VfLipX(z) - VfProud(z), VfLipTop(z), z));
             var fv = new List<Vector3>(); var fuv = new List<Vector2>(); var ft = new[] { new List<int>() };
             VfCliff(fpath, -1, bottom, 0.25f, 0.6f, p => VfChute(p.z), 1855, fv, fuv, ft, null);
-            CliffGo("Falls Wall", fv, fuv, ft, new[] { matCliffWet });
+            CliffGo("Falls Wall", fv, fuv, ft, new[] { VfBasaltMat("VfGorgeBasaltFalls", true, falls: true) ?? matCliffWet });
             VfSheet("Lip Sill", gz, fpath.Count, 3, (i, j) => { var p = fpath[i]; float lx = VfLipX(p.z); return j == 0 ? p : j == 1 ? new Vector3(lx + 2f, p.y, p.z) : new Vector3(lx + 10f, p.y - 2.6f, p.z); },
                 (i, j) => new Vector2(fpath[i].z, j * 5f), null, null, matRimRock, true);
             log.AppendLine($"gorges: rim cliffs {cv.Count} verts along {path.Count} rim points, falls wall {fv.Count} verts; First Gorge z {VfGorgeZ0:F0}..{VfGorgeZ1:F0} closed at both ends, depth {VfGorgeDepth:F0} m, lip {VfLipY:F0} m; outlet x {VfOutletX0:F0}..rim |z| < {VfOutletZ:F0}");
@@ -4232,6 +4233,33 @@ public static class BuildScene
 
     // Basalt cliff under a rim polyline: columns 3..8 m wide pushed in and out (vertical joints), 3 benches (one lava flow each),
     // flat-shaded. side: +1/-1 = which side of the travel direction the gorge is on. Returns the mitred outward normals.
+    // B08 (A025/A028): `Sunscar/Basalt` — triplanar basalt_dark_rock at two scales, columnar joints, seep streaks (F10), moss on ledges
+    // and cracks, a green fringe over the rim on the spray side, warm-lifted shade, wet sheen + mist at the foot in the First Gorge.
+    static Material VfBasaltMat(string name, bool wet, bool falls = false)
+    {
+        var sh = Shader.Find("Sunscar/Basalt"); if (!sh) return null;
+        var m = new Material(sh) { name = name };
+        string dir = HDVisuals.TexDir + "/basalt_dark_rock/";
+        m.SetTexture("_Albedo", AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "dark_rock_diff_2k.jpg"));
+        m.SetTexture("_Normal", AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "dark_rock_nor_gl_2k.jpg"));
+        var seep = VfTex("basalt_seep_streak_512x1024.png", false); if (seep) m.SetTexture("_Seep", seep);
+        if (!b05Noise) b05Noise = CtNoiseTex();
+        m.SetTexture("_Noise", b05Noise);
+        var st = File.Exists(dir + "dark_rock_stats.txt") ? File.ReadAllText(dir + "dark_rock_stats.txt").Split(new[] { ' ', '\n', '\r', '\t' }, System.StringSplitOptions.RemoveEmptyEntries) : new string[0];
+        if (st.Length >= 3) m.SetVector("_TexMean", new Vector4(float.Parse(st[0], System.Globalization.CultureInfo.InvariantCulture), float.Parse(st[1], System.Globalization.CultureInfo.InvariantCulture), float.Parse(st[2], System.Globalization.CultureInfo.InvariantCulture), 0f));
+        // spec §3.2: sunlit #5E4A3A, shade #2A2420, wet #1E1B1A (smoothness 0.55) in the First Gorge, dry 0.15 in Legs A/B
+        m.SetColor("_Sun", Palette.Hex(wet ? "#5A4636" : "#6A5240")); m.SetColor("_Dark", Palette.Hex(wet ? "#2A2420" : "#3A2E26"));
+        m.SetColor("_Rust", Palette.Hex("#7A4A2C"));
+        m.SetColor("_Moss", Palette.Hex(wet ? "#4A5E24" : "#8C7E46")); m.SetColor("_MossDark", Palette.Hex(wet ? "#1F2E12" : "#5A5232"));   // dry legs: yellow grass / scrub on ledges
+        m.SetFloat("_MossAmt", wet ? 0.85f : 0.55f); m.SetFloat("_Fringe", wet && !falls ? 1f : falls ? 0.25f : 0.5f);
+        m.SetFloat("_Wet", wet ? (falls ? 1f : 0.75f) : 0.05f); m.SetFloat("_Smooth", 0.15f); m.SetFloat("_WetSmooth", 0.55f);
+        m.SetColor("_ShadeLift", wet ? new Color(0.050f, 0.036f, 0.026f) : new Color(0.065f, 0.047f, 0.033f));
+        m.SetFloat("_MistAmt", wet ? 0.65f : 0.15f); m.SetFloat("_MistTop", wet ? 50f : 80f);
+        m.SetFloat("_Joint", falls ? 4.2f : 3.1f);
+        m.enableInstancing = false;
+        return Save(m, name);
+    }
+
     static Vector3[] VfCliff(List<Vector3> path, int side, float bottomY, float bench, float joint, System.Func<Vector3, float> lean, int seed,
                              List<Vector3> v, List<Vector2> uv, List<int>[] tris, System.Func<Vector3, int> sub)
     {
@@ -4258,9 +4286,11 @@ public static class BuildScene
         float s0 = 0f;
         while (s0 < total - 0.01f)
         {
-            float w = 3f + 5f * R(), s1 = Mathf.Min(total, s0 + w); if (total - s1 < 2.5f) s1 = total;
+            float w = 2.2f + 3.4f * R(), s1 = Mathf.Min(total, s0 + w); if (total - s1 < 1.8f) s1 = total;   // B08: columns 2.2–5.6 m (was 3–8): columnar jointing
             float jc = (R() - 0.5f) * 2f * joint;
             float[] dB = new float[3], oB = new float[3], oM = new float[4];
+            float[] jA = new float[4], jB = new float[4];   // B08: per-column in/out of the face between the benches (fractured, not one plane)
+            for (int k = 0; k < 4; k++) { jA[k] = (R() - 0.5f) * 1.6f * Mathf.Max(0.4f, joint); jB[k] = (R() - 0.5f) * 1.6f * Mathf.Max(0.4f, joint); }
             for (int k = 0; k < 3; k++) { dB[k] = 25f + 30f * k + 7f * (VfN(s0 / 140f, k * 7.7f + seed) - 0.5f) + (R() - 0.5f) * 1.6f; /* near-level benches: one lava flow each */ oB[k] = bench * (2f + 3f * VfN(s0 / 60f, k * 3.1f + 9f + seed)) * (0.6f + 0.8f * R()); }
             for (int k = 0; k < 4; k++) oM[k] = (0.2f + 0.7f * R()) * Mathf.Min(1f, joint);
             foreach (float s in new[] { Mathf.Min(s0 + 0.2f, (s0 + s1) / 2f), Mathf.Max(s1 - 0.2f, (s0 + s1) / 2f) })
@@ -4274,10 +4304,13 @@ public static class BuildScene
                 for (int k = 0; k < 3; k++)
                 {
                     float d = Mathf.Max(prev + 6f, dB[k]);
-                    Row((prev + d) / 2f, o += oM[k] * 0.5f); Row(d, o += oM[k] * 0.5f); Row(d + 0.3f, o += oB[k]);
+                    float o0 = o;
+                    Row(prev + (d - prev) * 0.3f, o0 + oM[k] * 0.15f + (prev > 2f ? jA[k] : 0f));
+                    Row(prev + (d - prev) * 0.62f, o0 + oM[k] * 0.3f + jB[k]);
+                    o += oM[k] * 0.5f; Row(d - 0.8f, o + jA[k] * 0.3f); Row(d, o += oM[k] * 0.5f); Row(d + 0.3f, o += oB[k]);
                     prev = d + 0.3f;
                 }
-                Row((prev + (top - bottomY)) / 2f, o += oM[3] * 0.5f); Row(top - bottomY + 1f, o + oM[3] * 0.5f);
+                Row(prev + ((top - bottomY) - prev) * 0.3f, o + jA[3]); Row((prev + (top - bottomY)) / 2f, o += oM[3] * 0.5f); Row(top - bottomY + 1f, o + oM[3] * 0.5f);
                 profs.Add((pr.ToArray(), s, nn));
             }
             s0 = s1;
@@ -4661,10 +4694,61 @@ public static class BuildScene
             p3viol += SceneryAssets.KeepOutViolations(go, Clear, below);
             MbCount(sector, kind); return go;
         }
+        // ---------- B08 (A049–A054, VICFALLS_SPEC §3.9): N1b models replace every primitive tree. Rainforest = canopy_a/_b +
+        // broadleaf_a (waterberry / fig / ebony stand-ins) with date palms and an understorey of broadleaf plants, ferns and fan
+        // palms; dry woodland = woodland_tree / broadleaf_b / thorn acacia in groves with gaps; islands = riverine palms + canopy.
+        // Leaves: URP Lit alpha clip + alpha-to-coverage (SceneryAssets.FoliageMat, as B07's pines). No colliders. ----------
+        var realRoot = new GameObject("Realism Models").transform; realRoot.SetParent(root);
+        var isleRoot = new GameObject("Zambezi Islands").transform; isleRoot.SetParent(root);   // SceneryV2 skip root: islands keep their build height
+        int realIdx = 0, nReal = 0;
+        bool haveCanopy = !UsePrimitiveScenery && RealismAssets.Any("vf_canopy"), havePalm = !UsePrimitiveScenery && RealismAssets.Any("vf_palm");
+        bool haveMop = !UsePrimitiveScenery && RealismAssets.Any("vf_mopane"), haveUnder = !UsePrimitiveScenery && RealismAssets.Any("vf_understorey");
+        GameObject VfReal(string role, Vector3 p, string sector, string kind, float cullMin, bool castShadow, float scaleCap = 99f, Transform parent = null, bool check = true)
+        {
+            var go = RealismAssets.Place(role, p, 0f, rng, realIdx++, parent ?? realRoot, scaleCap);
+            if (!go) return null;
+            foreach (var col in go.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);   // no colliders behind walls
+            if (check && SceneryAssets.KeepOutViolations(go, Clear, 3.2f) > 0) { Object.DestroyImmediate(go); skipped++; return null; }
+            var lg = go.GetComponent<LODGroup>();
+            if (lg && cullMin > 0f) { var ls = lg.GetLODs(); if (ls[ls.Length - 1].screenRelativeTransitionHeight < cullMin) { ls[ls.Length - 1].screenRelativeTransitionHeight = cullMin; lg.SetLODs(ls); } }
+            if (!castShadow) foreach (var r in go.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = ShadowCastingMode.Off;
+            MbCount(sector, kind); nReal++; return go;
+        }
+        void Under(Vector3 c, int cnt, float rMin, float rMax, string sector)   // rainforest floor: broadleaf plants, ferns, fan palms round a trunk
+        {
+            if (!haveUnder) return;
+            for (int k = 0; k < cnt; k++)
+            {
+                Vector3 q = c + Quaternion.Euler(0, Rnd(0, 360), 0) * Vector3.forward * Rnd(rMin, rMax);
+                if (!Fits(q, 0.6f)) continue;
+                VfReal("vf_understorey", q, sector, "understorey (model)", 0.065f, false);
+            }
+        }
         // rainforest: the strip between the straight and the trench rim, the rim road, the forest and the hairpin
         System.Action<Vector3, bool> rain = (p, near) =>
         {
             if (p.x > 598f || (p.x > 555f && p.z > 462f)) return;   // B04a rim windows (spec §3.9): nothing between the road and the edge, nor outside the hairpin
+            if (haveCanopy && havePalm)
+            {
+                if (!near && rng.NextDouble() < 0.35) return;   // perf: thinner far band (the near band reads as the closed canopy)
+                float cull = near ? 0.014f : 0.022f;   // the rim strip and islands must still read from the S8 aerial (0.03+ culled them)
+                if (rng.NextDouble() < 0.24)
+                {   // wild date palm clump: 1–3 stems
+                    if (!Fits(p, 2.4f)) { skipped++; return; }
+                    int c = 1 + rng.Next(3);
+                    for (int k = 0; k < c; k++)
+                    {
+                        Vector3 q = k == 0 ? p : p + new Vector3(Rnd(-3.2f, 3.2f), 0, Rnd(-3.2f, 3.2f));
+                        if (k > 0 && !Fits(q, 1.6f)) continue;
+                        VfReal("vf_palm", q, "Rainforest", "date palm (model)", cull, near && k == 0 && rng.NextDouble() < 0.4, k == 0 ? 99f : 0.95f);
+                    }
+                    if (near) Under(p, 1, 1.5f, 4f, "Rainforest");
+                    return;
+                }
+                if (!Fits(p, 3.0f)) { skipped++; return; }
+                if (VfReal("vf_canopy", p, "Rainforest", "waterberry / fig / ebony (model)", cull, near && rng.NextDouble() < 0.3) != null && near) Under(p, 1 + rng.Next(2), 1.8f, 5f, "Rainforest");
+                return;
+            }
             double r = rng.NextDouble();
             if (r < 0.3 && p3palms < 40 && Fits(p, near ? 3.2f : 4.5f) && P3(near ? "palm_date" : "palm_coconut", p, Rnd(0.85f, 1.15f), "Rainforest", near ? "date palm (model)" : "coconut palm (model)") != null) { p3palms++; return; }
             if (r < 0.3) { float h = Rnd(9f, 15f); Put("Rainforest", near ? "Palms" : "Palms Far", "palm", p, 2.5f, near, () => Palm(h)); }
@@ -4680,6 +4764,14 @@ public static class BuildScene
             {
                 float z = zc + (k - 3) * 3.6f + Rnd(-1f, 1f), h = Rnd(9f, 13f);
                 var p = new Vector3(VfRimX(z) - (k % 2 == 0 ? 6.5f : 10.5f), 0, z);
+                if (haveCanopy && havePalm)
+                {
+                    if (!Fits(p, 2.2f)) { skipped++; continue; }
+                    if (k % 3 == 1) VfReal("vf_palm", p, "Rainforest", "date palm (rim clump, model)", 0.012f, true);
+                    else VfReal("vf_canopy", p, "Rainforest", "fig / ebony (rim clump, model)", 0.012f, true, 0.95f);
+                    Under(p, 2, 1.2f, 3.5f, "Rainforest");
+                    continue;
+                }
                 if (k % 3 == 0) Put("Rainforest", "Canopy", "ebony (rim clump)", p, 2.2f, true, () => Ebony(h + 2f));
                 else if (k % 3 == 1) Put("Rainforest", "Palms", "palm (rim clump)", p, 2.2f, true, () => Palm(h - 1f));
                 else Put("Rainforest", "Canopy", "waterberry/fig (rim clump)", p, 3.0f, true, () => Broadleaf(true, h - 2f));
@@ -4692,11 +4784,20 @@ public static class BuildScene
             {
                 if (isl.kind == 3) continue;
                 int cnt = isl.kind == 1 ? 34 : isl.kind == 2 ? 12 : Mathf.Clamp(Mathf.RoundToInt(isl.len * isl.wid / 260f), 3, 22);
+                if (haveCanopy && havePalm) cnt = Mathf.Max(3, cnt * 3 / 5);   // B08 perf: models fill more than the primitive domes did
                 for (int k = 0; k < cnt; k++)
                 {
                     float a = Rnd(0f, Mathf.PI * 2f), rr = Mathf.Sqrt(Rnd(0f, 1f)) * 0.72f;
                     Vector3 p = isl.c + new Vector3(Mathf.Cos(a) * isl.len / 2f * rr, isl.h * 0.6f, Mathf.Sin(a) * isl.wid / 2f * rr);
                     if (p.x < VfLipX(p.z) + 7f) continue;
+                    if (haveCanopy && havePalm)
+                    {   // riverine palm forest: date palm clumps, waterberry, a few tall palms as exclamation marks on the skyline
+                        double rr2 = rng.NextDouble();
+                        if (rr2 < (isl.kind == 1 ? 0.25 : 0.45)) VfReal("vf_palm", p, "Zambezi Islands", "riverine date palm (model)", 0.012f, false, 99f, isleRoot, false);
+                        else if (rr2 < 0.55 && isl.kind != 1) { var tp = VfReal("vf_palm", p, "Zambezi Islands", "tall palm (model)", 0.012f, false, 99f, isleRoot, false); if (tp) tp.transform.localScale *= 1.45f; }
+                        else VfReal("vf_canopy", p, "Zambezi Islands", "waterberry / fig (model)", 0.012f, false, isl.kind == 1 ? 1.1f : 0.85f, isleRoot, false);
+                        trees++; continue;
+                    }
                     mbCur = ig; mbM = Matrix4x4.TRS(p, Quaternion.Euler(0, Rnd(0, 360), 0), Vector3.one);
                     double r = rng.NextDouble();
                     if (r < (isl.kind == 1 ? 0.2 : 0.42)) Palm(Rnd(7f, 11f));
@@ -4706,29 +4807,64 @@ public static class BuildScene
                 }
             }
             for (int sgn = -1; sgn <= 1; sgn += 2)   // the banks at both ends of the lip
-                for (float x = 742f; x < 900f; x += Rnd(3.5f, 7f))
+                for (float x = 742f; x < 900f; x += (haveCanopy && havePalm) ? Rnd(6f, 11f) : Rnd(3.5f, 7f))
                 {
                     float zb = sgn > 0 ? 492f + 0.27f * (x - VfTrenchX1) : -412f - 0.25f * (x - VfTrenchX1);
+                    if (haveCanopy && havePalm)
+                    {
+                        var bp = new Vector3(x, 0f, zb + sgn * Rnd(6f, 26f));
+                        if (rng.NextDouble() < 0.35) VfReal("vf_palm", bp, "Zambezi Islands", "bank date palm (model)", 0.012f, false, 99f, isleRoot, false);
+                        else VfReal("vf_canopy", bp, "Zambezi Islands", "bank waterberry (model)", 0.012f, false, 0.9f, isleRoot, false);
+                        trees++; continue;
+                    }
                     mbCur = ig; mbM = Matrix4x4.TRS(new Vector3(x, 0f, zb + sgn * Rnd(6f, 26f)), Quaternion.Euler(0, Rnd(0, 360), 0), Vector3.one);
                     if (rng.NextDouble() < 0.3) Palm(Rnd(7f, 11f)); else Broadleaf(rng.NextDouble() < 0.5, Rnd(8f, 14f));
                     mbM = Matrix4x4.identity; trees++;
                 }
-            MbCount("Zambezi Islands", "riverine trees (primitive)", trees);
+            MbCount("Zambezi Islands", haveCanopy && havePalm ? "riverine trees (models)" : "riverine trees (primitive)", trees);
         }
         // flame lilies on the rainforest floor (low, small)
-        for (int k = 0; k < 120; k++)
+        // B08 (A054): clusters of 3–6 on the rainforest floor; each bloom = 6 reflexed petals (flame red, yellow base) round green anthers
+        var mLilyR = MbdMat("VfdFlameLilyRed", Palette.Hex("#C8281A"), null, 0.35f);
+        var mLilyG = MbdMat("VfdFlameLilyStem", Palette.Hex("#4E6B2A"), null, 0.2f);
+        for (int k = 0; k < 40; k++)
         {
             float s = Rnd(2068f, 2580f); int i = Idx(s); int side = rng.NextDouble() < 0.5 ? -1 : 1;
-            Vector3 p = center[i] + right[i] * side * (wallFace(i, side) + thick(i, side) + 2f + Rnd(0f, 25f));
-            Put("Rainforest", "Flame Lilies", "flame lily", p, 0.4f, false, () =>
+            Vector3 c0 = center[i] + right[i] * side * (wallFace(i, side) + thick(i, side) + 2f + Rnd(0f, 20f));
+            int cnt = 3 + rng.Next(4);
+            for (int q = 0; q < cnt; q++)
             {
-                P(mPalm, mbCyl, new Vector3(0, 0.3f, 0), new Vector3(0.05f, 0.6f, 0.05f));
-                P(rng.NextDouble() < 0.6 ? mLily : mLilyY, mbSphS, new Vector3(0, 0.65f, 0), new Vector3(0.3f, 0.2f, 0.3f));
-            });
+                Vector3 p = c0 + new Vector3(Rnd(-0.9f, 0.9f), 0, Rnd(-0.9f, 0.9f));
+                float h = Rnd(0.45f, 0.8f);
+                Put("Rainforest", "Flame Lilies", "flame lily", p, 0.4f, false, () =>
+                {
+                    var lean = Quaternion.Euler(Rnd(-12f, 12f), 0, Rnd(-12f, 12f));
+                    P(mLilyG, mbCyl, lean * new Vector3(0, h / 2f, 0), new Vector3(0.025f, h, 0.025f), lean);
+                    for (int lf = 0; lf < 3; lf++) P(mLilyG, mbSphS, lean * new Vector3(0, h * (0.3f + 0.2f * lf), 0), new Vector3(0.03f, 0.02f, 0.2f), lean * Quaternion.Euler(-25f, lf * 120f + 30f, 0));
+                    Vector3 top = lean * new Vector3(0, h, 0);
+                    for (int pt = 0; pt < 6; pt++)
+                    {
+                        var rot = Quaternion.Euler(0, pt * 60f + Rnd(-8f, 8f), 0) * Quaternion.Euler(-62f, 0, 0);   // reflexed: petals sweep up and back
+                        P(mLilyR, mbSphS, top + rot * new Vector3(0, 0, 0.05f), new Vector3(0.028f, 0.012f, 0.11f), rot);
+                        P(mLilyY, mbSphS, top + rot * new Vector3(0, 0, 0.012f), new Vector3(0.024f, 0.012f, 0.035f), rot);
+                    }
+                    for (int an = 0; an < 6; an++) P(mLilyG, mbCyl, top + Quaternion.Euler(0, an * 60f, 0) * new Vector3(0.035f, -0.03f, 0), new Vector3(0.006f, 0.07f, 0.006f), Quaternion.Euler(0, an * 60f, 0) * Quaternion.Euler(0, 0, -50f));
+                });
+            }
         }
         // mopane woodland: the south, the esses and the west (with a few teak-like taller trees), plus shrubs on poor soil
         System.Action<Vector3, bool> mop = (p, near) =>
         {
+            if (haveMop)
+            {   // groves of mopane / teak with gaps (spec §3.3, §3.9): a low-frequency mask thins the scatter into clumps
+                float grove = VfN(p.x / 70f + 11f, p.z / 70f - 4f) + 0.25f * VfN(p.x / 18f, p.z / 18f + 7f);
+                if (grove < 0.56f) { skipped++; return; }
+                bool shrub = rng.NextDouble() < 0.28;
+                if (!Fits(p, shrub ? 1.2f : 2.4f)) { skipped++; return; }
+                if (shrub) VfReal("vf_mopane_shrub", p, "Mopane Woodland", "mopane shrub (model)", 0.06f, false);
+                else VfReal("vf_mopane", p, "Mopane Woodland", "mopane / teak (model)", near ? 0.02f : 0.04f, near && rng.NextDouble() < 0.25);
+                return;
+            }
             float h = rng.NextDouble() < 0.3 ? Rnd(1.5f, 2.8f) : Rnd(6f, 13f);
             Put("Mopane Woodland", near ? "Mopane" : "Mopane Far", h < 3f ? "mopane shrub" : "mopane", p, h < 3f ? h * 0.6f : h * 0.3f, near && h > 3f, () => Mopane(h));
         };
@@ -4739,6 +4875,7 @@ public static class BuildScene
         {
             Vector3 p = new Vector3(Rnd(0f, 380f), 0, Rnd(-300f, 250f));
             float h = Rnd(5f, 12f);
+            if (haveMop) { if (VfN(p.x / 70f + 11f, p.z / 70f - 4f) < 0.45f || !Fits(p, 2.4f)) { skipped++; continue; } VfReal("vf_mopane", p, "Mopane Woodland", "mopane (infield, model)", 0.045f, false); continue; }
             Put("Mopane Woodland", "Mopane Infield", "mopane (infield)", p, h * 0.3f, false, () => Mopane(h));
         }
         // the Big Tree (baobab) inside the esses + a second one on the west side
@@ -4803,13 +4940,62 @@ public static class BuildScene
             Vector3 hp = new Vector3(470f, 0, 225f);
             var g = MbBegin("Hotel Terrace", "Hotel", true);
             if (Fits(hp, 26f))
-            {
+            {   // B08 (A055): Edwardian hotel in white stucco (HD plaster_stucco detail), terracotta hipped roof, sash windows, arcaded
+                // veranda with a balustrade, steps, a clipped lawn edge with a low stone kerb; a lodge of thatched rondavels beside it
+                var mStucco = MbdMat("VfdHotelStucco", Palette.Hex("#EDE6D6"), null, 0.2f);
+                var mTerra = MbdMat("VfdHotelRoofTerracotta", Palette.Hex("#9A4A30"), null, 0.25f);
+                var mTrim = MbdMat("VfdHotelTrim", Palette.Hex("#F6F2E8"), null, 0.3f);
+                var mWin = MbdMat("VfdHotelWindow", Palette.Hex("#22282A"), null, 0.7f);
+                var mShut = MbdMat("VfdHotelShutter", Palette.Hex("#3E5A44"), null, 0.3f);
+                var mLawn = MbdMat("VfdHotelLawn", Palette.Hex("#5E7A34"), null, 0.05f);
+                var mKerb = MbdMat("VfdHotelKerb", Palette.Hex("#8E8476"), null, 0.1f);
                 mbM = Matrix4x4.TRS(hp, Quaternion.Euler(0, 90f, 0), Vector3.one);
-                P(mWhite, mbCube, new Vector3(0, 5f, 0), new Vector3(50f, 10f, 14f));
-                P(mRoof, mbCube, new Vector3(0, 10.6f, 0), new Vector3(52f, 1.2f, 16f));
-                for (int k = 0; k < 12; k++) P(mWhite, mbCyl, new Vector3(-22f + k * 4f, 3f, -9f), new Vector3(0.8f, 6f, 0.8f));
-                P(mWhite, mbCube, new Vector3(0, 6.2f, -9f), new Vector3(48f, 0.6f, 2f));
-                mbM = Matrix4x4.identity; MbCount("Hotel Terrace", "hotel (colonnade of 12)");
+                P(mStucco, mbCube, new Vector3(0, 4.6f, 0), new Vector3(50f, 9.2f, 14f));                         // two storeys
+                P(mStucco, mbCube, new Vector3(0, 5.6f, -1f), new Vector3(10f, 11.2f, 16f));                       // centre pavilion
+                P(mTrim, mbCube, new Vector3(0, 9.3f, 0), new Vector3(50.6f, 0.45f, 14.6f));                        // cornice
+                P(mTrim, mbCube, new Vector3(0, 11.3f, -1f), new Vector3(10.6f, 0.45f, 16.6f));
+                foreach (float sd in new[] { -1f, 1f })   // hipped roof: two pitched planes + hip ends
+                {
+                    P(mTerra, mbCube, new Vector3(0, 11.0f, sd * 3.6f), new Vector3(48f, 0.35f, 8.6f), Quaternion.Euler(sd * 30f, 0, 0));
+                    P(mTerra, mbCube, new Vector3(sd * 22.4f, 11.0f, 0), new Vector3(7.4f, 0.35f, 13.6f), Quaternion.Euler(0, 0, -sd * 30f));
+                    P(mTerra, mbCube, new Vector3(0, 13.1f, -1f + sd * 2.4f), new Vector3(10.4f, 0.3f, 6.2f), Quaternion.Euler(sd * 34f, 0, 0));
+                }
+                P(mTerra, mbCube, new Vector3(0, 13.1f, 0), new Vector3(40f, 0.3f, 0.6f));                          // ridge
+                for (int k = 0; k < 11; k++)
+                {
+                    float wx = -21f + k * 4.2f; if (Mathf.Abs(wx) < 5f) continue;
+                    foreach (float fz in new[] { -7.03f, 7.03f })
+                    {
+                        P(mWin, mbCube, new Vector3(wx, 6.9f, fz), new Vector3(1.3f, 2.1f, 0.08f));                 // upper sash windows
+                        P(mShut, mbCube, new Vector3(wx - 1.0f, 6.9f, fz), new Vector3(0.6f, 2.1f, 0.1f)); P(mShut, mbCube, new Vector3(wx + 1.0f, 6.9f, fz), new Vector3(0.6f, 2.1f, 0.1f));
+                        P(mTrim, mbCube, new Vector3(wx, 8.05f, fz), new Vector3(1.7f, 0.2f, 0.14f));
+                        P(mWin, mbCube, new Vector3(wx, 2.4f, fz), new Vector3(1.4f, 2.6f, 0.08f));                 // ground floor French windows
+                    }
+                }
+                P(mWin, mbCube, new Vector3(0, 2.0f, -9.03f), new Vector3(2.4f, 3.2f, 0.1f));                       // entrance
+                // arcaded veranda along the front (local -z): 12 columns, entablature, balustrade, terracotta lean-to roof, steps
+                P(mTrim, mbCube, new Vector3(0, 0.25f, -10f), new Vector3(48f, 0.5f, 6f));
+                for (int k = 0; k < 12; k++) { float cx = -22f + k * 4f; P(mTrim, mbCyl, new Vector3(cx, 2.6f, -12.4f), new Vector3(0.55f, 4.2f, 0.55f)); P(mTrim, mbCube, new Vector3(cx, 0.75f, -12.4f), new Vector3(0.9f, 0.5f, 0.9f)); P(mTrim, mbCube, new Vector3(cx, 4.8f, -12.4f), new Vector3(0.8f, 0.3f, 0.8f)); }
+                P(mTrim, mbCube, new Vector3(0, 5.15f, -12.4f), new Vector3(46f, 0.5f, 0.9f));
+                P(mTerra, mbCube, new Vector3(0, 5.9f, -10.6f), new Vector3(47f, 0.25f, 5.2f), Quaternion.Euler(-14f, 0, 0));
+                for (int k = 0; k < 11; k++) { float cx = -20f + k * 4f; if (Mathf.Abs(cx) < 2f) continue; P(mTrim, mbCube, new Vector3(cx, 1.35f, -12.4f), new Vector3(3.2f, 0.12f, 0.25f)); for (int b = 0; b < 6; b++) P(mTrim, mbCyl, new Vector3(cx - 1.3f + b * 0.52f, 0.95f, -12.4f), new Vector3(0.14f, 0.7f, 0.14f)); }
+                for (int st = 0; st < 3; st++) P(mKerb, mbCube, new Vector3(0, 0.12f + st * 0.15f - 0.3f, -13.4f - (2 - st) * 0.4f), new Vector3(4f, 0.3f, 0.5f));
+                P(mLawn, mbCube, new Vector3(0, 0.03f, -21f), new Vector3(54f, 0.06f, 15f));                        // clipped lawn (the only lawn on the track)
+                P(mKerb, mbCube, new Vector3(0, 0.1f, -28.6f), new Vector3(54f, 0.2f, 0.4f)); P(mKerb, mbCube, new Vector3(-27.1f, 0.1f, -21f), new Vector3(0.4f, 0.2f, 15.6f)); P(mKerb, mbCube, new Vector3(27.1f, 0.1f, -21f), new Vector3(0.4f, 0.2f, 15.6f));
+                mbM = Matrix4x4.identity; MbCount("Hotel Terrace", "hotel (stucco, terracotta hip roof, sash windows, arcaded veranda of 12, lawn)");
+                // lodge: thatched rondavels in a loose arc behind the hotel
+                if (!UsePrimitiveScenery && RealismAssets.Any("vf_lodge"))
+                {
+                    int nr = 0;
+                    for (int k = 0; k < 10 && nr < 6; k++)
+                    {
+                        float a = Mathf.Deg2Rad * (-70f + k * 28f + Rnd(-6f, 6f));
+                        Vector3 rp = hp + new Vector3(-48f + Mathf.Cos(a) * -10f, 0f, Mathf.Sin(a) * 34f);
+                        if (!Fits(rp, 5f)) { skipped++; continue; }
+                        var rg = VfReal("vf_lodge", rp, "Hotel Terrace", "lodge rondavel (thatched, model)", 0.008f, true, 99f, null, true);
+                        if (rg) nr++;
+                    }
+                }
             }
             else skipped++;
         }
@@ -4881,16 +5067,90 @@ public static class BuildScene
             P(mBasalt, mbCyl, new Vector3(x + 11.2f, 0.85f, 3.6f), new Vector3(0.42f, 1.7f, 0.42f));
             MbCount("Zambezi Bridge", "crescent arch (span 156 m, rise 27 m, 20 panels, N-truss, leaning planes), end girders, skewback seats, yellow footway railing, rail pair, bungee cage");
             // border booths (fictional) at each end, behind the walls
+            // B08 (A056): each post = a repainted kiosk booth (Rusty Kiosk, cream + green), a red/white striped boom gate on a post
+            // and a counterweight, a flag pole; a trading store (veranda, parapet front) on the Zimbabwe side
+            var mBoomR = MbdMat("VfdBoomRed", Palette.Hex("#B5261E"), null, 0.35f);
+            var mBoomW = MbdMat("VfdBoomWhite", Palette.Hex("#EEEEE8"), null, 0.35f);
+            var mPost = MbdMat("VfdBoomPost", Palette.Hex("#3C3F3A"), null, 0.3f);
             foreach (float zs in new[] { -1f, 1f })
             {
-                Vector3 bp = new Vector3(x + 15f, 0, zs * 118f);
-                if (!Fits(bp, 2.5f)) { bp.x += 4f; if (!Fits(bp, 2.5f)) { skipped++; continue; } }
+                Vector3 bp = Vector3.zero; bool okB = false;
+                foreach (var c in new[] { new Vector3(x + 15f, 0, zs * 118f), new Vector3(x + 19f, 0, zs * 118f), new Vector3(x - 15f, 0, zs * 116f), new Vector3(x - 18f, 0, zs * 126f), new Vector3(x - 22f, 0, zs * 112f), new Vector3(x - 16f, 0, zs * 140f) })
+                    if (Fits(c, 2.5f) && !VfInGorge(c, 4f)) { bp = c; okB = true; break; }
+                if (!okB) { skipped++; log.AppendLine($"border post {zs}: no clear spot"); continue; }
+                bool kiosk = UseModel("kiosk_painted") && P3("kiosk_painted", bp, 1f, "Zambezi Bridge", "border booth (kiosk model)", 4.5f) != null;
+                if (kiosk)
+                {
+                    var kg = p3root.GetChild(p3root.childCount - 1).gameObject;
+                    kg.transform.rotation = Quaternion.Euler(0, zs > 0 ? 180f : 0f, 0);   // window toward the road end of the bridge
+                    foreach (var rr in kg.GetComponentsInChildren<Renderer>()) { var ms = rr.sharedMaterials; for (int q = 0; q < ms.Length; q++) ms[q] = SceneryAssets.Painted(ms[q], Palette.Hex("#E6DCC4"), false); rr.sharedMaterials = ms; }
+                    p3viol += SceneryAssets.KeepOutViolations(kg, Clear, 4.5f);
+                }
                 MbBegin("Zambezi Bridge", "Border Booths", true);
                 mbM = Matrix4x4.TRS(bp, Quaternion.identity, Vector3.one);
-                P(mWhite, mbCube, new Vector3(0, 1.4f, 0), new Vector3(3f, 2.8f, 3f));
-                P(mRoof, mbCube, new Vector3(0, 3.0f, 0), new Vector3(3.8f, 0.3f, 3.8f));
-                mbM = Matrix4x4.identity; MbCount("Zambezi Bridge", "border booth");
+                if (!kiosk) { P(mWhite, mbCube, new Vector3(0, 1.4f, 0), new Vector3(3f, 2.8f, 3f)); P(mRoof, mbCube, new Vector3(0, 3.0f, 0), new Vector3(3.8f, 0.3f, 3.8f)); }
+                // boom gate: post by the booth, the arm swung up beside the verge (raised, so it never crosses the racing line)
+                Vector3 pivot = new Vector3(-2.6f, 1.0f, -zs * 2.4f);
+                P(mPost, mbCube, new Vector3(pivot.x, 0.5f, pivot.z), new Vector3(0.35f, 1.0f, 0.35f));
+                var armRot = Quaternion.Euler(0, 0, 0) * Quaternion.Euler(-78f, 0, 0);
+                for (int sgm = 0; sgm < 8; sgm++) P(sgm % 2 == 0 ? mBoomR : mBoomW, mbCube, pivot + armRot * new Vector3(0, 0, 0.3f + sgm * 0.62f), new Vector3(0.14f, 0.14f, 0.62f), armRot);
+                P(mPost, mbCube, pivot + armRot * new Vector3(0, 0, -0.5f), new Vector3(0.4f, 0.4f, 0.6f), armRot);   // counterweight
+                P(mPost, mbCyl, new Vector3(2.2f, 3.5f, 0), new Vector3(0.08f, 7f, 0.08f));                           // flag pole (no flag: neutral)
+                mbM = Matrix4x4.identity; MbCount("Zambezi Bridge", "border post (booth, boom gate, flag pole)");
+                if (zs > 0 && !UsePrimitiveScenery && RealismAssets.Any("vf_town_shop"))
+                    for (int t = 0; t < 4; t++)
+                    {
+                        Vector3 sp2 = bp + new Vector3((bp.x < x ? -1f : 1f) * (16f + t * 6f), 0, zs * 8f);
+                        if (!Fits(sp2, 11.5f)) continue;
+                        if (VfReal("vf_town_shop", sp2, "Zambezi Bridge", "trading store by the border post (model)", 0.006f, true, 99f, null, true) is GameObject ts) { ts.transform.rotation = Quaternion.Euler(0, 270f, 0); break; }
+                    }
             }
+        }
+
+        // ---------- B08 (VICFALLS_SPEC §5.5): plain stone viewpoint marker at the hairpin, engraved "MOSI-OA-TUNYA — THE SMOKE THAT
+        // THUNDERS" (no Livingstone statue). Dressed sandstone slab on a plinth, the face turned to the road. ----------
+        {
+            Vector3 mp = Vector3.zero; bool found = false;
+            foreach (var cand in new[] { new Vector3(611f, 0, 468f), new Vector3(608f, 0, 474f), new Vector3(614f, 0, 480f), new Vector3(606f, 0, 486f), new Vector3(617f, 0, 466f) })
+                if (Fits(cand, 1.8f) && !VfInGorge(cand, 2.5f)) { mp = cand; found = true; break; }
+            if (found)
+            {
+                int ci = 0; float bd = float.MaxValue; for (int i = 0; i < n; i++) { float d = (center[i] - mp).sqrMagnitude; if (d < bd) { bd = d; ci = i; } }
+                Vector3 toRoad = center[ci] - mp; toRoad.y = 0f; toRoad.Normalize();
+                var rot = Quaternion.LookRotation(-toRoad);   // local -z (the engraved face) toward the road
+                var mStone = MbdMat("VfdMarkerStone", Palette.Hex("#C8B89E"), null, 0.12f);
+                var mPlinth = MbdMat("VfdMarkerPlinth", Palette.Hex("#8A7C6A"), null, 0.1f);
+                MbBegin("Mosi-oa-Tunya Marker", "Marker Stone", true);
+                mbM = Matrix4x4.TRS(mp, rot, Vector3.one);
+                P(mPlinth, mbCube, new Vector3(0, 0.15f, 0), new Vector3(2.5f, 0.3f, 1.1f));
+                P(mPlinth, mbCube, new Vector3(0, 0.38f, 0.05f), new Vector3(2.2f, 0.16f, 0.85f));
+                var lean = Quaternion.Euler(8f, 0, 0);
+                P(mStone, mbCube, new Vector3(0, 0.46f, 0.1f) + lean * new Vector3(0, 0.66f, 0), new Vector3(2.0f, 1.32f, 0.42f), lean);
+                P(mStone, mbCube, new Vector3(0, 0.46f, 0.1f) + lean * new Vector3(0, 1.34f, 0.02f), new Vector3(2.06f, 0.06f, 0.46f), lean);
+                mbM = Matrix4x4.identity; MbCount("Mosi-oa-Tunya Marker", "viewpoint marker stone (engraved)");
+                var mroot = new GameObject("Mosi-oa-Tunya Marker Text").transform; mroot.SetParent(root);
+                Vector3 face = mp + rot * (new Vector3(0, 0.46f, 0.1f) + lean * new Vector3(0, 0.66f, -0.24f));
+                Quaternion frot = rot * lean;
+                var font = AssetDatabase.LoadAssetAtPath<TMPro.TMP_FontAsset>("Assets/SunscarRun/Resources/UI/Fonts/Barlow-Medium SDF.asset");
+                void Engrave(string txt, float y, float size, Color c, Vector3 nudge)
+                {
+                    var tgo = new GameObject("Engraved " + txt); tgo.transform.SetParent(mroot);
+                    tgo.transform.SetPositionAndRotation(face + frot * (new Vector3(0, y, 0) + nudge), frot);
+                    var t = tgo.AddComponent<TMPro.TextMeshPro>();
+                    if (font) t.font = font;
+                    t.text = txt; t.fontSize = size; t.color = c; t.characterSpacing = 6f;
+                    t.alignment = TMPro.TextAlignmentOptions.Center; t.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+                    t.rectTransform.sizeDelta = new Vector2(1.9f, 0.4f);
+                    var r = tgo.GetComponent<MeshRenderer>(); r.shadowCastingMode = ShadowCastingMode.Off;
+                }
+                // groove = dark cut letters + a pale lower lip 4 mm down (light from above catches the bottom edge of each cut)
+                Engrave("MOSI-OA-TUNYA —", 0.2f, 1.9f, Palette.Hex("#EDE3D2"), new Vector3(0.003f, -0.007f, 0f));
+                Engrave("MOSI-OA-TUNYA —", 0.2f, 1.9f, Palette.Hex("#3A322A"), new Vector3(0, 0, -0.003f));
+                Engrave("THE SMOKE THAT THUNDERS", -0.2f, 1.2f, Palette.Hex("#EDE3D2"), new Vector3(0.003f, -0.006f, 0f));
+                Engrave("THE SMOKE THAT THUNDERS", -0.2f, 1.2f, Palette.Hex("#3A322A"), new Vector3(0, 0, -0.003f));
+                log.AppendLine($"viewpoint marker (spec §5.5) at ({mp.x:F0},{mp.z:F0}), clear {Clear(mp):F1} m, facing the road at arc index {ci}");
+            }
+            else log.AppendLine("viewpoint marker: no clear spot on the hairpin promontory (skipped)");
         }
 
         // ================= flush: one mesh per group; keep-out + gorge assertion per vertex =================
@@ -4918,7 +5178,7 @@ public static class BuildScene
             string[] curio = { "market_pottery", "fruit_stall", "market_pottery", "market_pottery" };
             for (int k = 0; k < 4; k++)
             {
-                Vector3 p = hp + new Vector3(-13f, 0, -10.5f + k * 7f);
+                Vector3 p = hp + new Vector3(-32f, 0, -10.5f + k * 7f);   // B08: beyond the lawn kerb (the veranda now reaches -12.4)
                 if (!Fits(p, 3f)) { skipped++; continue; }
                 VfModel(curio[k], p, 270f, 1f, "Hotel Terrace", "curio market stall (model)");
             }
@@ -4960,6 +5220,7 @@ public static class BuildScene
         // WL1: the two Phase 3 elephants are gone (game-extracted model); Wildlife.Build("vicfalls") places the herds after the terrain pass
         vfModelViol += p3viol;
         log.AppendLine($"phase 3: {p3palms} palm models, {p3root.childCount} models in all, keep-out {p3viol} violations (crowns checked below 3.2 m)");
+        log.AppendLine($"B08 realism: {nReal} N1b/F3 models ({realRoot.childCount} land, {isleRoot.childCount} islands/banks), keep-out checked per model below 3.2 m (rejects counted in skipped); " + RealismAssets.Report());
         if (vfModelViol > 0) { violations += vfModelViol; if (firstViol == "") firstViol = "Sketchfab models"; }
         log.AppendLine($"scenery models: {vfModels.childCount} placed, keep-out {vfModelViol} violations");
         bool ok = violations == 0 && floating == 0;
@@ -8754,7 +9015,7 @@ public static class Phase23Assets
             credit = "Realistic HD Candelabra tree (1/40) — PlantCatalog" + BY });
         l.Add(new SceneryAssets.Spec { key = "palm_coconut", path = PCoco, fit = H, target = 12f, staticBatch = false, cull = 0.015f, trunkRadius = 0.25f,
             credit = "Coconut Palm — evolveduk" + BY });
-        l.Add(new SceneryAssets.Spec { key = "palm_date", path = PDate, fit = H, target = 5.5f, staticBatch = false, cull = 0.02f,
+        l.Add(new SceneryAssets.Spec { key = "palm_date", path = PDate, fit = H, target = 5.5f, staticBatch = false, cull = 0.02f, foliage = true,
             credit = "Realistic HD Date palm (17/78) — PlantCatalog" + BY });
         l.Add(new SceneryAssets.Spec { key = "umbrella_pine", path = PPine, fit = H, target = 12f, staticBatch = false, cull = 0.012f, trunkRadius = 0.35f, foliage = true,
             credit = "Umbrella Pine — rhcreations" + BY });
@@ -9318,6 +9579,8 @@ public static class HDVisuals
             DF("VfBasaltShort", "basalt_dark_rock", 10f, 8f),
             DF("VfBasaltWet", "basalt_dark_rock", 10f, 8f, normal: 0.8f),
             DF("VfStoneWall", "basalt_dark_rock", 2f, 4f),
+            DF("VfdHotelStucco", "plaster_stucco", 8f, 4f, normal: 0.6f),     // B08 (A055): stucco grain on the hotel
+            DF("VfdMarkerStone", "plaster_stucco", 2f, 1.5f, normal: 0.9f),   // B08: dressed-stone grain on the viewpoint marker
         }),
         ["capetown"] = ("Assets/Generated/CapeTown", new[]
         {
@@ -10249,7 +10512,7 @@ public static class SceneryV2
                 detailSet = "grass_dry", oldGround = new[] { "Plateau North", "Plateau West" }, conform = true,
                 keepFlat = new[] { "Rainforest Floor", "Rim Floor South" },
                 skipRoots = new[] { "Gorges (Batoka basalt)", "Mosi-oa-Tunya (the falls)", "Zambezi Bridge", "Gorge Rim", "Zambezi Islands" },
-                pinNames = new[] { "Hotel", "Border Booths", "Steel", "Basalt Boulders" },
+                pinNames = new[] { "Hotel", "Border Booths", "Steel", "Basalt Boulders", "Marker Stone" },
                 fog = Hex("#B7C7D3"), fogDensity = 0.0006f, grassKeys = new[] { "grass_green", "grass_mid" }   // B04a: light blue-grey (spec §3.5); cream fog erased the plume against the clear sky
             };
             case "capetown": return new Cfg
@@ -10933,6 +11196,8 @@ public static class RealismAssets
     const string PRondavel = Env + "Rondavel/bld_rondavel_hut.glb";
     const string PRondavel1 = Env + "Rondavel/bld_rondavel_hut_lod1.glb";
     const string PFlats = Env + "PanelFlats/bld_panel_flats.glb";
+    const string PDateTall = Env + "TreeDatePalmTall/tree_date_palm_tall.glb";   // F3 (P-B): "Arabic Palmtree" — rodrigogelmi, 9 m, 1.8k tris
+    const string PFanPalm = Env + "TreeDatePalmTall/tree_fan_palm_chamaerops.glb"; // F3 (P-B): Mediterranean fan palm — PlantCatalog, 2.2 m
 
     const string BY = " (CC BY 4.0)";
     const string Mod = " (CC BY 4.0), modified";
@@ -10940,7 +11205,7 @@ public static class RealismAssets
     // dry-season / regional leaf grades (multiplied over the leaf texture through the paint channel; white = as shot)
     public static readonly Color LeafAsShot = Color.white;
     public static readonly Color LeafOlive = new Color(0.86f, 0.88f, 0.70f);       // mopane / msasa dry-season olive
-    public static readonly Color LeafRainforest = new Color(0.80f, 0.95f, 0.82f);  // spray-zone deep green
+    public static readonly Color LeafRainforest = new Color(0.58f, 0.74f, 0.56f);  // spray-zone deep green (B08: darker, the as-shot leaf read lime in the sun)
     public static readonly Color LeafFlamboyant = new Color(1.00f, 0.42f, 0.26f);  // Delonix regia crown (Mbare)
 
     public static void Register(Dictionary<string, SceneryAssets.Spec> d)
@@ -10953,11 +11218,11 @@ public static class RealismAssets
         // Cape Town stone pine: flat layered crown; pairs with the Phase-3 "umbrella_pine" for 2 silhouettes
         l.Add(new SceneryAssets.Spec { key = "stone_pine", path = PStonePine, lod1Path = PStonePine1, lod1At = 0.12f, fit = H, target = 13f,
             staticBatch = false, cull = 0.010f, foliage = true, credit = "KCISA Suwon Hwaseong Haenggung pine (Fine Tree) — kcisameta" + Mod });
-        l.Add(new SceneryAssets.Spec { key = "thorn_acacia", path = PThorn, lod1Path = PThorn1, lod1At = 0.12f, fit = H, target = 9f,
+        l.Add(new SceneryAssets.Spec { foliage = true, key = "thorn_acacia", path = PThorn, lod1Path = PThorn1, lod1At = 0.12f, fit = H, target = 9f,
             staticBatch = false, cull = 0.010f, trunkRadius = 0.3f, credit = "AcaciaTree — lex_ram" + Mod });
-        l.Add(new SceneryAssets.Spec { key = "broadleaf_a", path = PBroadA, lod1Path = PBroadA1, lod1At = 0.12f, fit = H, target = 10f,
+        l.Add(new SceneryAssets.Spec { foliage = true, key = "broadleaf_a", path = PBroadA, lod1Path = PBroadA1, lod1At = 0.12f, fit = H, target = 10f,
             staticBatch = false, cull = 0.012f, channels = leaves, defaultPaints = P(LeafAsShot), credit = "Trees (low-Poly, 4k Tris / Tree) — Sereib" + Mod });
-        l.Add(new SceneryAssets.Spec { key = "broadleaf_b", path = PBroadB, lod1Path = PBroadB1, lod1At = 0.12f, fit = H, target = 9f,
+        l.Add(new SceneryAssets.Spec { foliage = true, key = "broadleaf_b", path = PBroadB, lod1Path = PBroadB1, lod1At = 0.12f, fit = H, target = 9f,
             staticBatch = false, cull = 0.012f, channels = leaves, defaultPaints = P(LeafAsShot), credit = "Trees (low-Poly, 4k Tris / Tree) — Sereib" + Mod });
         // Mbare flamboyants = the broadleaf pair with a flame-red leaf grade (spreading umbrella crown like Delonix regia)
         l.Add(new SceneryAssets.Spec { key = "flamboyant_a", path = PBroadA, lod1Path = PBroadA1, lod1At = 0.12f, fit = H, target = 9f,
@@ -10965,12 +11230,17 @@ public static class RealismAssets
         l.Add(new SceneryAssets.Spec { key = "flamboyant_b", path = PBroadB, lod1Path = PBroadB1, lod1At = 0.12f, fit = H, target = 8.5f,
             staticBatch = false, cull = 0.012f, channels = leaves, defaultPaints = P(LeafFlamboyant), credit = "Trees (low-Poly, 4k Tris / Tree) — Sereib" + Mod });
         // VF rainforest canopy (waterberry / fig / ebony stand-ins)
-        l.Add(new SceneryAssets.Spec { key = "canopy_a", path = PCanopyA, lod1Path = PCanopyA1, lod1At = 0.15f, fit = H, target = 15f,
+        l.Add(new SceneryAssets.Spec { foliage = true, key = "canopy_a", path = PCanopyA, lod1Path = PCanopyA1, lod1At = 0.15f, fit = H, target = 15f,
             staticBatch = false, cull = 0.010f, channels = leaves, defaultPaints = P(LeafRainforest), credit = "Two Deciduous Trees (low-Poly) — Sereib" + Mod });
-        l.Add(new SceneryAssets.Spec { key = "canopy_b", path = PCanopyB, lod1Path = PCanopyB1, lod1At = 0.15f, fit = H, target = 14f,
+        l.Add(new SceneryAssets.Spec { foliage = true, key = "canopy_b", path = PCanopyB, lod1Path = PCanopyB1, lod1At = 0.15f, fit = H, target = 14f,
             staticBatch = false, cull = 0.010f, channels = leaves, defaultPaints = P(LeafRainforest), credit = "Two Deciduous Trees (low-Poly) — Sereib" + Mod });
+        // B08: Zambezi wild date palm (tall, leaning stems) + a low fan palm for the rainforest floor
+        l.Add(new SceneryAssets.Spec { key = "palm_date_tall", path = PDateTall, fit = H, target = 11f, staticBatch = false, cull = 0.012f, foliage = true,
+            credit = "Arabic Palmtree — rodrigogelmi" + Mod });
+        l.Add(new SceneryAssets.Spec { key = "palm_fan", path = PFanPalm, fit = H, target = 2.0f, staticBatch = false, shadows = false, cull = 0.03f, foliage = true,
+            credit = "Realistic HD Mediterranean fan palm (2/30) — PlantCatalog" + Mod });
         // mopane / msasa woodland (VF, Savanna mid-ground, Mbare yards)
-        l.Add(new SceneryAssets.Spec { key = "woodland_tree", path = PWood, lod1Path = PWood1, lod1At = 0.12f, fit = H, target = 9f,
+        l.Add(new SceneryAssets.Spec { foliage = true, key = "woodland_tree", path = PWood, lod1Path = PWood1, lod1At = 0.12f, fit = H, target = 9f,
             staticBatch = false, cull = 0.012f, channels = C(T("mat:akatsia_Mat")), defaultPaints = P(LeafAsShot),
             credit = "Acacia — scadl (Forest Riders)" + Mod });
         // the Phase-3 umbrella pine gets the LOD1 it never had (so it can replace EVERY primitive pine, not 30)
@@ -10978,9 +11248,9 @@ public static class RealismAssets
 
         // ================= understorey + fynbos (no shadows, aggressive cull) =================
         for (int i = 1; i <= 5; i++)
-            l.Add(new SceneryAssets.Spec { key = "rain_plant_" + i, path = PPlants, keep = T("Broadleaf_plant_00" + i + "_LOD0*"), fit = H, target = 0.9f,
+            l.Add(new SceneryAssets.Spec { foliage = true, key = "rain_plant_" + i, path = PPlants, keep = T("Broadleaf_plant_00" + i + "_LOD0*"), fit = H, target = 0.9f,
                 staticBatch = false, shadows = false, cull = 0.03f, credit = "Broadleaf plants pack (gameready, LODs) — lolipop_1707" + Mod });
-        l.Add(new SceneryAssets.Spec { key = "rain_fern", path = PFern, fit = H, target = 1.0f, staticBatch = false, shadows = false, cull = 0.03f,
+        l.Add(new SceneryAssets.Spec { foliage = true, key = "rain_fern", path = PFern, fit = H, target = 1.0f, staticBatch = false, shadows = false, cull = 0.03f,
             credit = "Realistic HD Common polypody fern (43/55) — PlantCatalog" + Mod });
         l.Add(new SceneryAssets.Spec { key = "fynbos_shrub", foliage = true, path = PLupine, lod1Path = PLupine1, lod1At = 0.06f, fit = H, target = 1.1f,
             staticBatch = false, shadows = false, cull = 0.02f, credit = "Realistic HD Yellow bush lupine (21/25) — PlantCatalog" + Mod });
@@ -11035,8 +11305,8 @@ public static class RealismAssets
                              Pc(Palette.CapeTown.BoKaapYellow), Pc(Palette.CapeTown.BoKaapPurple), Pc(Palette.CapeTown.BoKaapRed) } },
         // Victoria Falls
         ["vf_canopy"] = new Role { keys = T("canopy_a", "canopy_b", "broadleaf_a"), sMin = 0.75f, sMax = 1.15f },
-        ["vf_palm"] = new Role { keys = T("palm_date", "palm_coconut"), sMin = 0.85f, sMax = 1.15f },
-        ["vf_understorey"] = new Role { keys = T("rain_plant_1", "rain_fern", "rain_plant_3", "rain_plant_5", "rain_fern", "rain_plant_2", "rain_plant_4"), sMin = 0.9f, sMax = 1.8f },
+        ["vf_palm"] = new Role { keys = T("palm_date_tall", "palm_date_tall", "palm_date"), sMin = 0.75f, sMax = 1.25f },   // B08: no coconut palms at the Zambezi
+        ["vf_understorey"] = new Role { keys = T("rain_plant_1", "rain_fern", "rain_plant_3", "palm_fan", "rain_plant_5", "rain_fern", "rain_plant_2", "rain_plant_4", "palm_fan"), sMin = 0.9f, sMax = 1.8f },
         ["vf_mopane"] = new Role { keys = T("woodland_tree", "broadleaf_b", "thorn_acacia", "woodland_tree"), sMin = 0.65f, sMax = 1.1f,
             paints = new[] { Pc(LeafOlive) } },
         ["vf_mopane_shrub"] = new Role { keys = T("bush_medium_1", "bush_medium_3", "bush_big_2"), sMin = 0.8f, sMax = 1.3f },
