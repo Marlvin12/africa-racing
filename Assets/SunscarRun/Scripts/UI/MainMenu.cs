@@ -563,7 +563,7 @@ public class MainMenu : MonoBehaviour
                 for (int i = 0; i < cardRt.Count; i++) IntroRt(cardRt[i], i * UITheme.Stagger);
                 break;
             case Screen.Garage:
-                hints.SetHints((KeyHintBar.Act.Select, "SELECT"), (KeyHintBar.Act.Back, "BACK"), (KeyHintBar.Act.TabLeft, ""), (KeyHintBar.Act.TabRight, "CATEGORY"),
+                hints.SetHints((KeyHintBar.Act.Select, "SELECT"), (KeyHintBar.Act.Back, "BACK"), (KeyHintBar.Act.TabLeft, "PREV TAB"), (KeyHintBar.Act.TabRight, "NEXT TAB"),
                                (KeyHintBar.Act.ViewCar, "VIEW CAR"), (KeyHintBar.Act.RevEngine, "REV ENGINE"));
                 PaintCursor = PaintIndex;
                 GarageCategory = Category.Paint;

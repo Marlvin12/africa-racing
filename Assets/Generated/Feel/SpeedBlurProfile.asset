@@ -13,8 +13,8 @@ MonoBehaviour:
   m_Name: SpeedBlurProfile
   m_EditorClassIdentifier: Unity.RenderPipelines.Core.Runtime::UnityEngine.Rendering.VolumeProfile
   components:
-  - {fileID: 1873740009566740822}
---- !u!114 &1873740009566740822
+  - {fileID: 855893610279814580}
+--- !u!114 &855893610279814580
 MonoBehaviour:
   m_ObjectHideFlags: 3
   m_CorrespondingSourceObject: {fileID: 0}

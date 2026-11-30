@@ -707,6 +707,8 @@ public static class BuildScene
                     }
                     mr.sharedMaterials = ms;
                 }
+                // R1: hang the light pods directly under the START sign (they floated in front of the truss on Savanna and sat over the sign text on Mbare / CT)
+                if (signB.HasValue) { podY = signB.Value.min.y - 0.42f; podBack = t0 * Vector3.Dot(g0 - signB.Value.center, t0); }
                 if (signB.HasValue && startBanner != null)
                 {   // event banner over the START sign, on the approach face (upright Unity quad UVs)
                     var sb2 = signB.Value; float dz = Mathf.Abs(Vector3.Dot(sb2.extents, t0));
