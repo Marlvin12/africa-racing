@@ -202,7 +202,7 @@ public static class BuildScene
                     // B05 A036: warm granite (not the pack's blue-grey), sunk 15-30 % of its height into the ground
                     var gb = B05Bounds(go); go.transform.position += Vector3.up * (-gb.min.y - gb.size.y * R(0.15f, 0.3f));
                     B05Granite(go, nBou % 3, "Svd");
-                    if (B10Enabled) B10Skirt(go, gb);   // B10 (A036): dirt skirt at the foot
+                    if (B10Enabled && !B11Enabled) B10Skirt(go, gb);   // B10 (A036): dirt skirt at the foot (B11: removed, the baked apron seats the rock)
                     mr.enabled = false; nBou++;
                 }
                 // B10 (A066): candelabra in groups of 1-3 on the kopjes, mixed sizes (young 3.5 m to old 9 m)
@@ -302,7 +302,7 @@ public static class BuildScene
 
         EditorSceneManager.SaveScene(scene, ScenePath);
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Apply("savanna"));   // N2: terrain, re-seated props, ground transitions (before the HD probes)
-        if (HDEnabled) log.AppendLine(HDVisuals.Track("savanna"));   // D9: HD materials / sky / probes after every rebuild
+        if (HDEnabled) log.AppendLine(HDVisuals.Track("savanna")); if (HDEnabled && B11Enabled) { log.AppendLine(HDVisuals.B11("savanna")); log.AppendLine(BuildScene.B11Savanna()); }   // B11: ground + surfaces   // D9: HD materials / sky / probes after every rebuild
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Haze("savanna"));    // N2: per-track haze over the HDRI sky
         log.Append(Wildlife.Build("savanna"));                              // WL1: herds + birds on the final ground (throws on keep-out)
         log.Append(Wildlife.Acacia("SV-G1"));                               // WL1: the umbrella acacia beside the skyline giraffes
@@ -856,6 +856,115 @@ public static class BuildScene
         var w = go.transform.lossyScale;
         sk.transform.localScale = new Vector3(b.size.x * 1.35f / w.x, 0.14f / w.y, b.size.z * 1.35f / w.z);
         var r = sk.GetComponent<MeshRenderer>(); r.sharedMaterial = b10SkirtM; r.shadowCastingMode = ShadowCastingMode.Off;
+    }
+
+    // ================= B11 (A036, A067, A015, A036-Mbare): scene-level parts of the ground/surfaces pass =================
+    // Run after HDVisuals.B11 in every build (and by HDVisuals.B11All as a retrofit). Idempotent.
+    //   A036: the B10 flat cream 'Dirt Skirt' discs under the Savanna boulders are removed; the baked SceneryV2 dirt apron
+    //         (dark dusty ground under every grounded prop) seats the rock instead.
+    //   A067: the mint lupine mound was the most common Savanna clump. Every lupine becomes either nothing (sparser), a small
+    //         thorn acacia sapling (thorny silhouette), or a dry olive-khaki tinted lupine; rosemary tufts get the same khaki.
+    public static bool B11Enabled = true;
+    static Material B11DryCopy(Material src)
+    {
+        if (!src || src.name.EndsWith("_B11Dry")) return src;
+        string path = $"Assets/Generated/Materials/{src.name}_B11Dry.mat";
+        var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (!m) { m = new Material(src); AssetDatabase.CreateAsset(m, path); }
+        m.CopyPropertiesFromMaterial(src); m.name = src.name + "_B11Dry";
+        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", src.GetColor("_BaseColor") * new Color(0.62f, 0.56f, 0.36f, 1f));   // mint-white leaves -> dry olive-khaki
+        if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", Mathf.Min(0.1f, m.GetFloat("_Smoothness")));
+        EditorUtility.SetDirty(m);
+        return m;
+    }
+    public static string B11Savanna()
+    {
+        int skirts = 0, lupDel = 0, lupThorn = 0, lupTint = 0;
+        bool lupDone = Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None).Any(t => t.name == "Thorn scrub (B11)");
+        foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None).Where(t => t && t.name == "Dirt Skirt" && t.GetComponent<MeshRenderer>() && t.GetComponent<MeshRenderer>().sharedMaterial && t.GetComponent<MeshRenderer>().sharedMaterial.name.StartsWith("SvdBoulderSkirt")).ToList())
+        { Object.DestroyImmediate(t.gameObject); skirts++; }
+        var rng = new System.Random(1111);
+        bool IsLupine(GameObject g) => g.GetComponentsInChildren<MeshFilter>(true).Any(f => f.sharedMesh && (f.sharedMesh.name.Contains("fynbos_shrub") || AssetDatabase.GetAssetPath(f.sharedMesh).Contains("lupine")));
+        var cands = new List<GameObject>();
+        foreach (var r in Object.FindObjectsByType<LODGroup>(FindObjectsInactive.Include, FindObjectsSortMode.None)) if (IsLupine(r.gameObject)) cands.Add(r.gameObject);
+        foreach (var f in Object.FindObjectsByType<MeshFilter>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (!f.sharedMesh || !(f.sharedMesh.name.Contains("fynbos_shrub") || AssetDatabase.GetAssetPath(f.sharedMesh).Contains("lupine"))) continue;
+            if (f.GetComponentInParent<LODGroup>()) continue;   // covered above
+            var pa = f.transform.parent;
+            var top = pa && pa.childCount <= 3 && !pa.GetComponent<MeshFilter>() && pa.parent ? pa : f.transform;
+            if (!cands.Contains(top.gameObject)) cands.Add(top.gameObject);
+        }
+        if (lupDone) cands.Clear();   // idempotent: a re-run does not thin the scrub again
+        foreach (var g in cands)
+        {
+            if (!g) continue;
+            double d = rng.NextDouble();
+            if (d < 0.4) { Object.DestroyImmediate(g); lupDel++; continue; }
+            if (d < 0.7 && UseModel("thorn_acacia"))
+            {
+                var p = g.transform.position; var par = g.transform.parent;
+                var go = SceneryAssets.Place("thorn_acacia", p, (float)rng.NextDouble() * 360f, 0.16f + (float)rng.NextDouble() * 0.1f, par);
+                if (go)
+                {
+                    go.name = "Thorn scrub (B11)";
+                    foreach (var col in go.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
+                    foreach (var rr in go.GetComponentsInChildren<Renderer>(true)) rr.shadowCastingMode = ShadowCastingMode.Off;
+                    B9Cull(go, 0.03f);
+                    Object.DestroyImmediate(g); lupThorn++; continue;
+                }
+            }
+            foreach (var mr in g.GetComponentsInChildren<MeshRenderer>(true)) { var ms = mr.sharedMaterials; for (int k = 0; k < ms.Length; k++) ms[k] = B11DryCopy(ms[k]); mr.sharedMaterials = ms; }
+            lupTint++;
+        }
+        return $"B11 Savanna: removed {skirts} boulder skirt discs (A036); lupine {cands.Count} → {lupDel} removed, {lupThorn} thorn saplings, {lupTint} dry-tinted (A067)";
+    }
+
+    // A015: VF tyre stacks read as a dark striped ribbon: worn-rubber material with a sheen + a little lift so the
+    // individual tyres separate in the chase view (material copies, the merged meshes stay as built; no shadows added).
+    public static string B11Tyres()
+    {
+        int n = 0; var done = new Dictionary<Material, Material>();
+        foreach (var mr in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None).Where(r => r.name.StartsWith("Wall Models Tyres")))
+        {
+            var ms = mr.sharedMaterials;
+            for (int k = 0; k < ms.Length; k++)
+            {
+                var src = ms[k]; if (!src) continue;
+                if (src.name.StartsWith("VfdTyreB11")) continue;
+                if (!done.TryGetValue(src, out var cp))
+                {
+                    string path = $"Assets/Generated/VicFalls/Materials/VfdTyreB11_{done.Count}.mat";
+                    cp = AssetDatabase.LoadAssetAtPath<Material>(path);
+                    if (!cp) { cp = new Material(src); AssetDatabase.CreateAsset(cp, path); }
+                    cp.CopyPropertiesFromMaterial(src); cp.name = $"VfdTyreB11_{done.Count}";
+                    var c = src.HasProperty("_BaseColor") ? src.GetColor("_BaseColor") : Color.white;
+                    if (c.grayscale > 0.6f) c = new Color(1.35f, 1.35f, 1.35f, 1f); else c = c * 1.35f;   // rubber is the darkest part: lift it, keep the paint
+                    if (cp.HasProperty("_BaseColor")) cp.SetColor("_BaseColor", c);
+                    if (cp.HasProperty("_Smoothness")) cp.SetFloat("_Smoothness", 0.42f);
+                    cp.enableInstancing = true; EditorUtility.SetDirty(cp);
+                    done[src] = cp;
+                }
+                ms[k] = cp;
+            }
+            mr.sharedMaterials = ms; n++;
+        }
+        return $"B11 VF tyres: {n} tyre-wall renderers → {done.Count} worn-rubber material copies (A015)";
+    }
+
+    // A036 (Mbare): the washed-out cream boulders (Scenery pack materials *_CCB59E) get the B05 granite recipe material.
+    public static string B11MbareRocks()
+    {
+        var gran = AssetDatabase.LoadAssetAtPath<Material>("Assets/Generated/Mbare/Materials/MbdGraniteBoulder0.mat");
+        if (!gran) return "B11 Mbare rocks: MbdGraniteBoulder0 missing";
+        int n = 0; var names = new HashSet<string>();
+        foreach (var mr in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            var ms = mr.sharedMaterials; bool ch = false;
+            for (int k = 0; k < ms.Length; k++) if (ms[k] && ms[k].name.Contains("_CCB59E")) { names.Add(ms[k].name); ms[k] = gran; ch = true; }
+            if (ch) { mr.sharedMaterials = ms; n++; }
+        }
+        return $"B11 Mbare rocks: {n} renderers {string.Join(",", names)} → MbdGraniteBoulder0";
     }
 
     static GameObject B10Tree(string key, Vector3 p, float yaw, float scale, bool shadow, float cull, Transform parent, Color[] paints, System.Func<Vector3, float> clear, ref int rejects)
@@ -2464,7 +2573,7 @@ public static class BuildScene
 
         EditorSceneManager.SaveScene(scene, MbScenePath);
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Apply("mbare"));   // N2: terrain, re-seated props, ground transitions (before the HD probes)
-        if (HDEnabled) log.AppendLine(HDVisuals.Track("mbare"));   // D9: HD materials / sky / probes after every rebuild
+        if (HDEnabled) log.AppendLine(HDVisuals.Track("mbare")); if (HDEnabled && B11Enabled) { log.AppendLine(HDVisuals.B11("mbare")); log.AppendLine(BuildScene.B11MbareRocks()); }   // B11: ground + surfaces   // D9: HD materials / sky / probes after every rebuild
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Haze("mbare"));    // N2: per-track haze over the HDRI sky
         EnsureBuildScenes(MbScenePath);
         AssetDatabase.SaveAssets();
@@ -4503,7 +4612,7 @@ public static class BuildScene
 
         EditorSceneManager.SaveScene(scene, VfScenePath);
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Apply("vicfalls"));   // N2: terrain, re-seated props, ground transitions (before the HD probes)
-        if (HDEnabled) log.AppendLine(HDVisuals.Track("vicfalls"));   // D9: HD materials / sky / probes after every rebuild
+        if (HDEnabled) log.AppendLine(HDVisuals.Track("vicfalls")); if (HDEnabled && B11Enabled) { log.AppendLine(HDVisuals.B11("vicfalls")); log.AppendLine(BuildScene.B11Tyres()); }   // B11: ground + surfaces   // D9: HD materials / sky / probes after every rebuild
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Haze("vicfalls"));    // N2: per-track haze over the HDRI sky
         log.Append(Wildlife.Build("vicfalls"));                              // WL1: herds + birds on the final ground (throws on keep-out)
         EnsureBuildScenes(VfScenePath);
@@ -6083,7 +6192,7 @@ public static class BuildScene
 
         EditorSceneManager.SaveScene(scene, CtScenePath);
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Apply("capetown"));   // N2: terrain, re-seated props, ground transitions (before the HD probes)
-        if (HDEnabled) log.AppendLine(HDVisuals.Track("capetown"));   // D9: HD materials / sky / probes after every rebuild
+        if (HDEnabled) log.AppendLine(HDVisuals.Track("capetown")); if (HDEnabled && B11Enabled) { log.AppendLine(HDVisuals.B11("capetown")); }   // B11: ground + surfaces   // D9: HD materials / sky / probes after every rebuild
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Haze("capetown"));    // N2: per-track haze over the HDRI sky
         EnsureBuildScenes(CtScenePath);
         var order = new[] { MenuScenePath, ScenePath, MbScenePath, VfScenePath, CtScenePath };
@@ -10141,6 +10250,168 @@ public static class HDVisuals
     }
 
     static void SetKw(Material m, string k, bool on) { if (on) m.EnableKeyword(k); else m.DisableKeyword(k); }
+
+    // =====================================================================================================
+    // B11 (A069-A076, A008, A015): ground and surfaces, material level only (no new renderers, no extra draw calls).
+    //   * SceneryV2 ground → Sunscar/Ground: two-scale rotated detail (no 2 m grid), world macro overlay, per-track colour script.
+    //   * Road tar → Sunscar/Surface (same URP Lit property names): macro second sample, tyre-wear bands, repair patches,
+    //     cracks, oil; run-offs/verges get macro variation; walls get streaks + a dirt band at the foot; stone walls get an
+    //     HD world-triplanar base instead of the Tex() brick (A076). Runs after Track() in every build, and as a retrofit.
+    // =====================================================================================================
+    public sealed class B11Ground { public Color dry, patch, grade = Color.white; public float dryAmt = 0.3f, patchAmt = 0.2f, sat = 1f, macroVar = 0.22f, detail = 0.8f, tile2 = 3.7f; }
+    public static readonly Dictionary<string, B11Ground> B11Grounds = new Dictionary<string, B11Ground>
+    {
+        // Savanna: gold dry grass and red-brown bare earth patches (SAD §5.11 'grass-gold')
+        ["savanna"]  = new B11Ground { dry = Pal("#B39556"), patch = Pal("#8E5A38"), dryAmt = 0.45f, patchAmt = 0.3f, sat = 0.95f, macroVar = 0.24f, grade = new Color(1.02f, 0.99f, 0.93f) },
+        // Mbare: dusty, desaturated laterite with grey compacted and khaki grass patches (not a red void)
+        ["mbare"]    = new B11Ground { dry = Pal("#8C8460"), patch = Pal("#77695A"), dryAmt = 0.35f, patchAmt = 0.35f, sat = 0.8f, macroVar = 0.24f, grade = new Color(0.97f, 0.95f, 0.95f) },
+        // Victoria Falls: olive/khaki dry-season grass (no golf-course green), Kalahari sand patches
+        ["vicfalls"] = new B11Ground { dry = Pal("#8E8452"), patch = Pal("#8A6444"), dryAmt = 0.45f, patchAmt = 0.25f, sat = 0.78f, macroVar = 0.22f, grade = new Color(1.03f, 0.98f, 0.9f) },
+        // Cape Town: fynbos grey-green with pale sand patches
+        ["capetown"] = new B11Ground { dry = Pal("#83866C"), patch = Pal("#A89C84"), dryAmt = 0.5f, patchAmt = 0.25f, sat = 0.7f, macroVar = 0.2f, grade = new Color(0.98f, 1.0f, 0.96f) },
+    };
+    static Color Pal(string h) { ColorUtility.TryParseHtmlString(h, out var c); return c; }
+    public sealed class B11Surf { public string mat; public float wear, patch, crack, oil, macroVar = 0.25f, macroTex = 0.35f, macroMul = 20f, streak, sat = 1f, dirtH = 0f; public string triSet; public Color triColour; public float triTile = 2f; public Color? baseColour; }
+    static B11Surf Tar(string m, float wear = 0.5f, float patch = 0.5f, float crack = 0.5f, float oil = 0.4f) => new B11Surf { mat = m, wear = wear, patch = patch, crack = crack, oil = oil, macroVar = 0.3f, macroTex = 0.45f };
+    static B11Surf Wall(string m, float streak = 0.6f, float sat = 0.9f, float dirtH = 0.45f, float macroTex = 0f) => new B11Surf { mat = m, streak = streak, sat = sat, dirtH = dirtH, macroVar = 0.28f, macroTex = macroTex };
+    public static readonly Dictionary<string, B11Surf[]> B11Surfs = new Dictionary<string, B11Surf[]>
+    {
+        ["savanna"] = new[]
+        {
+            Tar("Road", wear: 0.45f, patch: 0.35f, crack: 0.45f, oil: 0.3f),
+            // A008: sun-faded, dusty red/white precast (no toy blocks): lower saturation, streaks, red-dust foot
+            new B11Surf { mat = "Barrier", streak = 0.8f, sat = 0.72f, dirtH = 0.55f, macroVar = 0.3f, baseColour = new Color(0.86f, 0.84f, 0.8f) },
+            new B11Surf { mat = "SavannaVerge", macroVar = 0.3f, macroTex = 0f, sat = 0.9f },
+        },
+        ["mbare"] = new[]
+        {
+            Tar("MbRoad", wear: 0.45f, patch: 0.7f, crack: 0.6f, oil: 0.55f),
+            new B11Surf { mat = "MbRunOff", patch = 0.5f, crack = 0.5f, oil = 0.2f, macroVar = 0.3f, macroTex = 0.4f },
+            new B11Surf { mat = "MbVerge", macroVar = 0.3f, macroTex = 0.4f, sat = 0.82f },
+            Wall("MbJersey"), Wall("MbStripedWall", sat: 0.85f), Wall("MbDurawall", streak: 0.7f),
+        },
+        ["vicfalls"] = new[]
+        {
+            Tar("VfRoad"), Tar("VfRoadWet", wear: 0.35f, oil: 0.2f),
+            new B11Surf { mat = "VfRunOff", patch = 0.4f, crack = 0.4f, macroVar = 0.3f, macroTex = 0.4f },
+            // A074: Kalahari sand verge, desaturated toward the ground and broken up (no hard red patches)
+            new B11Surf { mat = "VfVerge", macroVar = 0.35f, macroTex = 0.45f, sat = 0.62f },
+            // A076: basalt stone wall, HD world-triplanar (was a Tex() brick)
+            new B11Surf { mat = "VfStoneWall", triSet = "basalt_dark_rock", triColour = Pal("#5C5046"), triTile = 2.4f, streak = 0.5f, dirtH = 0.4f, macroVar = 0.3f, macroTex = 0.4f, macroMul = 6f },
+        },
+        ["capetown"] = new[]
+        {
+            Tar("CtRoad", wear: 0.5f, patch: 0.4f, crack: 0.4f, oil: 0.35f),
+            new B11Surf { mat = "CtRunOff", patch = 0.4f, crack = 0.4f, macroVar = 0.3f, macroTex = 0.4f },
+            Wall("CtBarrier", streak: 0.6f), Wall("CtSeaWall", streak: 0.7f),
+            // A075 quay concrete: macro + streaks; A076 CT wall: HD plaster/concrete world-triplanar (was a Tex() brick)
+            Wall("CtdQuayConcrete", streak: 0.5f, dirtH: 0f), 
+            new B11Surf { mat = "CtStoneWall", triSet = "plaster_stucco", triColour = Pal("#B4A896"), triTile = 2f, streak = 0.7f, dirtH = 0.45f, macroVar = 0.3f, macroTex = 0.3f, macroMul = 6f },
+        },
+    };
+    const string B11Noise = "Assets/Generated/CtNoiseRGBA.asset";
+
+    public static string B11(string track)
+    {
+        var log = new StringBuilder();
+        var noise = AssetDatabase.LoadAssetAtPath<Texture2D>(B11Noise);
+        if (!noise) return "B11: noise texture missing (" + B11Noise + ")";
+        // ---- ground ----
+        var gsh = Shader.Find("Sunscar/Ground");
+        var gm = AssetDatabase.LoadAssetAtPath<Material>($"Assets/Generated/SceneryV2/{track}/Sv2Ground.mat");
+        if (gm && gsh && B11Grounds.TryGetValue(track, out var gp))
+        {
+            var det = gm.GetTexture("_DetailAlbedoMap"); var dn = gm.GetTexture("_DetailNormalMap");
+            float dScale = gm.HasProperty("_DetailAlbedoMapScale") ? gm.GetFloat("_DetailAlbedoMapScale") : 0.8f;
+            var macro = gm.GetTexture("_BaseMap"); var tint = gm.GetColor("_BaseColor");
+            gm.shader = gsh;
+            gm.SetTexture("_BaseMap", macro); gm.SetTextureScale("_BaseMap", Vector2.one); gm.SetColor("_BaseColor", tint);
+            gm.SetTexture("_DetailAlbedoMap", det); gm.SetTexture("_DetailNormalMap", dn); gm.SetTexture("_Noise", noise);
+            var set = Sets.First(x => x.name == (track == "mbare" ? "laterite_red" : "grass_dry"));
+            gm.SetFloat("_Tile", set.metres); gm.SetFloat("_Tile2Mul", gp.tile2);
+            gm.SetFloat("_DetailAlbedoMapScale", Mathf.Min(dScale, gp.detail)); gm.SetFloat("_DetailNormalMapScale", 0.8f);
+            gm.SetFloat("_MacroTile", 38f); gm.SetFloat("_MacroVar", gp.macroVar);
+            gm.SetColor("_DryColor", gp.dry); gm.SetFloat("_DryAmt", gp.dryAmt); gm.SetColor("_PatchColor", gp.patch); gm.SetFloat("_PatchAmt", gp.patchAmt);
+            gm.SetColor("_Grade", gp.grade); gm.SetFloat("_Sat", gp.sat); gm.SetFloat("_Smoothness", 0.06f);
+            gm.enableInstancing = true;
+            EditorUtility.SetDirty(gm);
+            log.AppendLine($"B11 ground {track}: Sunscar/Ground (detail {set.metres} m + {set.metres * gp.tile2:F1} m rotated, macro 38/163 m, sat {gp.sat})");
+        }
+        else log.AppendLine($"B11 ground {track}: skipped (mat {(gm ? "ok" : "missing")}, shader {(gsh ? "ok" : "missing")})");
+        // ---- surfaces ----
+        var ssh = Shader.Find("Sunscar/Surface");
+        var (gen, _) = Tracks[track];
+        foreach (var sf in B11Surfs[track])
+        {
+            var m = AssetDatabase.LoadAssetAtPath<Material>($"{gen}/Materials/{sf.mat}.mat");
+            if (!m) { log.AppendLine($"  skip {sf.mat}: not found"); continue; }
+            // idempotent: the HD table says what the URP Lit keywords meant (keywords are dropped once the shader is switched)
+            var hdS = Tracks[track].surfs.Where(x => x.mat == sf.mat).ToList();
+            var dS = hdS.FirstOrDefault(x => x.mode == Mode.Detail);
+            bool lit = m.shader != ssh;
+            bool gloss = hdS.Count > 0 ? hdS.Any(x => x.mode == Mode.Base && x.smoothFromMap) : lit ? m.IsKeywordEnabled("_METALLICSPECGLOSSMAP") : m.GetFloat("_UseGlossMap") > 0.5f;
+            float detA = dS != null ? dS.detailAlbedo : lit ? 0f : m.GetFloat("_DetailAlbedoMapScale");
+            float detN = dS != null ? dS.normal : lit ? 0f : m.GetFloat("_DetailNormalMapScale");
+            bool hadBump = m.GetTexture("_BumpMap");
+            if (m.shader != ssh) m.shader = ssh;
+            if (!hadBump && m.GetFloat("_Triplanar") < 0.5f) m.SetFloat("_BumpScale", 0f);
+            m.SetFloat("_UseGlossMap", gloss ? 1f : 0f);
+            m.SetFloat("_DetailAlbedoMapScale", detA); m.SetFloat("_DetailNormalMapScale", detN);
+            m.SetTexture("_Noise", noise);
+            if (sf.triSet != null)
+            {
+                var s = S(sf.triSet); Vector3 mean = Stats(s); Color lin = sf.triColour.linear;
+                m.SetTexture("_BaseMap", Tex(Albedo(s))); m.SetTextureScale("_BaseMap", Vector2.one); m.SetTextureOffset("_BaseMap", Vector2.zero);
+                m.SetTexture("_BumpMap", Tex(Normal(s))); m.SetFloat("_BumpScale", 0.9f);
+                m.SetTexture("_OcclusionMap", Tex(MaskMap(s))); m.SetFloat("_OcclusionStrength", 1f);
+                m.SetColor("_BaseColor", new Color(Mathf.Min(40f, lin.r / Mathf.Max(1e-4f, mean.x)), Mathf.Min(40f, lin.g / Mathf.Max(1e-4f, mean.y)), Mathf.Min(40f, lin.b / Mathf.Max(1e-4f, mean.z))).gamma);
+                m.SetFloat("_Triplanar", 1f); m.SetFloat("_TriTile", sf.triTile);
+                m.SetFloat("_DetailAlbedoMapScale", 0f); m.SetFloat("_DetailNormalMapScale", 0f);
+                m.SetFloat("_Smoothness", 0.12f); m.SetFloat("_UseGlossMap", 0f);
+            }
+            else m.SetFloat("_Triplanar", 0f);
+            if (sf.baseColour.HasValue) m.SetColor("_BaseColor", sf.baseColour.Value);
+            m.SetFloat("_MacroVar", sf.macroVar); m.SetFloat("_MacroTex", sf.macroTex); m.SetFloat("_MacroMul", sf.macroMul);
+            m.SetFloat("_Wear", sf.wear); m.SetFloat("_Patch", sf.patch); m.SetFloat("_Crack", sf.crack); m.SetFloat("_Oil", sf.oil);
+            m.SetFloat("_Streak", sf.streak); m.SetFloat("_Sat", sf.sat);
+            // dirt band: the median foot height of the renderers using this material in the open scene
+            float dirtY = -1000f;
+            if (sf.dirtH > 0f)
+            {
+                var ys = Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None).Where(r => r.sharedMaterials.Contains(m)).Select(r => r.bounds.min.y).OrderBy(y => y).ToList();
+                if (ys.Count > 0) dirtY = ys[ys.Count / 2];
+            }
+            m.SetFloat("_DirtY", dirtY); m.SetFloat("_DirtH", sf.dirtH);
+            m.SetColor("_DirtColor", track == "capetown" ? Pal("#5E5546") : track == "vicfalls" ? Pal("#5A3F2C") : Pal("#6A4630"));
+            m.enableInstancing = true;
+            EditorUtility.SetDirty(m);
+            log.AppendLine($"  {sf.mat}: Sunscar/Surface wear {sf.wear} patch {sf.patch} crack {sf.crack} oil {sf.oil} streak {sf.streak} tri {sf.triSet ?? "-"} dirtY {dirtY:F2}");
+        }
+        AssetDatabase.SaveAssets();
+        return log.ToString();
+    }
+
+    public static string B11All(string only = "")
+    {
+        AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        var scenes = new Dictionary<string, string>
+        {
+            ["savanna"] = "Assets/SunscarRun/Scenes/SavannaCircuit.unity", ["mbare"] = "Assets/SunscarRun/Scenes/MbareStreet.unity",
+            ["vicfalls"] = "Assets/SunscarRun/Scenes/VictoriaFalls.unity", ["capetown"] = "Assets/SunscarRun/Scenes/CapeTown.unity",
+        };
+        var log = new StringBuilder();
+        foreach (var kv in scenes)
+        {
+            if (only.Length > 0 && only != kv.Key) continue;
+            var sc = EditorSceneManager.OpenScene(kv.Value, OpenSceneMode.Single);
+            log.AppendLine("== " + kv.Key); log.AppendLine(B11(kv.Key));
+            if (kv.Key == "savanna") log.AppendLine(BuildScene.B11Savanna());
+            if (kv.Key == "vicfalls") log.AppendLine(BuildScene.B11Tyres());
+            if (kv.Key == "mbare") log.AppendLine(BuildScene.B11MbareRocks());
+            EditorSceneManager.MarkSceneDirty(sc); EditorSceneManager.SaveScene(sc);
+        }
+        return log.ToString();
+    }
     static Texture2D Tex(string path) => AssetDatabase.LoadAssetAtPath<Texture2D>(path) ?? throw new System.Exception("missing " + path);
 
     // Normal / detail maps need tangents (the ribbons and merged dressing meshes are built without them), and Base+metricUV
