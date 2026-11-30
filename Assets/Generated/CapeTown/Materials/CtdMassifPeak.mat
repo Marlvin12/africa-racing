@@ -34,6 +34,7 @@ Material:
     - _BandH: 46
     - _Bump: 3.5
     - _CliffBase: 420
+    - _FogMix: 0.78
     - _HazeAmt: 0.22
     - _HazeTop: 450
     - _Strata: 0.05
