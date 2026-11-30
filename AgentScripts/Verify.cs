@@ -1930,4 +1930,48 @@ public static class Verify
         return Result("CtLandmarks", pass, new Json().Add("massifMeshes", massif).Add("minMassifVerts", minVerts == int.MaxValue ? 0 : minVerts).Add("tableclothSheet", cloth)
             .Add("seaWaterShader", sea).Add("cliffStrip", cliff).Add("otherBackdropRenderers", prims).Add("first", bad));
     }
+
+    // B04a (VICFALLS_SPEC §3.2-3.5): the place. Lip at track level, sculpted cliffs, section curtain on the Falls shader,
+    // river behind the lip on the water shader, gorge fog, see-through rim rail over the unchanged collider ribbon; the old
+    // foam boxes, box walls and the hoop rainbow are gone; mist particle budget <= 300.
+    public static string VfFalls()
+    {
+        var falls = GameObject.Find("Mosi-oa-Tunya (the falls)"); var gorge = GameObject.Find("Gorges (Batoka basalt)");
+        float lipTop = float.MinValue; int layers = 0, fog = 0, maxParticles = 0, boxes = 0; bool hoop = false, foamBox = false;
+        if (falls)
+        {
+            foreach (var mr in falls.GetComponentsInChildren<MeshRenderer>())
+            {
+                string sh = mr.sharedMaterial ? mr.sharedMaterial.shader.name : "";
+                if (mr.name.StartsWith("Curtain") || mr.name == "Lip Roll-over") { if (sh == "Sunscar/Falls") layers++; lipTop = Mathf.Max(lipTop, mr.bounds.max.y); }
+                if (mr.name.StartsWith("Gorge Fog") && sh == "Sunscar/Falls") fog++;
+                if (mr.name == "Rainbow") hoop = true;
+                if (mr.name == "Lip Foam" || mr.name == "Plunge Foam") foamBox = true;
+            }
+            foreach (var ps in falls.GetComponentsInChildren<ParticleSystem>()) maxParticles += ps.main.maxParticles;
+        }
+        int cliffVerts = 0; bool river = false, islands = false; float riverY = 99f;
+        if (gorge)
+            foreach (var mr in gorge.GetComponentsInChildren<MeshRenderer>())
+            {
+                var mesh = mr.GetComponent<MeshFilter>().sharedMesh;
+                if (mesh && mesh.name == "Cube") boxes++;
+                if (mr.name == "Rim Cliffs" || mr.name == "Falls Wall") cliffVerts += mesh.vertexCount;
+                if (mr.name == "Zambezi (above the falls)") { river = mr.sharedMaterial && mr.sharedMaterial.shader.name == "Sunscar/Water" && mr.sharedMaterial.GetFloat("_ShoreMode") > 0.5f; riverY = mr.bounds.max.y; }
+                if (mr.name == "Zambezi Islands (rock)") islands = mesh.vertexCount > 500;
+            }
+        int rails = 0, railColliders = 0, hiddenWalls = 0;
+        foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+        {
+            if (t.name.StartsWith("Rim Rail ") && !t.name.Contains("Kerb")) { rails++; if (t.GetComponent<Collider>()) railColliders++; }
+            if (t.name.StartsWith("Wall L") && t.name.EndsWith("Rail") && t.GetComponent<MeshCollider>() && !t.GetComponent<MeshRenderer>().enabled) hiddenWalls++;
+        }
+        var sky = RenderSettings.skybox ? RenderSettings.skybox.GetTexture("_MainTex") : null;
+        bool clearSky = sky && sky.name.Contains("syferfontein");
+        bool pass = falls && gorge && lipTop < 1f && lipTop > -6f && layers == 3 && fog == 5 && !hoop && !foamBox && boxes == 0 && cliffVerts > 20000 && river && riverY < 0f && islands
+                    && maxParticles <= 300 && rails >= 3 && railColliders == 0 && hiddenWalls == rails && clearSky;
+        return Result("VfFalls", pass, new Json().Add("lipTopY", lipTop).Add("curtainLayers", layers).Add("fogSheets", fog).Add("hoopRainbow", hoop).Add("foamBoxes", foamBox)
+            .Add("boxWalls", boxes).Add("cliffVerts", cliffVerts).Add("riverWaterShader", river).Add("riverY", riverY).Add("islands", islands).Add("maxMistParticles", maxParticles)
+            .Add("rimRails", rails).Add("railColliders", railColliders).Add("colliderWallsKept", hiddenWalls).Add("clearSkyHdri", clearSky));
+    }
 }

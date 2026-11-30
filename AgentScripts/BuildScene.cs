@@ -3447,8 +3447,9 @@ public static class BuildScene
     const string VfConfigPath = "Assets/SunscarRun/ScriptableObjects/Tracks/VicFalls.asset";
     const float VfStartArc = 47f;
     const float VfWallThick = 0.6f, VfTyreThick = 1.0f;
-    const float VfTrenchX0 = 630f, VfTrenchX1 = 730f, VfOutletX0 = 380f, VfOutletZ = 85f, VfGorgeDepth = 95f, VfLipY = 30f;
-    enum VfWall { Stone, Steel, Tyre }
+    // B04a (VICFALLS_SPEC §3.2): the lip is at track level (was +30), the gorge 110 m deep and closed at both ends; VfTrenchX0 is the nominal rim only (VfRimX(z) is the edge).
+    const float VfTrenchX0 = 603f, VfTrenchX1 = 730f, VfOutletX0 = 380f, VfOutletZ = 85f, VfGorgeDepth = 110f, VfLipY = -2f, VfRiverY = -1.5f, VfGorgeZ0 = -430f, VfGorgeZ1 = 520f;
+    enum VfWall { Stone, Steel, Tyre, Rail }
 
     struct VfSector
     {
@@ -3488,8 +3489,11 @@ public static class BuildScene
         return f(c);
     }
 
-    static bool VfInGorge(Vector3 p, float m)
-        => (p.x > VfTrenchX0 - m && p.x < VfTrenchX1 + m) || (p.x > VfOutletX0 - m && p.x < VfTrenchX0 + m && Mathf.Abs(p.z) < VfOutletZ + m);
+    static bool VfInGorge(Vector3 p, float m)   // B04a: polygon test (ragged west rim, lip plan, closed ends) + the outlet gorge
+    {
+        if (p.z > VfGorgeZ0 - m && p.z < VfGorgeZ1 + m && p.x > VfRimX(p.z) - m && p.x < VfLipX(p.z) + m) return true;
+        return p.x > VfOutletX0 - m && p.x < VfRimX(p.z) + m && Mathf.Abs(p.z) < VfOutletZ + m;
+    }
 
     static List<Vector3> VfCentreline(out List<float> arcs, out float length)
     {
@@ -3580,11 +3584,14 @@ public static class BuildScene
         log.AppendLine($"VicFalls track length {L:F0} m ({L / 1000f:F3} km), {n} samples, bbox x {minX:F0}..{maxX:F0} z {minZ:F0}..{maxZ:F0}, S/F at arc {arc[0]:F1} ({center[0].x:F1},{center[0].z:F1})");
         float[] rgFaceL = null, rgFaceR = null;   // D10: RoadGen's opened / clamped wall faces
         float WallFace(int i, int side) => rgFaceL != null ? (side < 0 ? rgFaceL[i] : rgFaceR[i]) : hw[i] + curb[i] + (side < 0 ? runL[i] : runR[i]);
-        VfWall WallType(int i, int side) => side < 0 ? VfSectors[sector[i]].wallL : VfSectors[sector[i]].wallR;
+        // B04a view windows W1-W3 + the sweepers (spec §3.9): the left stone wall becomes a see-through rail (same collider ribbon)
+        bool InWindow(int i) { Vector3 p = center[i]; return p.x > 555f && ((p.z < 400f && p.z > 330f) || (p.z < 295f && p.z > 170f) || (p.z < 128f && p.z > 60f) || (p.z < -95f && p.z > -300f)); }
+        VfWall WallType(int i, int side) { var t = side < 0 ? VfSectors[sector[i]].wallL : VfSectors[sector[i]].wallR; return side < 0 && t == VfWall.Stone && InWindow(i) ? VfWall.Rail : t; }
         float Thick(int i, int side) => WallType(i, side) == VfWall.Tyre ? VfTyreThick : VfWallThick;
         var rightV = tangents.Select(t => Vector3.Cross(Vector3.up, t).normalized).ToArray();
 
         // ---------- self-overlap + gorge: walls of non-adjacent parts must not touch; only the bridge may cross the gorge ----------
+        vfRim = null; vfWallX = null; VfBuildRim(center, rightV, WallFace, Thick, i => false);
         {
             float minD = float.MaxValue, minMargin = float.MaxValue; string at = "";
             for (int i = 0; i < n; i++)
@@ -3609,7 +3616,7 @@ public static class BuildScene
                     Vector3 w = center[i] + rightV[i] * side * (WallFace(i, side) + Thick(i, side));
                     bool bridge = VfSectors[sector[i]].name == "Zambezi Bridge";
                     if (!bridge && VfInGorge(w, 2f)) bad++;
-                    if (!bridge) rimMin = Mathf.Min(rimMin, Mathf.Abs(w.x - VfTrenchX0));
+                    if (!bridge && w.x > 540f && w.z > VfGorgeZ0 && w.z < VfGorgeZ1) rimMin = Mathf.Min(rimMin, VfRimX(w.z) - w.x);
                 }
             log.AppendLine($"gorge check {(bad == 0 ? "PASSED" : "FAILED")}: {bad} wall samples within 2 m of the gorge outside the bridge; closest wall to the trench rim {rimMin:F1} m");
             if (bad > 0) throw new System.Exception("VicFalls: track over the gorge off the bridge");
@@ -3664,57 +3671,11 @@ public static class BuildScene
             return c;
         });
         var matBasaltLong = Mat("VfBasaltLong", Color.white, basaltTex, new Vector2(40f, 2f), 0.08f);
-        var matBasaltShort = Mat("VfBasaltShort", Color.white, basaltTex, new Vector2(5f, 2f), 0.08f);
-        var matBasaltWet = Mat("VfBasaltWet", Palette.VicFalls.BasaltWet, basaltTex, new Vector2(40f, 2.5f), 0.7f);
-        var matRiver = Mat("VfRiver", Palette.VicFalls.RiverTeal, Tex("VfRiverTex", 64, 64, (x, y) => Noise(x, y, Palette.White, 0.12f, 3f, true)), new Vector2(4f, 40f), 0.85f);
-        var matRiverTop = Mat("VfRiverUpstream", Palette.VicFalls.River, Tex("VfRiverTopTex", 64, 64, (x, y) => Noise(x, y, Palette.White, 0.1f, 4f, false)), new Vector2(10f, 10f), 0.85f);
         var matSprayLit = Mat("VfSprayFoam", Palette.VicFalls.Spray, null, Vector2.one, 0.3f);
+        var matRail = Mat("VfRail", Palette.Hex("#8C948E"), null, Vector2.one, 0.55f); matRail.SetFloat("_Metallic", 0.7f); EditorUtility.SetDirty(matRail); AssetDatabase.SaveAssetIfDirty(matRail);
+        var matKerb = Mat("VfRailKerb", Palette.Hex("#8A8378"), null, Vector2.one, 0.15f);
 
         var trackRoot = new GameObject("Track").transform;
-
-        // ---------- ground: plateau around the gorges (no ground over them), raised east lip ----------
-        {
-            var gr = new GameObject("Ground").transform; gr.SetParent(trackRoot);
-            void G(string name, float x0, float x1, float z0, float z1, float y, Material m)
-            {
-                var go = VfQuad(name, gr, new Vector3(x0, y, z0), new Vector3(x1, y, z0), new Vector3(x1, y, z1), new Vector3(x0, y, z1), new Vector2((x1 - x0) / 26f, (z1 - z0) / 26f), m);
-                go.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
-                // CCW from above with this winding? make sure the normal points up
-                var mf = go.GetComponent<MeshFilter>().sharedMesh;
-                if (mf.normals[0].y < 0) { mf.triangles = mf.triangles.Reverse().ToArray(); mf.RecalculateNormals(); }
-                var bc = go.AddComponent<BoxCollider>(); bc.center = new Vector3((x0 + x1) / 2f, y - 0.5f, (z0 + z1) / 2f); bc.size = new Vector3(x1 - x0, 1f, z1 - z0);
-                var su = go.AddComponent<Surface>(); su.grip = 0.6f; su.topSpeedFactor = 0.5f; su.extraDrag = 0.6f; su.kicksDust = true;
-                su.skidColor = Palette.WithAlpha(Palette.SkidLaterite, 0.6f);
-            }
-            G("Plateau North", -1000, VfTrenchX0, VfOutletZ, 1100, 0f, matGround);
-            G("Plateau South", -1000, VfTrenchX0, -1100, -VfOutletZ, 0f, matGround);
-            G("Plateau West", -1000, VfOutletX0, -VfOutletZ, VfOutletZ, 0f, matGround);
-            G("East Lip", VfTrenchX1, 1600, -1100, 1100, VfLipY, matForestFloor);
-            var ff = VfQuad("Rainforest Floor", gr, new Vector3(240f, 0.008f, VfOutletZ + 1f), new Vector3(VfTrenchX0, 0.008f, VfOutletZ + 1f), new Vector3(VfTrenchX0, 0.008f, 600f), new Vector3(240f, 0.008f, 600f), new Vector2(15f, 20f), matForestFloor);
-            var fm = ff.GetComponent<MeshFilter>().sharedMesh; if (fm.normals[0].y < 0) { fm.triangles = fm.triangles.Reverse().ToArray(); fm.RecalculateNormals(); }
-            var ff2 = VfQuad("Rim Floor South", gr, new Vector3(520f, 0.008f, -420f), new Vector3(VfTrenchX0, 0.008f, -420f), new Vector3(VfTrenchX0, 0.008f, -VfOutletZ - 1f), new Vector3(520f, 0.008f, -VfOutletZ - 1f), new Vector2(4f, 13f), matForestFloor);
-            var fm2 = ff2.GetComponent<MeshFilter>().sharedMesh; if (fm2.normals[0].y < 0) { fm2.triangles = fm2.triangles.Reverse().ToArray(); fm2.RecalculateNormals(); }
-        }
-
-        // ---------- the gorges: basalt walls, floor, river ribbon ----------
-        {
-            var gz = new GameObject("Gorges (Batoka basalt)").transform; gz.SetParent(trackRoot);
-            float D = VfGorgeDepth, Lz = 2200f;
-            Box("Trench West Wall N", gz, new Vector3(VfTrenchX0 - 3f, -D / 2f, (VfOutletZ + 1100f) / 2f), Quaternion.identity, new Vector3(6f, D, 1100f - VfOutletZ), matBasaltLong);
-            Box("Trench West Wall S", gz, new Vector3(VfTrenchX0 - 3f, -D / 2f, -(VfOutletZ + 1100f) / 2f), Quaternion.identity, new Vector3(6f, D, 1100f - VfOutletZ), matBasaltLong);
-            Box("Falls Wall (east)", gz, new Vector3(VfTrenchX1 + 3f, (VfLipY - D) / 2f, 0f), Quaternion.identity, new Vector3(6f, D + VfLipY, Lz), matBasaltWet);
-            Box("Outlet Wall N", gz, new Vector3((VfOutletX0 + VfTrenchX0) / 2f, -D / 2f, VfOutletZ + 3f), Quaternion.identity, new Vector3(VfTrenchX0 - VfOutletX0, D, 6f), matBasaltShort);
-            Box("Outlet Wall S", gz, new Vector3((VfOutletX0 + VfTrenchX0) / 2f, -D / 2f, -VfOutletZ - 3f), Quaternion.identity, new Vector3(VfTrenchX0 - VfOutletX0, D, 6f), matBasaltShort);
-            Box("Outlet End (Boiling Pot)", gz, new Vector3(VfOutletX0 - 3f, -D / 2f, 0f), Quaternion.identity, new Vector3(6f, D, VfOutletZ * 2f + 12f), matBasaltShort);
-            Box("Gorge Floor", gz, new Vector3((VfOutletX0 + VfTrenchX1) / 2f, -D - 1f, 0f), Quaternion.identity, new Vector3(VfTrenchX1 - VfOutletX0 + 12f, 2f, Lz), matBasaltLong, false);
-            var river = VfQuad("Zambezi (gorge)", gz, new Vector3(VfTrenchX0, -D + 4f, -1100f), new Vector3(VfTrenchX1, -D + 4f, -1100f), new Vector3(VfTrenchX1, -D + 4f, 1100f), new Vector3(VfTrenchX0, -D + 4f, 1100f), new Vector2(1f, 1f), matRiver);
-            var rm = river.GetComponent<MeshFilter>().sharedMesh; if (rm.normals[0].y < 0) { rm.triangles = rm.triangles.Reverse().ToArray(); rm.RecalculateNormals(); }
-            var outlet = VfQuad("Zambezi (outlet)", gz, new Vector3(VfOutletX0, -D + 4f, -VfOutletZ), new Vector3(VfTrenchX0, -D + 4f, -VfOutletZ), new Vector3(VfTrenchX0, -D + 4f, VfOutletZ), new Vector3(VfOutletX0, -D + 4f, VfOutletZ), new Vector2(1f, 0.15f), matRiver);
-            var om = outlet.GetComponent<MeshFilter>().sharedMesh; if (om.normals[0].y < 0) { om.triangles = om.triangles.Reverse().ToArray(); om.RecalculateNormals(); }
-            var up = VfQuad("Zambezi (upstream)", gz, new Vector3(VfTrenchX1 + 6f, VfLipY + 0.15f, -470f), new Vector3(1600f, VfLipY + 0.15f, -470f), new Vector3(1600f, VfLipY + 0.15f, 480f), new Vector3(VfTrenchX1 + 6f, VfLipY + 0.15f, 480f), new Vector2(1f, 1f), matRiverTop);
-            var um = up.GetComponent<MeshFilter>().sharedMesh; if (um.normals[0].y < 0) { um.triangles = um.triangles.Reverse().ToArray(); um.RecalculateNormals(); }
-            log.AppendLine($"gorges: trench x {VfTrenchX0:F0}..{VfTrenchX1:F0} (depth {D:F0} m, falls lip +{VfLipY:F0} m), outlet x {VfOutletX0:F0}..{VfTrenchX0:F0} |z| < {VfOutletZ:F0}");
-        }
 
         // ---------- road (dry tar / wet rainforest tar 0.95 grip), curbs, run-off / verge: D10 RoadGen (wet = alt slot) ----------
         EnsureDecalFeature();
@@ -3742,9 +3703,28 @@ public static class BuildScene
                 var type = WallType(run.start, side);
                 float h = type == VfWall.Steel ? 1.25f : type == VfWall.Tyre ? 1.2f : 0.95f;
                 float th = type == VfWall.Tyre ? VfTyreThick : VfWallThick;
-                Material m = type == VfWall.Stone ? matStone : type == VfWall.Steel ? matSteel : matTyre;
-                float vt = type == VfWall.Stone ? 3f : type == VfWall.Steel ? 1.2f : 0.6f;
+                Material m = type == VfWall.Stone || type == VfWall.Rail ? matStone : type == VfWall.Steel ? matSteel : matTyre;
+                float vt = type == VfWall.Stone || type == VfWall.Rail ? 3f : type == VfWall.Steel ? 1.2f : 0.6f;
                 var w = WallV($"Wall {(side < 0 ? "L" : "R")}{wi} {type}", center, tangents, run.start, run.count, i => side * (WallFace(i, side) + th / 2f), h, th, vt, m, trackRoot);
+                if (type == VfWall.Rail)   // B04a: visual only. The stone-wall collider ribbon above stays exactly where it was; its renderer is off.
+                {
+                    w.GetComponent<MeshRenderer>().enabled = false;
+                    var kerb = WallV($"Rim Rail Kerb {wi}", center, tangents, run.start, run.count, i => side * (WallFace(i, side) + th / 2f), 0.3f, 0.5f, 3f, matKerb, trackRoot);
+                    Object.DestroyImmediate(kerb.GetComponent<MeshCollider>());
+                    var rv = new List<Vector3>(); var rt = new List<int>();
+                    for (int k = 0; k < run.count; k++)
+                    {
+                        int i = (run.start + k) % n, j = (i + 1) % n;
+                        Vector3 a = center[i] + rightV[i] * side * (WallFace(i, side) + th / 2f), b = center[j] + rightV[j] * side * (WallFace(j, side) + th / 2f);
+                        foreach (float y in new[] { 0.66f, 1.02f }) VfAddBox(rv, rt, a + Vector3.up * y, b + Vector3.up * y, 0.07f, 0.07f);
+                        if (k % 2 == 0) VfAddBox(rv, rt, a + Vector3.up * 0.3f, a + Vector3.up * 1.07f, 0.1f, 0.1f);
+                    }
+                    var rm = new Mesh { name = $"VfRimRail{wi}", indexFormat = IndexFormat.UInt32 }; rm.SetVertices(rv); rm.SetTriangles(rt, 0); rm.RecalculateNormals(); rm.RecalculateBounds();
+                    var rgo = new GameObject($"Rim Rail {wi}"); rgo.transform.SetParent(trackRoot);
+                    rgo.AddComponent<MeshFilter>().sharedMesh = SaveMesh(rm, $"VfRimRail{wi}");
+                    rgo.AddComponent<MeshRenderer>().sharedMaterial = matRail;
+                    GameObjectUtility.SetStaticEditorFlags(rgo, StaticEditorFlags.BatchingStatic);
+                }
                 // B02 A015: race_tire_stack models over the collider ribbon (as Mbare "Wall Models Tyres"), merged per run
                 if (type == VfWall.Tyre && InstParts("tyre_stack", null, out var tSubs, out var tMats, out var tb))
                 {
@@ -3792,6 +3772,211 @@ public static class BuildScene
             }
         }
         log.AppendLine("walls: " + string.Join(", ", wallStats.Select(kv => $"{kv.Key} {kv.Value:F0} m")));
+        // ---------- B04a ground + gorges (VICFALLS_SPEC §3.2, §3.4): built after the walls so the rim follows the final barrier faces ----------
+        VfBuildRim(center, rightV, WallFace, Thick, i => false);
+        {
+            float rimMin = float.MaxValue; int bad = 0;
+            for (int i = 0; i < n; i++)
+            {
+                bool bridge = VfSectors[sector[i]].name == "Zambezi Bridge";
+                foreach (int side in new[] { -1, 1 })
+                {
+                    Vector3 w = center[i] + rightV[i] * side * (WallFace(i, side) + Thick(i, side));
+                    if (!bridge && VfInGorge(w, 2f)) bad++;
+                    if (!bridge && w.x > 540f && w.z > VfGorgeZ0 && w.z < VfGorgeZ1) rimMin = Mathf.Min(rimMin, VfRimX(w.z) - w.x);
+                }
+            }
+            log.AppendLine($"gorge check (final wall faces) {(bad == 0 ? "PASSED" : "FAILED")}: {bad} wall samples within 2 m of the gorge outside the bridge; cliff edge at least {rimMin:F1} m beyond the barrier");
+            if (bad > 0) throw new System.Exception("VicFalls: track over the gorge off the bridge (final faces)");
+        }
+        vfIslands.Clear();
+        var matCliffWet = Mat("VfBasaltCliffWet", Palette.Hex("#3A2C24"), null, Vector2.one, 0.4f);   // wet brown-black (spec: sunlit #5E4A3A, shade #2A2420, wet #1E1B1A)
+        var matCliffDry = Mat("VfBasaltCliff", Palette.Hex("#523D2F"), null, Vector2.one, 0.15f);
+        var matRimRock = Mat("VfRimRock", Palette.Hex("#3E4A2A"), null, Vector2.one, 0.3f);
+        {
+            var gr = new GameObject("Ground").transform; gr.SetParent(trackRoot);
+            void Surf(GameObject go)
+            {
+                var su = go.AddComponent<Surface>(); su.grip = 0.6f; su.topSpeedFactor = 0.5f; su.extraDrag = 0.6f; su.kicksDust = true;
+                su.skidColor = Palette.WithAlpha(Palette.SkidLaterite, 0.6f);
+            }
+            const float E = 4.7f;   // the plateau collider stops this far short of a cliff edge: SceneryV2 cuts its ground on a 4 m grid
+            float westX = VfOutletX0 - E;
+            {
+                var go = VfQuad("Plateau West", gr, new Vector3(-1000f, 0, -1100f), new Vector3(westX, 0, -1100f), new Vector3(westX, 0, 1100f), new Vector3(-1000f, 0, 1100f), new Vector2((westX + 1000f) / 26f, 2200f / 26f), matGround);
+                var mf = go.GetComponent<MeshFilter>().sharedMesh;
+                if (mf.normals[0].y < 0) { mf.triangles = mf.triangles.Reverse().ToArray(); mf.RecalculateNormals(); }
+                var bc = go.AddComponent<BoxCollider>(); bc.center = new Vector3((westX - 1000f) / 2f, -0.5f, 0f); bc.size = new Vector3(westX + 1000f, 1f, 2200f);
+                Surf(go);
+            }
+            float BankX(float z) => z > 492f ? Mathf.Min(1700f, VfTrenchX1 + (z - 492f) / 0.27f) : z < -412f ? Mathf.Min(1700f, VfTrenchX1 + (-412f - z) / 0.25f) : -1f;
+            var gv = new List<Vector3>(); var guv = new List<Vector2>(); var gt = new List<int>();
+            for (float z = -1100f; z < 1100f; z += 2f)
+            {
+                float zm = z + 1f; var spans = new List<(float a, float b)>();
+                if (!(zm > VfGorgeZ0 - E && zm < VfGorgeZ1 + E)) spans.Add((westX, BankX(zm)));
+                else
+                {
+                    if (Mathf.Abs(zm) >= VfOutletZ + E) spans.Add((westX, VfGroundEdge(zm)));
+                    float bx = BankX(zm); if (bx > 0f) spans.Add((VfLipX(zm) + 1.5f, bx));
+                }
+                foreach (var (a, b) in spans)
+                {
+                    if (b - a < 0.5f) continue;
+                    int q = gv.Count;
+                    gv.Add(new Vector3(a, 0, z)); gv.Add(new Vector3(b, 0, z)); gv.Add(new Vector3(b, 0, z + 2f)); gv.Add(new Vector3(a, 0, z + 2f));
+                    foreach (int k in new[] { q, q + 1, q + 2, q + 3 }) guv.Add(new Vector2(gv[k].x / 26f, gv[k].z / 26f));
+                    gt.AddRange(new[] { q, q + 2, q + 1, q, q + 3, q + 2 });
+                }
+            }
+            var pm = new Mesh { name = "VfPlateau", indexFormat = IndexFormat.UInt32 };
+            pm.SetVertices(gv); pm.SetUVs(0, guv); pm.SetTriangles(gt, 0); pm.RecalculateNormals(); pm.RecalculateTangents(); pm.RecalculateBounds();
+            var pgo = new GameObject("Plateau North"); pgo.transform.SetParent(gr);
+            pgo.AddComponent<MeshFilter>().sharedMesh = SaveMesh(pm, "VfPlateau");
+            var pr = pgo.AddComponent<MeshRenderer>(); pr.sharedMaterial = matGround; pr.shadowCastingMode = ShadowCastingMode.Off;
+            pgo.AddComponent<MeshCollider>().sharedMesh = pm; Surf(pgo);
+            var ff = VfQuad("Rainforest Floor", gr, new Vector3(240f, 0.008f, VfOutletZ + 1f), new Vector3(598f, 0.008f, VfOutletZ + 1f), new Vector3(598f, 0.008f, 600f), new Vector3(240f, 0.008f, 600f), new Vector2(15f, 20f), matForestFloor);
+            var fm = ff.GetComponent<MeshFilter>().sharedMesh; if (fm.normals[0].y < 0) { fm.triangles = fm.triangles.Reverse().ToArray(); fm.RecalculateNormals(); }
+            var ff2 = VfQuad("Rim Floor South", gr, new Vector3(520f, 0.008f, -420f), new Vector3(600f, 0.008f, -420f), new Vector3(600f, 0.008f, -VfOutletZ - 1f), new Vector3(520f, 0.008f, -VfOutletZ - 1f), new Vector2(4f, 13f), matForestFloor);
+            var fm2 = ff2.GetComponent<MeshFilter>().sharedMesh; if (fm2.normals[0].y < 0) { fm2.triangles = fm2.triangles.Reverse().ToArray(); fm2.RecalculateNormals(); }
+        }
+        {
+            var gz = new GameObject("Gorges (Batoka basalt)").transform; gz.SetParent(trackRoot);
+            float bottom = -VfGorgeDepth + 2f, ry = -VfGorgeDepth + 4f;
+            // --- the near rock: west end wall, north rim, Danger Point, Leg A, the Knife-Edge, south rim, east end wall (one mitred path) ---
+            var path = new List<Vector3>(); var grp = new List<int>();
+            const float capY = -1.2f;
+            void PA(float x, float z, int g) { path.Add(new Vector3(x, capY, z)); grp.Add(g); }
+            for (float x = VfLipX(VfGorgeZ1) + 6f; x > VfRimX(VfGorgeZ1) + 3f; x -= 6f) PA(x, VfGorgeZ1 + 1.5f * VfN(x / 14f, 1f), 0);
+            for (float z = VfGorgeZ1; z > VfOutletZ + 1f; z -= 3f) PA(VfRimX(z), z, 1);
+            PA(VfRimX(VfOutletZ), VfOutletZ, 1);                                                    // Danger Point
+            for (float x = VfRimX(VfOutletZ) - 6f; x > VfOutletX0 + 3f; x -= 6f) PA(x, VfOutletZ + 1.8f * VfN(x / 17f, 5f), 2);
+            PA(VfOutletX0, VfOutletZ, 2);
+            for (float z = VfOutletZ - 6f; z > -VfOutletZ + 3f; z -= 6f) PA(VfOutletX0 - 1.8f * VfN(z / 17f, 8f), z, 3);
+            PA(VfOutletX0, -VfOutletZ, 3);
+            for (float x = VfOutletX0 + 6f; x < VfRimX(-VfOutletZ) - 3f; x += 6f) PA(x, -VfOutletZ - 1.8f * VfN(x / 17f, 11f), 4);
+            PA(VfRimX(-VfOutletZ), -VfOutletZ, 5);                                                  // the Knife-Edge
+            for (float z = -VfOutletZ - 3f; z > VfGorgeZ0; z -= 3f) PA(VfRimX(z), z, 5);
+            for (float x = VfRimX(VfGorgeZ0); x < VfLipX(VfGorgeZ0) + 6f; x += 6f) PA(x, VfGorgeZ0 - 1.5f * VfN(x / 14f, 4f), 6);
+            var cv = new List<Vector3>(); var cuv = new List<Vector2>(); var ct = new[] { new List<int>(), new List<int>() };
+            var pn = VfCliff(path, -1, bottom, 1f, 1.5f, null, 1905, cv, cuv, ct, p => p.x < 596f ? 1 : 0);   // submesh 0 wet (First Gorge), 1 dry (Leg A)
+            void CliffGo(string name, List<Vector3> v, List<Vector2> uv, List<int>[] t, Material[] mats)
+            {
+                var m = new Mesh { name = name, indexFormat = IndexFormat.UInt32 };
+                m.SetVertices(v); m.SetUVs(0, uv); m.subMeshCount = t.Length; for (int k = 0; k < t.Length; k++) m.SetTriangles(t[k], k);
+                m.RecalculateNormals(); m.RecalculateTangents(); m.RecalculateBounds();
+                var go = new GameObject(name); go.transform.SetParent(gz);
+                go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(m, "Vf" + name.Replace(" ", ""));
+                go.AddComponent<MeshRenderer>().sharedMaterials = mats;
+                GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic | StaticEditorFlags.ReflectionProbeStatic);
+            }
+            CliffGo("Rim Cliffs", cv, cuv, ct, new[] { matCliffWet, matCliffDry });
+            // rim cap: bare wet rock from the barrier (or 9.5 m back) to the edge; flat by the barrier, then falling 1.2 m to the edge
+            for (int g = 0; g <= 6; g++)
+            {
+                int a = grp.IndexOf(g), b = grp.LastIndexOf(g); if (a < 0) continue; if (a > 0) a--;
+                int a0 = a, cnt = b - a + 1; if (cnt < 2) continue;
+                Vector3 CapP(int i, int j)
+                {
+                    int k = a0 + i; Vector3 p = path[k], nn = pn[k];
+                    if (j == 2) return p;
+                    bool rimSeg = (grp[k] == 1 || grp[k] == 5) && Mathf.Abs(p.z) > VfOutletZ + 1f;
+                    if (rimSeg) { float xi = VfCapInner(p.z); return new Vector3(j == 0 ? xi : Mathf.Max(xi + 1.3f, p.x - 2.5f), -0.02f, p.z); }
+                    return new Vector3(p.x, -0.02f, p.z) - nn * (j == 0 ? 9.5f : 2.5f);
+                }
+                VfSheet($"Rim Cap {g}", gz, cnt, 3, CapP, (i, j) => { var p = CapP(i, j); return new Vector2(p.x, p.z); }, null, null, matRimRock, true);
+            }
+            // --- the falls wall (wet, sheer): follows the lip plan, buttresses and island faces stand proud, Devil's Cataract leans ---
+            var fpath = new List<Vector3>();
+            for (float z = VfGorgeZ0 - 6f; z <= VfGorgeZ1 + 6f; z += 3f) fpath.Add(new Vector3(VfLipX(z) - VfProud(z), VfLipTop(z), z));
+            var fv = new List<Vector3>(); var fuv = new List<Vector2>(); var ft = new[] { new List<int>() };
+            VfCliff(fpath, -1, bottom, 0.25f, 0.6f, p => VfChute(p.z), 1855, fv, fuv, ft, null);
+            CliffGo("Falls Wall", fv, fuv, ft, new[] { matCliffWet });
+            VfSheet("Lip Sill", gz, fpath.Count, 3, (i, j) => { var p = fpath[i]; float lx = VfLipX(p.z); return j == 0 ? p : j == 1 ? new Vector3(lx + 2f, p.y, p.z) : new Vector3(lx + 10f, p.y - 2.6f, p.z); },
+                (i, j) => new Vector2(fpath[i].z, j * 5f), null, null, matRimRock, true);
+            log.AppendLine($"gorges: rim cliffs {cv.Count} verts along {path.Count} rim points, falls wall {fv.Count} verts; First Gorge z {VfGorgeZ0:F0}..{VfGorgeZ1:F0} closed at both ends, depth {VfGorgeDepth:F0} m, lip {VfLipY:F0} m; outlet x {VfOutletX0:F0}..rim |z| < {VfOutletZ:F0}");
+
+            // --- water: the Zambezi above the falls (wide, glassy, sliding to the lip), the churn under the mist, Leg A ---
+            var horizon = Palette.Hex("#B7C7D3");
+            var matZam = WaterMat("VfZambezi", Palette.Hex("#35513F"), Palette.Hex("#6C7A4C"), horizon);
+            var rip = WaterTex("water_normal_ripple_1k.png", true); if (rip) matZam.SetTexture("_NormalA", rip);
+            matZam.SetFloat("_TileA", 18f); matZam.SetFloat("_TileB", 7f); matZam.SetVector("_FlowA", new Vector4(0.5f, 0.06f, 0, 0)); matZam.SetVector("_FlowB", new Vector4(0.32f, -0.05f, 0, 0));
+            matZam.SetFloat("_NormalStrength", 0.45f); matZam.SetFloat("_ShoreMode", 1f); matZam.SetFloat("_DepthDist", 45f); matZam.SetFloat("_FoamWidth", 3.5f);
+            matZam.SetFloat("_Caps", 0f); matZam.SetFloat("_Spec", 1.6f); matZam.SetFloat("_HorizonStart", 1100f); matZam.SetFloat("_HorizonEnd", 2600f);
+            EditorUtility.SetDirty(matZam); AssetDatabase.SaveAssetIfDirty(matZam);   // set after Save(): written at once, or a later asset reload restores the shader defaults (the river went white)
+            float[] offs = { 0f, 2f, 5f, 10f, 20f, 40f, 80f, 160f, 320f, 640f, 970f };
+            Vector3 RivP(int i, int j)
+            {
+                float t = i / 95f, off = offs[j], wd = 14f * VfS(2f, 20f, off);
+                float z0 = Mathf.Lerp(-412f, 492f, t), z = Mathf.Lerp(-412f - 0.25f * off - wd, 492f + 0.27f * off + wd, t);
+                return new Vector3(VfTrenchX1 + off - 0.3f + (VfLipX(z0) - VfTrenchX1) * Mathf.Max(0f, 1f - off / 160f), VfRiverY, z);
+            }
+            VfSheet("Zambezi (above the falls)", gz, 96, offs.Length, RivP, null, (i, j) =>
+            {
+                float t = i / 95f, off = offs[j], wd = 14f * VfS(2f, 20f, off), width = 904f + 0.52f * off + 2f * wd;
+                return new Vector2(Mathf.Min(off, Mathf.Max(0f, Mathf.Min(t, 1f - t) * width - wd) + 4f), 0f);
+            }, null, matZam, true);
+            var matGorgeW = WaterMat("VfGorgeRiver", Palette.Hex("#1F3A32"), Palette.Hex("#2F4F45"), horizon);
+            matGorgeW.SetFloat("_TileA", 30f); matGorgeW.SetFloat("_TileB", 11f); matGorgeW.SetVector("_FlowA", new Vector4(6.5f, 0.6f, 0, 0)); matGorgeW.SetVector("_FlowB", new Vector4(4.5f, -0.8f, 0, 0));
+            matGorgeW.SetFloat("_ShoreMode", 1f); matGorgeW.SetFloat("_DepthDist", 26f); matGorgeW.SetFloat("_FoamWidth", 9f); matGorgeW.SetFloat("_Caps", 0.55f); matGorgeW.SetFloat("_NormalStrength", 1.0f);
+            EditorUtility.SetDirty(matGorgeW); AssetDatabase.SaveAssetIfDirty(matGorgeW);
+            float[] lz = { -94f, -70f, -30f, 30f, 70f, 94f }, lb = { 0f, 14f, 50f, 50f, 14f, 0f };
+            VfSheet("Zambezi (Leg A)", gz, 24, 6, (i, j) => new Vector3(368f + i * 10.5f, ry, lz[j]), null, (i, j) => new Vector2(lb[j], 0f), null, matGorgeW, true);
+            VfSheet("Zambezi (First Gorge)", gz, 2, 2, (i, j) => new Vector3(i == 0 ? 594f : 790f, ry - 0.05f, j == 0 ? VfGorgeZ0 - 14f : VfGorgeZ1 + 14f), null, (i, j) => new Vector2(2f, 0f), null, matGorgeW, true);
+
+            // --- islands: Cataract Island and Livingstone Island on the lip, low flat river islands (more near the lip), pale rock islets ---
+            var irng = new System.Random(1855);
+            float IR(float a, float b) => a + (float)irng.NextDouble() * (b - a);
+            vfIslands.Add((new Vector3(780f, VfRiverY, 415f), 104f, 62f, 2.8f, 1));
+            vfIslands.Add((new Vector3(766f, VfRiverY, 80f), 72f, 34f, 2.4f, 2));
+            for (int k = 0; k < 15; k++)
+            {
+                float u = IR(0f, 1f), len = IR(30f, 200f), x = Mathf.Max(790f + 760f * u * u, 765f + len / 2f);
+                float z = IR(-412f - 0.25f * (x - VfTrenchX1) + 40f, 492f + 0.27f * (x - VfTrenchX1) - 40f);
+                vfIslands.Add((new Vector3(x, VfRiverY, z), len, len * IR(0.22f, 0.4f), IR(0.6f, 1.5f), 0));
+            }
+            for (int k = 0, tries = 0; k < 9 && tries < 200; tries++)
+            {
+                float z = IR(-400f, 372f); if (VfWaterAt(z) < 0.3f) continue;
+                vfIslands.Add((new Vector3(VfLipX(z) + IR(3f, 9f), VfRiverY, z), IR(5f, 12f), IR(3f, 6f), IR(0.4f, 0.9f), 3)); k++;
+            }
+            var iv = new List<Vector3>(); var it = new[] { new List<int>(), new List<int>() };
+            float[] rr = { 0f, 0.55f, 0.85f, 1f, 1.05f }, hh = { 1f, 0.95f, 0.7f, 0.05f, -1f };
+            foreach (var isl in vfIslands)
+            {
+                const int segs = 16; int q = iv.Count, sm = isl.kind == 3 ? 1 : 0;
+                iv.Add(isl.c + Vector3.up * isl.h);
+                for (int r = 1; r < rr.Length; r++)
+                    for (int s = 0; s < segs; s++)
+                    {
+                        float a = s * Mathf.PI * 2f / segs, wob = 0.85f + 0.3f * VfN(isl.c.x * 0.07f + s * 0.9f, isl.c.z * 0.05f + r * 0.3f);
+                        iv.Add(isl.c + new Vector3(Mathf.Cos(a) * isl.len / 2f * rr[r] * wob, hh[r] > 0f ? isl.h * hh[r] : hh[r], Mathf.Sin(a) * isl.wid / 2f * rr[r] * wob));
+                    }
+                for (int s = 0; s < segs; s++) it[sm].AddRange(new[] { q, q + 1 + (s + 1) % segs, q + 1 + s });
+                for (int r = 1; r < rr.Length - 1; r++)
+                    for (int s = 0; s < segs; s++)
+                    {
+                        int a1 = q + 1 + (r - 1) * segs + s, a2 = q + 1 + (r - 1) * segs + (s + 1) % segs, b1 = a1 + segs, b2 = a2 + segs;
+                        it[sm].AddRange(new[] { a1, a2, b2, a1, b2, b1 });
+                    }
+            }
+            var im = new Mesh { name = "VfIslands" }; im.SetVertices(iv); im.subMeshCount = 2; im.SetTriangles(it[0], 0); im.SetTriangles(it[1], 1); im.RecalculateNormals(); im.RecalculateBounds();
+            var igo = new GameObject("Zambezi Islands (rock)"); igo.transform.SetParent(gz);
+            igo.AddComponent<MeshFilter>().sharedMesh = SaveMesh(im, "VfIslands");
+            var imr = igo.AddComponent<MeshRenderer>(); imr.shadowCastingMode = ShadowCastingMode.Off;
+            imr.sharedMaterials = new[] { Mat("VfIsland", Palette.Hex("#566033"), null, Vector2.one, 0.08f), Mat("VfIslet", Palette.Hex("#A39A88"), null, Vector2.one, 0.25f) };
+            // --- the far side: a low riverine tree line along both banks and across the far reach, a faint line of hills behind ---
+            Material Unlit(string name, Color c) { var m = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = name }; m.SetColor("_BaseColor", c); m.SetFloat("_Cull", 0f); return Save(m, name); }
+            var matTree = Unlit("VfTreeLine", Palette.Hex("#42592F")); var matHills = Unlit("VfFarHills", Palette.Hex("#8C9CA0"));
+            var bank = new List<Vector3>();   // starts 110 m upstream of the lip: the near banks carry real (primitive) trees from VfDress
+            for (float x = 840f; x <= 1700f; x += 3f) bank.Add(new Vector3(x, 0, 492f + 0.27f * (x - VfTrenchX1) + 6f));
+            for (float z = 492f + 0.27f * 970f; z >= -412f - 0.25f * 970f; z -= 3f) bank.Add(new Vector3(1700f, 0, z));
+            for (float x = 1700f; x >= 840f; x -= 3f) bank.Add(new Vector3(x, 0, -412f - 0.25f * (x - VfTrenchX1) - 6f));
+            VfSheet("Far Bank Tree Line", gz, bank.Count, 2, (i, j) => bank[i] + Vector3.up * (j == 0 ? VfRiverY - 0.5f : 7f + 6f * VfN(i * 0.11f, 2.2f) + 3f * VfN(i * 0.47f, 5.1f)), (i, j) => new Vector2(i, j), null, null, matTree);
+            VfSheet("Far Hills", gz, 60, 2, (i, j) => new Vector3(2150f + 120f * Mathf.Sin(i * 0.4f), j == 0 ? -4f : 18f + 20f * VfN(i * 0.21f, 7.7f), -1700f + i * 58f), (i, j) => new Vector2(i, j), null, null, matHills);
+            log.AppendLine($"river: Zambezi above the falls y {VfRiverY} from the lip to x 1700 (banks diverging), {vfIslands.Count(x => x.kind < 3)} islands + {vfIslands.Count(x => x.kind == 3)} lip islets, far-bank tree line {bank.Count} posts, Leg A + First Gorge water at y {ry:F0}");
+        }
+
         var marks = new GameObject("Road Markings").transform;   // edge lines are RoadGen's paint submesh
 
         // ---------- checkpoints (10; none on the bridge, where poles would hang over the gorge) ----------
@@ -3891,76 +4076,306 @@ public static class BuildScene
         return log.ToString();
     }
 
+    // ================= B04a (docs/VICFALLS_SPEC.md §3.2–3.5): the place =================
+    // Game +x = upstream, +z = the western (Zimbabwean) end. The lip is at track level; the west rim is a ragged line 2.5 m
+    // behind the left barrier in the view windows; the First Gorge is closed at z -430 and +520; the only outlet is the gap.
+    static float[] vfRim, vfWallX;                                   // per metre of z from VfGorgeZ0 - 10
+    static readonly List<(Vector3 c, float len, float wid, float h, int kind)> vfIslands = new List<(Vector3, float, float, float, int)>();   // kind 0 river, 1 Cataract, 2 Livingstone, 3 pale islet
+    static float VfS(float e0, float e1, float x) { float t = Mathf.Clamp01((x - e0) / (e1 - e0)); return t * t * (3f - 2f * t); }
+    static float VfWin(float z, float a, float b, float e) => VfS(a - e, a + e, z) * (1f - VfS(b - e, b + e, z));
+    static float VfN(float a, float b) => Mathf.PerlinNoise(a + 1031.7f, b + 517.3f);
+
+    static float VfRimSpec(float z)
+    {
+        if (z <= -VfOutletZ) return 604f;
+        if (z < VfOutletZ) return 603f;
+        float[] cz = { 85, 130, 136, 150, 164, 170, 297, 304, 315, 326, 332, 350, 376, 400, 426, 455, 470, 500, 540 };   // promontories C2 (z 130..170) and C1 (z 300..330) carry the rim clumps
+        float[] cx = { 603, 602.5f, 615, 616, 615, 602.5f, 603, 616, 618, 616, 606, 608, 612, 619, 623, 616, 622, 630, 632 };
+        for (int k = 0; k < cz.Length - 1; k++) if (z <= cz[k + 1]) return Mathf.Lerp(cx[k], cx[k + 1], VfS(cz[k], cz[k + 1], z));
+        return cx[cx.Length - 1];
+    }
+    static float VfTab(float[] t, float z) { float f = Mathf.Clamp(z - (VfGorgeZ0 - 10f), 0f, t.Length - 1.001f); int i = (int)f; return Mathf.Lerp(t[i], t[i + 1], f - i); }
+    static float VfRimX(float z) => vfRim == null ? VfRimSpec(z) : VfTab(vfRim, z);
+    static float VfWallAt(float z) { if (vfWallX == null) return -1e9f; float f = Mathf.Clamp(z - (VfGorgeZ0 - 10f), 0f, vfWallX.Length - 1f); return vfWallX[Mathf.RoundToInt(f)]; }
+    static float VfCapInner(float z) { float rim = VfRimX(z), w = VfWallAt(z); return w > rim - 9.5f ? w - 0.3f : rim - 9.5f; }
+    static float VfGroundEdge(float z) { float rim = VfRimX(z), w = VfWallAt(z); return (w > rim - 9.5f ? w - 0.1f : rim - 2.5f) - 2.2f; }
+
+    // The rim follows the outer face of the left barrier (+2.5 m) wherever the spec line would come closer, so walls never move.
+    static void VfBuildRim(List<Vector3> center, Vector3[] right, System.Func<int, int, float> face, System.Func<int, int, float> thick, System.Func<int, bool> bridge)
+    {
+        int len = (int)(VfGorgeZ1 - VfGorgeZ0) + 21; float zb = VfGorgeZ0 - 10f;
+        var wall = new float[len]; for (int k = 0; k < len; k++) wall[k] = -1e9f;
+        for (int i = 0; i < center.Count; i++)
+            foreach (int side in new[] { -1, 1 })
+            {
+                Vector3 w = center[i] + right[i] * side * (face(i, side) + thick(i, side));
+                if (w.x < 540f) continue;
+                int k0 = Mathf.FloorToInt(w.z - zb);
+                for (int k = k0 - 4; k <= k0 + 5; k++) if (k >= 0 && k < len) wall[k] = Mathf.Max(wall[k], w.x);
+            }
+        var rim = new float[len];
+        for (int k = 0; k < len; k++)
+        {
+            float z = zb + k, wl = Mathf.Abs(z) < VfOutletZ - 6f ? -1e9f : wall[k];
+            float r = Mathf.Max(VfRimSpec(z), wl + 2.5f) + 1.5f * VfN(z / 9f, 3.3f);
+            r = Mathf.Max(r, wl + 2.5f + 2.9f * VfWin(z, 244f, 256f, 3f));   // a small plinth for the start gantry leg
+            rim[k] = r;
+        }
+        vfWallX = wall; vfRim = rim;
+    }
+
+    static float VfLipX(float z)
+    {
+        float x = VfTrenchX1 + 4f * Mathf.Sin(z / 37f + 1.3f) + 2.2f * Mathf.Sin(z / 13.7f + 0.4f);
+        x += 12f * VfWin(z, 452f, 488f, 6f);                                                              // Devil's Cataract: the head of the chute
+        if (Mathf.Abs(z) < 62f) x += 25f * Mathf.Pow(Mathf.Max(0f, 1f - (z / 62f) * (z / 62f)), 0.6f);    // Horseshoe Falls
+        float az = (z + 245f) / 27f; if (Mathf.Abs(az) < 1f) x += 15f * Mathf.Pow(1f - az * az, 0.6f);    // Armchair
+        return x;
+    }
+    // Water sections in real order, west (+z) to east (VICFALLS_SPEC §3.3): z from, z to, density.
+    static readonly (float a, float b, float d)[] VfWaterSpans =
+    {
+        (452, 488, 1f),                                             // Devil's Cataract
+        (384, 388, 0.35f), (441, 446, 0.4f),                        // veils at the edges of Cataract Island
+        (102, 378, 0.88f),                                          // Main Falls
+        (75, 79, 0.3f), (86, 89, 0.25f),                            // threads on Livingstone Island
+        (-58, 58, 0.75f),                                           // Horseshoe Falls
+        (-218, -64, 0.8f),                                          // Rainbow Falls
+        (-268, -224, 0.5f),                                         // Armchair
+        (-292, -273, 0.6f), (-323, -304, 0.5f), (-353, -336, 0.6f), (-385, -366, 0.5f), (-408, -396, 0.45f),   // Eastern Cataract ribbons
+    };
+    static readonly (float c, float hw, float proud)[] VfButtresses =
+    {
+        (310, 4, 5), (236, 6, 7), (160, 3.5f, 4.5f), (100, 3, 5), (60, 3, 6), (-61, 5, 7), (-112, 4.5f, 5), (-166, 3.5f, 4.5f), (-221, 4, 6), (-270.5f, 3, 5),
+    };
+    static float VfWaterBase(float z) { float d = 0f; foreach (var s in VfWaterSpans) d = Mathf.Max(d, s.d * VfWin(z, s.a, s.b, 1.5f)); return d; }
+    static float VfWaterAt(float z)   // at the lip: the buttresses part the water; lower down the streams close over them (curtain alpha)
+    {
+        float d = VfWaterBase(z);
+        foreach (var b in VfButtresses) d *= 1f - VfWin(z, b.c - b.hw, b.c + b.hw, 2f + 1.5f * VfN(z / 5f, b.c));
+        return d;
+    }
+    static float VfButt(float z) { float p = 0f; foreach (var b in VfButtresses) p = Mathf.Max(p, VfWin(z, b.c - b.hw * 0.6f, b.c + b.hw * 0.6f, Mathf.Max(3f, b.hw))); return p; }
+    static float VfProud(float z)   // metres the rock stands in front of the lip line
+    {
+        float p = 0f;
+        foreach (var b in VfButtresses) p = Mathf.Max(p, b.proud * VfWin(z, b.c - b.hw * 0.6f, b.c + b.hw * 0.6f, Mathf.Max(3f, b.hw)));
+        return Mathf.Max(p * 0.3f, 4f * Mathf.Max(VfWin(z, 380f, 450f, 3f), VfWin(z, 62f, 98f, 3f)));   // buttresses start as a low nose and grow with depth (VfChute)
+    }
+    static float VfIsleTop(float z) => Mathf.Max(VfWin(z, 381f, 449f, 3f), VfWin(z, 63f, 97f, 3f));
+    static float VfLipTop(float z) => VfLipY - 0.2f + 3.6f * VfIsleTop(z) + 2.2f * Mathf.Max(VfS(489f, 493f, z), 1f - VfS(-413f, -409f, z)) + 1.2f * VfButt(z);
+    static float VfChute(float z) => 0.5f * VfWin(z, 452f, 488f, 6f);                // Devil's Cataract slopes (about 63 deg)
+    static float VfMistTop(float z) => -70f + 25f * VfWin(z, -240f, 400f, 40f);       // top of the gorge fill
+
+    static Texture2D VfTex(string file, bool srgb)
+    {
+        string src = "HDStaging/campaign/vicfalls_f10/" + file, dst = WaterTexDir + "/" + file;
+        if (!File.Exists(dst))
+        {
+            if (!File.Exists(src)) return null;
+            Directory.CreateDirectory(WaterTexDir); File.Copy(src, dst);
+            AssetDatabase.ImportAsset(dst, ImportAssetOptions.ForceSynchronousImport);
+        }
+        var ti = (TextureImporter)AssetImporter.GetAtPath(dst);
+        if (ti && (ti.sRGBTexture != srgb || ti.wrapMode != TextureWrapMode.Repeat || ti.anisoLevel != 8))
+        {
+            ti.textureType = TextureImporterType.Default; ti.sRGBTexture = srgb; ti.wrapMode = TextureWrapMode.Repeat; ti.mipmapEnabled = true; ti.anisoLevel = 8;
+            ti.alphaIsTransparency = false; ti.maxTextureSize = 1024; ti.SaveAndReimport();
+        }
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(dst);
+    }
+
+    static Material VfFallsMat(string name, Texture2D tex, Color lit, Color shadow, float tileV, float speed, float pow, bool lum, float alpha, float soft, int queue,
+                               float scrollU = 0f, float cut0 = 0f, float cut1 = 1f)
+    {
+        var sh = Shader.Find("Sunscar/Falls");
+        if (!sh) { AssetDatabase.ImportAsset("Assets/SunscarRun/Shaders/Falls.shader", ImportAssetOptions.ForceSynchronousImport); sh = Shader.Find("Sunscar/Falls"); }
+        if (!sh) throw new System.Exception("Sunscar/Falls shader missing");
+        var m = new Material(sh) { name = name };
+        if (tex) m.SetTexture("_MainTex", tex);
+        m.SetColor("_Lit", lit); m.SetColor("_Shadow", shadow); m.SetFloat("_TileV", tileV); m.SetFloat("_Speed", speed); m.SetFloat("_Pow", pow);
+        m.SetFloat("_Lum", lum ? 1f : 0f); m.SetFloat("_Alpha", alpha); m.SetFloat("_SoftDist", soft); m.SetFloat("_ScrollU", scrollU); m.SetFloat("_Cut0", cut0); m.SetFloat("_Cut1", cut1);
+        m.SetFloat("_SunMix", lum ? 0.1f : 0.3f);
+        m.renderQueue = queue;
+        return Save(m, name);
+    }
+
+    // nu x nv grid sheet (i along, j across). Used for the curtain layers, the river, foam, fog sheets, caps and tree lines.
+    static GameObject VfSheet(string name, Transform parent, int nu, int nv, System.Func<int, int, Vector3> pos, System.Func<int, int, Vector2> uv,
+                              System.Func<int, int, Vector2> uv2, System.Func<int, int, Color> col, Material mat, bool faceUp = false)
+    {
+        var v = new Vector3[nu * nv]; var u0 = new Vector2[nu * nv]; var u1 = uv2 != null ? new Vector2[nu * nv] : null; var c = col != null ? new Color[nu * nv] : null;
+        for (int j = 0; j < nv; j++)
+            for (int i = 0; i < nu; i++)
+            {
+                int k = j * nu + i; v[k] = pos(i, j); u0[k] = uv != null ? uv(i, j) : new Vector2(v[k].x / 8f, v[k].z / 8f);
+                if (u1 != null) u1[k] = uv2(i, j); if (c != null) c[k] = col(i, j);
+            }
+        var t = new List<int>((nu - 1) * (nv - 1) * 6);
+        for (int j = 0; j < nv - 1; j++)
+            for (int i = 0; i < nu - 1; i++) { int a = j * nu + i, b = a + 1, d = a + nu, e = d + 1; t.Add(a); t.Add(d); t.Add(b); t.Add(b); t.Add(d); t.Add(e); }
+        var mesh = new Mesh { name = name, indexFormat = v.Length > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+        mesh.vertices = v; mesh.uv = u0; if (u1 != null) mesh.uv2 = u1; if (c != null) mesh.colors = c; mesh.SetTriangles(t, 0);
+        mesh.RecalculateNormals();
+        if (faceUp) { float sy = 0f; foreach (var q in mesh.normals) sy += q.y; if (sy < 0f) { t.Reverse(); mesh.SetTriangles(t, 0); mesh.RecalculateNormals(); } }
+        mesh.RecalculateTangents(); mesh.RecalculateBounds();
+        var go = new GameObject(name); go.transform.SetParent(parent);
+        go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, "Vf" + new string(name.Where(char.IsLetterOrDigit).ToArray()));
+        var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = mat; r.shadowCastingMode = ShadowCastingMode.Off;
+        return go;
+    }
+
+    static void VfAddBox(List<Vector3> v, List<int> t, Vector3 a, Vector3 b, float w, float h)   // box along a -> b (centre line), w wide, h high
+    {
+        Vector3 f = (b - a).normalized, r = Vector3.Cross(Vector3.up, f).normalized; if (r.sqrMagnitude < 0.5f) r = Vector3.right;
+        Vector3 u = Vector3.Cross(f, r).normalized; int q = v.Count;
+        foreach (var p in new[] { a, b }) { v.Add(p - r * w / 2 - u * h / 2); v.Add(p + r * w / 2 - u * h / 2); v.Add(p + r * w / 2 + u * h / 2); v.Add(p - r * w / 2 + u * h / 2); }
+        int[] idx = { 0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0, 0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6 };
+        foreach (int k in idx) t.Add(q + k);
+    }
+
+    // Basalt cliff under a rim polyline: columns 3..8 m wide pushed in and out (vertical joints), 3 benches (one lava flow each),
+    // flat-shaded. side: +1/-1 = which side of the travel direction the gorge is on. Returns the mitred outward normals.
+    static Vector3[] VfCliff(List<Vector3> path, int side, float bottomY, float bench, float joint, System.Func<Vector3, float> lean, int seed,
+                             List<Vector3> v, List<Vector2> uv, List<int>[] tris, System.Func<Vector3, int> sub)
+    {
+        int n = path.Count; var nrm = new Vector3[n]; var cum = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            Vector3 t0 = i > 0 ? path[i] - path[i - 1] : path[1] - path[0], t1 = i < n - 1 ? path[i + 1] - path[i] : path[n - 1] - path[n - 2];
+            t0.y = 0; t1.y = 0; t0.Normalize(); t1.Normalize();
+            Vector3 n0 = Vector3.Cross(Vector3.up, t0) * side, n1 = Vector3.Cross(Vector3.up, t1) * side, m = (n0 + n1).normalized;
+            nrm[i] = m / Mathf.Max(0.6f, Vector3.Dot(m, n0));
+            if (i > 0) cum[i] = cum[i - 1] + Vector3.Distance(path[i - 1], path[i]);
+        }
+        float total = cum[n - 1]; int seg = 0;
+        void Eval(float s, out Vector3 p, out Vector3 nn)
+        {
+            while (seg < n - 2 && cum[seg + 1] < s) seg++;
+            while (seg > 0 && cum[seg] > s) seg--;
+            float t = Mathf.Clamp01((s - cum[seg]) / Mathf.Max(1e-4f, cum[seg + 1] - cum[seg]));
+            p = Vector3.Lerp(path[seg], path[seg + 1], t); nn = Vector3.Lerp(nrm[seg], nrm[seg + 1], t);
+        }
+        var rng = new System.Random(seed);
+        float R() => (float)rng.NextDouble();
+        var profs = new List<(Vector3[] p, float s, Vector3 nn)>();
+        float s0 = 0f;
+        while (s0 < total - 0.01f)
+        {
+            float w = 3f + 5f * R(), s1 = Mathf.Min(total, s0 + w); if (total - s1 < 2.5f) s1 = total;
+            float jc = (R() - 0.5f) * 2f * joint;
+            float[] dB = new float[3], oB = new float[3], oM = new float[4];
+            for (int k = 0; k < 3; k++) { dB[k] = 25f + 30f * k + 7f * (VfN(s0 / 140f, k * 7.7f + seed) - 0.5f) + (R() - 0.5f) * 1.6f; /* near-level benches: one lava flow each */ oB[k] = bench * (2f + 3f * VfN(s0 / 60f, k * 3.1f + 9f + seed)) * (0.6f + 0.8f * R()); }
+            for (int k = 0; k < 4; k++) oM[k] = (0.2f + 0.7f * R()) * Mathf.Min(1f, joint);
+            foreach (float s in new[] { Mathf.Min(s0 + 0.2f, (s0 + s1) / 2f), Mathf.Max(s1 - 0.2f, (s0 + s1) / 2f) })
+            {
+                Eval(s, out var p, out var nn);
+                float ln = lean != null ? lean(p) : 0f;
+                var pr = new List<Vector3>(); float o = 0f, top = p.y;
+                void Row(float d, float off) { float y = Mathf.Max(bottomY, top - d); pr.Add(new Vector3(p.x, y, p.z) + nn * (off + ln * (top - y))); }
+                Row(0f, 0f); o = Mathf.Max(0.25f, 0.6f + jc); Row(1.2f, o);
+                float prev = 1.2f;
+                for (int k = 0; k < 3; k++)
+                {
+                    float d = Mathf.Max(prev + 6f, dB[k]);
+                    Row((prev + d) / 2f, o += oM[k] * 0.5f); Row(d, o += oM[k] * 0.5f); Row(d + 0.3f, o += oB[k]);
+                    prev = d + 0.3f;
+                }
+                Row((prev + (top - bottomY)) / 2f, o += oM[3] * 0.5f); Row(top - bottomY + 1f, o + oM[3] * 0.5f);
+                profs.Add((pr.ToArray(), s, nn));
+            }
+            s0 = s1;
+        }
+        for (int k = 0; k < profs.Count - 1; k++)
+        {
+            var a = profs[k]; var b = profs[k + 1]; int rows = a.p.Length; float va = 0f, vb = 0f;
+            int sm = sub != null ? sub((a.p[0] + b.p[0]) / 2f) : 0;
+            for (int r = 0; r < rows - 1; r++)
+            {
+                float la = Vector3.Distance(a.p[r], a.p[r + 1]), lb = Vector3.Distance(b.p[r], b.p[r + 1]);
+                int q = v.Count;
+                v.Add(a.p[r]); v.Add(b.p[r]); v.Add(b.p[r + 1]); v.Add(a.p[r + 1]);
+                uv.Add(new Vector2(a.s, -va)); uv.Add(new Vector2(b.s, -vb)); uv.Add(new Vector2(b.s, -(vb + lb))); uv.Add(new Vector2(a.s, -(va + la)));
+                Vector3 fn = Vector3.Cross(b.p[r] - a.p[r], a.p[r + 1] - a.p[r]) + Vector3.Cross(a.p[r + 1] - b.p[r + 1], b.p[r] - b.p[r + 1]);
+                Vector3 outw = a.nn + b.nn + Vector3.up * 0.35f;
+                if (Vector3.Dot(fn, outw) >= 0f) { tris[sm].Add(q); tris[sm].Add(q + 1); tris[sm].Add(q + 2); tris[sm].Add(q); tris[sm].Add(q + 2); tris[sm].Add(q + 3); }
+                else { tris[sm].Add(q); tris[sm].Add(q + 2); tris[sm].Add(q + 1); tris[sm].Add(q); tris[sm].Add(q + 3); tris[sm].Add(q + 2); }
+                va += la; vb += lb;
+            }
+        }
+        return nrm;
+    }
+
+    // B04a (VICFALLS_SPEC §3.3, §3.5 gorge fill): the curtain in real section order. Layers back to front: the wet wall
+    // (VicFalls), body sheet, ropes, the green-gold lip roll-over, veil particles; foam streaks on the river before the lip;
+    // the foot is never drawn (sheets fade into stacked fog sheets). The 400 m plume, spray wall and rainbow are B04b.
     static void VfFalls(Transform parent, Material foam)
     {
         var root = new GameObject("Mosi-oa-Tunya (the falls)").transform; root.SetParent(parent);
-        float z0 = -430f, z1 = 450f, top = VfLipY + 0.5f, bot = -VfGorgeDepth + 4f;
-        // T18: streaks are periodic in v (integer cycles per tile) so the curtain can scroll downwards without a seam;
-        // the dark parts of a streak take the water-shadow tint so the sheet reads as falling water, not flat white.
-        var streak = Tex("VfCascadeTex", 128, 128, (x, y) =>
-        {
-            float u = x / 128f * 6f + Mathf.PerlinNoise(x * 0.05f, 7f) * 0.8f, fr = u - Mathf.Floor(u);
-            float gap = 0.40f + 0.07f * Mathf.SmoothStep(0f, 0.05f, fr) * (1f - Mathf.SmoothStep(0.80f, 0.86f, fr));   // cataracts separated by dark rock
-            float col = Mathf.PerlinNoise(x * 0.6f, 3.7f) * 0.6f + Mathf.PerlinNoise(x * 2.1f, 9.1f) * 0.4f;
-            float ph = Mathf.PerlinNoise(x * 0.35f, 1.3f) * 4f, ph2 = Mathf.PerlinNoise(x * 0.9f, 5.5f) * 3f, vy = y / 128f * Mathf.PI * 2f;
-            float along = 0.5f + 0.32f * Mathf.Sin(vy * 3f + ph * 6.283f) + 0.18f * Mathf.Sin(vy * 7f + ph2 * 6.283f);
-            float a = Mathf.Clamp01(Mathf.SmoothStep(0.40f, 0.47f, gap) * (0.78f + col * 0.25f + (along - 0.5f) * 0.6f));
-            float w = Mathf.Clamp01(0.55f + along * 0.45f + col * 0.15f);
-            Color c = Color.Lerp(Palette.VicFalls.WaterShadow, Color.white, w);
-            return new Color(c.r, c.g, c.b, a);
-        });
-        var cMat = VfFx("VfCascade", new Color(2.3f, 2.33f, 2.36f, 1f), streak);
-        var cMat2 = VfFx("VfCascadeFront", new Color(2.1f, 2.13f, 2.16f, 0.55f), streak);
-        var foamTex = Tex("VfFoamTex", 64, 64, (x, y) =>
-        {
-            float vy = y / 64f * Mathf.PI * 2f, n = Mathf.PerlinNoise(x * 0.3f, 2.2f);
-            float a = Mathf.Clamp01(0.75f + 0.25f * Mathf.Sin(vy * 2f + n * 6.283f) + (Mathf.PerlinNoise(x * 1.1f, 8.8f) - 0.5f) * 0.4f);
-            return new Color(1f, 1f, 1f, a);
-        });
-        var foamMat = VfFx("VfLipFoam", new Color(2.8f, 2.8f, 2.8f, 1f), foamTex);
-        // separate cataracts (Devil's, Main, Rainbow, Armchair, Eastern…) with dark wet basalt between them
-        var cats = new List<(float a, float b)>();
-        { var cr = new System.Random(1708); float z = z0; while (z < z1 - 20f) { float w = 45f + (float)cr.NextDouble() * 110f; cats.Add((z, Mathf.Min(z1, z + w))); z += w + 8f + (float)cr.NextDouble() * 22f; } }
-        int layers = 0;
-        float[] scrollV = { 0.42f, 0.55f, 0.7f }, tileV = { 2f, 2.6f, 3.2f };
-        foreach (var (x, m) in new[] { (VfTrenchX1 - 0.6f, cMat), (VfTrenchX1 - 3.5f, cMat2), (VfTrenchX1 - 7f, cMat2) })
-        {
-            float b = bot + layers * 6f, xt = x - layers * 4f;
-            var v = new List<Vector3>(); var uv = new List<Vector2>(); var t = new List<int>();
-            foreach (var (za, zb) in cats)
+        const float zA = -412f, zB = 492f; int nz = Mathf.RoundToInt((zB - zA) / 2.5f) + 1;
+        float Z(int i) => Mathf.Lerp(zA, zB, i / (float)(nz - 1));
+        var texBody = VfTex("waterfall_streak_body_512x1024.png", true); var texRopes = VfTex("waterfall_streak_ropes_512x1024.png", true);
+        var texFoam = VfTex("river_foam_streak_512.png", false); var texFog = VfTex("fog_sheet_noise_512.png", false);
+        if (!texBody || !texRopes || !texFoam || !texFog) throw new System.Exception("F10 textures missing (HDStaging/campaign/vicfalls_f10)");
+        Color lit = new Color(1.12f, 1.13f, 1.13f, 1f), mistLit = Palette.Hex("#FBFAF6"), mistShade = Palette.Hex("#C2CDD6");
+        var mBody = VfFallsMat("VfFallsBody", texBody, lit, Color.white, 2.0f, 0.40f, 0.65f, false, 1f, 0f, 3001);
+        var mRopes = VfFallsMat("VfFallsRopes", texRopes, new Color(1.2f, 1.21f, 1.21f, 1f), Color.white, 1.6f, 0.42f, 0.65f, false, 1f, 0f, 3002);
+        var mLip = VfFallsMat("VfFallsLip", texBody, lit, Color.white, 2.0f, 0.40f, 0.65f, false, 1f, 0f, 3003);
+        var mFoam = VfFallsMat("VfRiverFoam", texFoam, new Color(1.05f, 1.06f, 1.05f, 1f), new Color(0.80f, 0.85f, 0.82f, 1f), 1f, 0.06f, 1f, true, 0.9f, 0f, 3000, 0f, 0.05f, 0.6f);
+        var mFog = VfFallsMat("VfGorgeFog", texFog, mistLit, mistShade, 1f, 0.006f, 1f, true, 0.62f, 14f, 3005, 0.004f, 0.12f, 0.85f);
+        var mFogFloor = VfFallsMat("VfGorgeFogFloor", texFog, mistLit, mistShade, 1f, 0f, 1f, true, 0.97f, 20f, 3004);
+        float[] dRows = { 0f, 2f, 5f, 10f, 18f, 28f, 40f, 52f, 64f, 76f, 88f, 98f };
+        float Fade(float y, float z) { float mt = VfMistTop(z); return VfS(mt - 25f, mt + 2f, y); }
+        Vector3 CurtP(int i, int j, float o0, float o1) { float z = Z(i), d = dRows[j]; return new Vector3(VfLipX(z) - o0 - o1 * d - VfChute(z) * d, VfLipY - d, z); }
+        VfSheet("Curtain Body", root, nz, dRows.Length, (i, j) => CurtP(i, j, 1.6f, 0.05f), (i, j) => new Vector2(Z(i) / 40f, dRows[j] / 105f), (i, j) => Vector2.right,
+            (i, j) =>
             {
-                int q = v.Count; float u0 = za / 125f, u1 = zb / 125f;
-                v.AddRange(new[] { new Vector3(x, b, zb), new Vector3(x, b, za), new Vector3(xt, top, za), new Vector3(xt, top, zb) });
-                uv.AddRange(new[] { new Vector2(u1, 0), new Vector2(u0, 0), new Vector2(u0, 1), new Vector2(u1, 1) });
-                t.AddRange(new[] { q, q + 2, q + 1, q, q + 3, q + 2 });
-            }
-            var mesh = new Mesh { name = $"VfCascade{layers}" }; mesh.SetVertices(v); mesh.SetUVs(0, uv); mesh.SetTriangles(t, 0); mesh.RecalculateNormals(); mesh.RecalculateBounds();
-            var go = new GameObject($"Cascade {layers}"); go.transform.SetParent(root);
-            go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, $"VfCascade{layers}");
-            var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = m; r.shadowCastingMode = ShadowCastingMode.Off;
-            var sc = go.AddComponent<ScrollUV>(); sc.tiling = new Vector2(1f, tileV[layers]); sc.speed = new Vector2(0f, scrollV[layers]);
-            layers++;
-        }
-        // T18: foam band at the lip: a bright churning strip over the top 16 m of every cataract, fading out downwards (vertex alpha)
+                // June water: separate streams with basalt between them near the lip, closing into one white wall lower down
+                float z = Z(i), w = VfWaterAt(z), d = dRows[j];
+                float a = w * (0.45f + 0.8f * VfN(z / 6f, 1.1f)) * (0.22f + 0.78f * VfS(0.30f, 0.44f, VfN(z / 3.1f, 8.8f)));
+                a = Mathf.Lerp(a, VfWaterBase(z) * 1.05f, VfS(14f, 70f, d) * 0.85f);
+                return new Color(1, 1, 1, Mathf.Clamp01(a * 1.2f) * Fade(VfLipY - d, z));
+            }, mBody);
+        VfSheet("Curtain Ropes", root, nz, dRows.Length, (i, j) => CurtP(i, j, 3.0f, 0.07f), (i, j) => new Vector2(Z(i) / 55f + 0.37f, dRows[j] / 105f), (i, j) => Vector2.right,
+            (i, j) => new Color(1, 1, 1, Mathf.Clamp01(Mathf.Pow(Mathf.Lerp(VfWaterAt(Z(i)), VfWaterBase(Z(i)), VfS(20f, 70f, dRows[j])), 1.4f) * (0.7f + 0.6f * VfN(Z(i) / 11f, 4.4f))) * Fade(VfLipY - dRows[j], Z(i)) * VfS(0f, 6f, dRows[j])), mRopes);
+        // lip roll-over: the river bends over the edge on a 3 m radius, bottle green -> olive-gold -> white (spec §3.3 layer 2)
+        Color cGreen = Palette.Hex("#4E6A55"), cGold = Palette.Hex("#8A8048"), cPale = Palette.Hex("#D2D4B4");
+        float[] la = { 0f, 25f, 50f, 72f, 90f };
+        Vector3 LipP(int i, int j)
         {
-            var v = new List<Vector3>(); var uv = new List<Vector2>(); var c = new List<Color>(); var t = new List<int>();
-            Color ct = Color.white, cb = new Color(1f, 1f, 1f, 0f);
-            foreach (var (za, zb) in cats)
-            {
-                int q = v.Count; float u0 = za / 60f, u1 = zb / 60f;
-                v.AddRange(new[] { new Vector3(VfTrenchX1 - 3.2f, top - 16f, zb), new Vector3(VfTrenchX1 - 3.2f, top - 16f, za), new Vector3(VfTrenchX1 - 0.2f, top + 0.6f, za), new Vector3(VfTrenchX1 - 0.2f, top + 0.6f, zb) });
-                uv.AddRange(new[] { new Vector2(u1, 0), new Vector2(u0, 0), new Vector2(u0, 1), new Vector2(u1, 1) });
-                c.AddRange(new[] { cb, cb, ct, ct });
-                t.AddRange(new[] { q, q + 2, q + 1, q, q + 3, q + 2 });
-            }
-            var mesh = new Mesh { name = "VfLipFoam" }; mesh.SetVertices(v); mesh.SetUVs(0, uv); mesh.SetColors(c); mesh.SetTriangles(t, 0); mesh.RecalculateNormals(); mesh.RecalculateBounds();
-            var go = new GameObject("Lip Foam Band"); go.transform.SetParent(root);
-            go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, "VfLipFoam");
-            var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = foamMat; r.shadowCastingMode = ShadowCastingMode.Off;
-            var sc = go.AddComponent<ScrollUV>(); sc.tiling = new Vector2(1f, 1.5f); sc.speed = new Vector2(0f, 0.9f);
+            float z = Z(i), lx = VfLipX(z);
+            if (j < 5) { float a = la[j] * Mathf.Deg2Rad; return new Vector3(lx - 1.9f + 3f * (1f - Mathf.Sin(a)), VfRiverY + 0.03f - 3f * (1f - Mathf.Cos(a)), z); }
+            float d = j == 5 ? 6f : 11f;
+            return new Vector3(lx - 1.9f - 0.05f * d - VfChute(z) * d, VfLipY - d, z);
         }
-        Box("Lip Foam", root, new Vector3(VfTrenchX1 + 2f, VfLipY + 0.4f, (z0 + z1) / 2f), Quaternion.identity, new Vector3(6f, 1.0f, z1 - z0), foam, false);
-        Box("Plunge Foam", root, new Vector3(VfTrenchX1 - 16f, bot + 0.3f, (z0 + z1) / 2f), Quaternion.identity, new Vector3(28f, 0.6f, z1 - z0), foam, false);
+        Color[] lc = { cGreen, Color.Lerp(cGreen, cGold, 0.6f), cGold, cGold, Color.Lerp(cGold, cPale, 0.4f), cPale, Color.white };
+        float[] lmix = { 0f, 0.03f, 0.1f, 0.2f, 0.35f, 0.7f, 1f }, lal = { 1f, 1f, 1f, 1f, 1f, 0.9f, 0f };
+        VfSheet("Lip Roll-over", root, nz, 7, LipP, (i, j) => new Vector2(Z(i) / 40f, Mathf.Max(0f, VfLipY - LipP(i, j).y) / 105f), (i, j) => new Vector2(lmix[j], 0f),
+            (i, j) => { var c = lc[j]; c.a = lal[j] * Mathf.Clamp01(VfWaterAt(Z(i)) * 1.7f); return c; }, mLip);
+        // white-water streaks start about 40 m before the lip and thicken to it
+        float[] fx = { 0f, 6f, 14f, 26f, 42f };
+        VfSheet("Lip Foam Streaks", root, nz, fx.Length, (i, j) => new Vector3(VfLipX(Z(i)) + 1.1f + fx[j], VfRiverY + 0.04f, Z(i)), (i, j) => new Vector2(Z(i) / 22f, (42f - fx[j]) / 34f), (i, j) => Vector2.right,
+            (i, j) => new Color(1, 1, 1, Mathf.Clamp01(VfWaterAt(Z(i)) * 1.5f) * (1f - fx[j] / 42f)), mFoam);
+        // gorge fill: 4 stacked fog sheets + an almost opaque floor, from rim to lip, thinning into the gap (soft depth fade at the walls)
+        float FZ(int i) => Mathf.Lerp(VfGorgeZ0 - 4f, VfGorgeZ1 + 4f, i / 96f);
+        for (int k = 0; k < 5; k++)
+        {
+            int kk = k; bool floor = k == 4;
+            Vector3 FogP(int i, int j)
+            {
+                float z = FZ(i), t = j / 6f, x0 = VfRimX(z) - 3f - 50f * VfWin(z, -VfOutletZ, VfOutletZ, 14f), x1 = VfLipX(z) + 3f;
+                return new Vector3(Mathf.Lerp(x0, x1, t), VfMistTop(z) - kk * 10f - (floor ? 6f : 0f) + 3f * Mathf.Sin(z / 60f + kk * 1.7f + t * 2f), z);
+            }
+            VfSheet($"Gorge Fog {k}", root, 97, 7, FogP, (i, j) => { var p = FogP(i, j); float sc = (1f + 0.3f * kk) / 150f; return new Vector2(p.x * sc + 0.31f * kk, p.z * sc + 0.17f * kk); },
+                (i, j) => new Vector2(floor ? 0f : 1f, 0f),
+                (i, j) =>
+                {
+                    float z = FZ(i), t = j / 6f;
+                    Color c = floor ? mistShade * 0.96f : kk == 0 ? Color.white : Color.Lerp(mistShade, Color.white, 0.55f);
+                    c.a = (0.55f + 0.45f * VfS(0f, 0.3f, t)) * Mathf.Lerp(1f, VfS(0.12f, 0.6f, t), VfWin(z, -VfOutletZ, VfOutletZ, 14f));
+                    return c;
+                }, floor ? mFogFloor : mFog);
+        }
 
         var soft = Tex("VfMistTex", 32, 32, (x, y) =>
         {
@@ -3968,7 +4383,7 @@ public static class BuildScene
             float a = Mathf.Clamp01(1f - d); a = a * a * (0.85f + 0.15f * Mathf.PerlinNoise(x * 0.3f, y * 0.3f));
             return new Color(1, 1, 1, a);
         });
-        var mistMat = VfFx("VfMist", Palette.WithAlpha(Palette.VicFalls.Spray, 1f), soft);
+        var mistMat = VfFx("VfMist", Palette.WithAlpha(mistLit, 1f), soft); mistMat.renderQueue = 3010; EditorUtility.SetDirty(mistMat); AssetDatabase.SaveAssetIfDirty(mistMat);
         ParticleSystem Mist(string name, Vector3 pos, Vector3 box, float rate, Vector2 life, Vector2 size, Vector2 vy, float vx, float alpha, int max, float maxScreen)
         {
             var go = new GameObject(name); go.transform.SetParent(root); go.transform.position = pos;
@@ -3978,7 +4393,7 @@ public static class BuildScene
             main.startLifetime = new ParticleSystem.MinMaxCurve(life.x, life.y);
             main.startSpeed = 0f; main.startSize = new ParticleSystem.MinMaxCurve(size.x, size.y);
             main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
-            main.startColor = Palette.WithAlpha(Palette.VicFalls.Spray, alpha);
+            main.startColor = Palette.WithAlpha(mistLit, alpha);
             main.simulationSpace = ParticleSystemSimulationSpace.World; main.maxParticles = max; main.playOnAwake = true;
             var em = ps.emission; em.rateOverTime = rate;
             var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = box;
@@ -3994,40 +4409,15 @@ public static class BuildScene
             pr.shadowCastingMode = ShadowCastingMode.Off; pr.receiveShadows = false;
             return ps;
         }
-        // the smoke that thunders: a column rising well above the plateau, visible from the whole circuit
-        Mist("Spray Column", new Vector3(VfTrenchX1 - 30f, VfLipY + 25f, 10f), new Vector3(40f, 20f, z1 - z0 - 80f), 10f, new Vector2(18f, 24f), new Vector2(50f, 95f), new Vector2(8f, 13f), -0.8f, 0.45f, 300, 1.2f);
-        // T18: denser spray cloud boiling up from the plunge pool (was 6/s, max 90) + a faster rising burst right at the curtain foot
-        Mist("Plunge Mist", new Vector3(VfTrenchX1 - 20f, bot + 6f, 10f), new Vector3(30f, 6f, z1 - z0), 16f, new Vector2(8f, 12f), new Vector2(30f, 52f), new Vector2(3f, 7f), -1f, 0.45f, 220, 0.8f);
-        Mist("Plunge Burst", new Vector3(VfTrenchX1 - 7f, bot + 3f, 10f), new Vector3(8f, 3f, z1 - z0 - 20f), 28f, new Vector2(4f, 6f), new Vector2(12f, 22f), new Vector2(7f, 13f), -1.5f, 0.5f, 190, 0.6f);
-        // falling white water off the lip (motion on the curtain)
-        Mist("Cascade Spray", new Vector3(VfTrenchX1 - 4f, VfLipY - 10f, 10f), new Vector3(4f, 8f, z1 - z0 - 20f), 34f, new Vector2(3.5f, 5f), new Vector2(7f, 13f), new Vector2(-26f, -20f), -1.5f, 0.3f, 200, 0.8f);
-        // low drift over the rim and the rainforest strip
-        Mist("Rim Drift", new Vector3(VfTrenchX0 - 10f, 2f, 40f), new Vector3(40f, 4f, 700f), 3.5f, new Vector2(14f, 20f), new Vector2(18f, 30f), new Vector2(0.3f, 1.5f), -1.8f, 0.14f, 90, 0.6f);
-
-        // rainbow through the spray: 7 translucent bands on a half annulus facing the track (west)
-        {
-            Color[] bands = { Palette.VicFalls.FlameLily, Palette.KenteOrange, Palette.Accent, Palette.ZimGreen, Palette.FallsBlue, Palette.AiIndigo, Palette.Jacaranda };
-            var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
-            Vector3 ctr = new Vector3(VfTrenchX0 + 30f, -40f, 90f);
-            float r0 = 140f, bw = 4.5f; int seg = 48;
-            for (int b = 0; b < bands.Length; b++)
-            {
-                float ri = r0 - b * bw, ro = ri + bw; int s0 = v.Count;
-                for (int k = 0; k <= seg; k++)
-                {
-                    float a = Mathf.PI * k / seg; Vector3 dir = new Vector3(0, Mathf.Sin(a), Mathf.Cos(a));
-                    float fade = Mathf.Clamp01(Mathf.Sin(a) * 2.2f);
-                    Color cc = Palette.WithAlpha(bands[b], 0.2f * fade);
-                    v.Add(ctr + dir * ri); v.Add(ctr + dir * ro); c.Add(cc); c.Add(cc);
-                    if (k < seg) { int q = s0 + k * 2; t.AddRange(new[] { q, q + 1, q + 2, q + 1, q + 3, q + 2 }); }
-                }
-            }
-            var mesh = new Mesh { name = "VfRainbow" }; mesh.SetVertices(v); mesh.SetColors(c); mesh.SetTriangles(t, 0); mesh.RecalculateNormals(); mesh.RecalculateBounds();
-            var go = new GameObject("Rainbow"); go.transform.SetParent(root);
-            go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, "VfRainbow");
-            var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = VfFx("VfRainbowMat", new Color(1.2f, 1.2f, 1.2f, 1f), null); mr.shadowCastingMode = ShadowCastingMode.Off;
-        }
-        log.AppendLine($"falls: cascade {z1 - z0:F0} m wide x {top - bot:F0} m ({cats.Count} cataracts, {layers} layers), spray column + cascade spray + plunge burst + rim drift particles (max ~1000), scrolling streak curtains + lip foam band, rainbow 7 bands r {140:F0} m");
+        float zc = (VfGorgeZ0 + VfGorgeZ1) / 2f, zl = VfGorgeZ1 - VfGorgeZ0;
+        // gorge fill billows (<= 120 alive) churning up through the fog sheets; the veil falling off the lip (kept from T18)
+        Mist("Gorge Fill", new Vector3(676f, -64f, zc), new Vector3(70f, 12f, zl - 70f), 10f, new Vector2(9f, 12f), new Vector2(38f, 64f), new Vector2(2f, 4f), -1.0f, 0.4f, 120, 1.0f);
+        Mist("Cascade Spray", new Vector3(VfTrenchX1 - 5f, VfLipY - 14f, zc), new Vector3(5f, 10f, zl - 70f), 18f, new Vector2(3.5f, 5f), new Vector2(7f, 13f), new Vector2(-26f, -20f), -1.5f, 0.3f, 90, 0.8f);
+        // INTERIM (B04b replaces both, spec §3.5): a modest column above the lip and the thin drift over the rim road
+        Mist("Spray Column", new Vector3(712f, 12f, 70f), new Vector3(40f, 14f, 640f), 3.6f, new Vector2(14f, 18f), new Vector2(50f, 80f), new Vector2(5f, 8f), -1.2f, 0.16f, 60, 1.2f);
+        Mist("Rim Drift", new Vector3(606f, 2f, 150f), new Vector3(30f, 4f, 600f), 1.6f, new Vector2(14f, 20f), new Vector2(18f, 30f), new Vector2(0.3f, 1.5f), -1.8f, 0.12f, 30, 0.6f);
+        int water = 0; for (int i = 0; i < nz; i++) if (VfWaterAt(Z(i)) > 0.2f) water++;
+        log.AppendLine($"falls: curtain z {zA:F0}..{zB:F0} ({zB - zA:F0} m, {100f * water / nz:F0} % water) in {VfWaterSpans.Length} water spans with {VfButtresses.Length} buttresses, lip y {VfLipY}, layers body + ropes + lip roll-over + veil; lip foam streaks; gorge fill 4 fog sheets + floor at {VfMistTop(200f):F0}/{VfMistTop(470f):F0} m; particles max 300 (gorge fill 120, veil 90, interim column 60, drift 30); no hoop rainbow (B04b), no foam boxes");
     }
 
     static void VfDress(List<Vector3> center, List<Vector3> tan, List<float> arc, float L,
@@ -4153,6 +4543,7 @@ public static class BuildScene
         // rainforest: the strip between the straight and the trench rim, the rim road, the forest and the hairpin
         System.Action<Vector3, bool> rain = (p, near) =>
         {
+            if (p.x > 598f || (p.x > 555f && p.z > 462f)) return;   // B04a rim windows (spec §3.9): nothing between the road and the edge, nor outside the hairpin
             double r = rng.NextDouble();
             if (r < 0.3 && p3palms < 40 && Fits(p, near ? 3.2f : 4.5f) && P3(near ? "palm_date" : "palm_coconut", p, Rnd(0.85f, 1.15f), "Rainforest", near ? "date palm (model)" : "coconut palm (model)") != null) { p3palms++; return; }
             if (r < 0.3) { float h = Rnd(9f, 15f); Put("Rainforest", near ? "Palms" : "Palms Far", "palm", p, 2.5f, near, () => Palm(h)); }
@@ -4161,9 +4552,48 @@ public static class BuildScene
         };
         Scatter("Rainforest", 2068f, 2580f, 5.5f, 0f, 45f, 0, rain);
         Scatter("Rainforest", 2068f, 2580f, 9f, 45f, 110f, 0, rain);
-        Scatter("Rainforest", 2571f, L + 185f, 6f, 0f, 30f, -1, rain);   // straight, trench side (gorge check trims it at the rim)
         Scatter("Rainforest", 2571f, L + 185f, 9f, 0f, 60f, 1, rain);
-        Scatter("Rainforest", 410f, 640f, 7f, 0f, 30f, -1, rain);
+        // B04a rim clumps C1 / C2 (spec §3.9): a tight evergreen clump on each promontory frames the view windows
+        foreach (float zc in new[] { 315f, 150f })
+            for (int k = 0; k < 7; k++)
+            {
+                float z = zc + (k - 3) * 3.6f + Rnd(-1f, 1f), h = Rnd(9f, 13f);
+                var p = new Vector3(VfRimX(z) - (k % 2 == 0 ? 6.5f : 10.5f), 0, z);
+                if (k % 3 == 0) Put("Rainforest", "Canopy", "ebony (rim clump)", p, 2.2f, true, () => Ebony(h + 2f));
+                else if (k % 3 == 1) Put("Rainforest", "Palms", "palm (rim clump)", p, 2.2f, true, () => Palm(h - 1f));
+                else Put("Rainforest", "Canopy", "waterberry/fig (rim clump)", p, 3.0f, true, () => Broadleaf(true, h - 2f));
+            }
+        // B04a: riverine trees on the islands above the falls (primitives; B08 swaps in date palm / waterberry / fan palm models)
+        {
+            var ig = MbBegin("Zambezi Islands", "Riverine", false, exempt: true); ig.gorgeOk = true;
+            int trees = 0;
+            foreach (var isl in vfIslands)
+            {
+                if (isl.kind == 3) continue;
+                int cnt = isl.kind == 1 ? 34 : isl.kind == 2 ? 12 : Mathf.Clamp(Mathf.RoundToInt(isl.len * isl.wid / 260f), 3, 22);
+                for (int k = 0; k < cnt; k++)
+                {
+                    float a = Rnd(0f, Mathf.PI * 2f), rr = Mathf.Sqrt(Rnd(0f, 1f)) * 0.72f;
+                    Vector3 p = isl.c + new Vector3(Mathf.Cos(a) * isl.len / 2f * rr, isl.h * 0.6f, Mathf.Sin(a) * isl.wid / 2f * rr);
+                    if (p.x < VfLipX(p.z) + 7f) continue;
+                    mbCur = ig; mbM = Matrix4x4.TRS(p, Quaternion.Euler(0, Rnd(0, 360), 0), Vector3.one);
+                    double r = rng.NextDouble();
+                    if (r < (isl.kind == 1 ? 0.2 : 0.42)) Palm(Rnd(7f, 11f));
+                    else if (r < 0.55 && isl.kind != 1) Palm(Rnd(15f, 20f));   // tall fan palms: exclamation marks on the skyline
+                    else Broadleaf(rng.NextDouble() < 0.5, isl.kind == 1 ? Rnd(11f, 17f) : Rnd(7f, 12f));
+                    mbM = Matrix4x4.identity; trees++;
+                }
+            }
+            for (int sgn = -1; sgn <= 1; sgn += 2)   // the banks at both ends of the lip
+                for (float x = 742f; x < 900f; x += Rnd(3.5f, 7f))
+                {
+                    float zb = sgn > 0 ? 492f + 0.27f * (x - VfTrenchX1) : -412f - 0.25f * (x - VfTrenchX1);
+                    mbCur = ig; mbM = Matrix4x4.TRS(new Vector3(x, 0f, zb + sgn * Rnd(6f, 26f)), Quaternion.Euler(0, Rnd(0, 360), 0), Vector3.one);
+                    if (rng.NextDouble() < 0.3) Palm(Rnd(7f, 11f)); else Broadleaf(rng.NextDouble() < 0.5, Rnd(8f, 14f));
+                    mbM = Matrix4x4.identity; trees++;
+                }
+            MbCount("Zambezi Islands", "riverine trees (primitive)", trees);
+        }
         // flame lilies on the rainforest floor (low, small)
         for (int k = 0; k < 120; k++)
         {
@@ -4202,7 +4632,7 @@ public static class BuildScene
             log.AppendLine($"Big Tree at ({bt.x:F0},{bt.z:F0}), clear {Clear(bt):F1} m");
         }
         // basalt boulders along the gorge rims (on the plateau side of the edge)
-        for (int k = 0; k < 40; k++)
+        for (int k = 25; k < 40; k++)   // B04a: the First Gorge rim stays clear (windows); A031 (B04b) places the modelled boulders
         {
             Vector3 p = k < 25 ? new Vector3(VfTrenchX0 - Rnd(4f, 9f), 0, Rnd(-700f, 700f)) : new Vector3(Rnd(VfOutletX0, VfTrenchX0 - 10f), 0, (k % 2 == 0 ? 1 : -1) * (VfOutletZ + Rnd(4f, 9f)));
             float sz = Rnd(2f, 5f);
@@ -4363,11 +4793,11 @@ public static class BuildScene
 
     static void VfLighting()
     {
-        var sunGo = new GameObject("Sun (Victoria Falls, April 09:30, humid)");
+        var sunGo = new GameObject("Sun (Victoria Falls, June 16:15, clear dry season)");
         var sun = sunGo.AddComponent<Light>();
-        sun.type = LightType.Directional; sun.color = Palette.VicFalls.SunLight; sun.intensity = 1.2f;
-        sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.65f;
-        sunGo.transform.rotation = Quaternion.Euler(50f, -140f, 0f);
+        sun.type = LightType.Directional; sun.color = Palette.VicFalls.SunLight; sun.intensity = 1.35f;
+        sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.75f;
+        sunGo.transform.rotation = Quaternion.Euler(20f, 180f, 0f);   // B04a (spec §3.8): late afternoon, dead astern on the Rim Straight (light travels toward -z)
         var sky = new Material(Shader.Find("Skybox/Procedural")) { name = "VicFallsSky" };
         sky.SetColor("_SkyTint", Color.Lerp(Palette.VicFalls.SkyTop, Palette.VicFalls.Haze, 0.45f));
         sky.SetColor("_GroundColor", Palette.VicFalls.Rainforest);
@@ -6978,6 +7408,10 @@ public static class HDVisuals
             D("VfForestFloor", "laterite_red", 26f, 26f, albedo: 0.6f),
             D("VfCurb", "kerb_painted_concrete", 1f, 1f, normal: 0.6f),
             DF("VfBasaltLong", "basalt_dark_rock", 10f, 8f),
+            // B04a (A025/A028): the HD basalt on real cliff geometry with metre UVs, tinted warm brown-black (spec §3.2)
+            new Surf { mat = "VfBasaltCliff", set = "basalt_dark_rock", mode = Mode.Base, vTile = 0f, tileMul = 4f, smoothFromMap = false, smooth = 0.15f, normal = 0.8f },
+            new Surf { mat = "VfBasaltCliffWet", set = "basalt_dark_rock", mode = Mode.Base, vTile = 0f, tileMul = 4f, smoothFromMap = false, smooth = 0.4f, normal = 0.7f },
+            new Surf { mat = "VfRimRock", set = "basalt_dark_rock", mode = Mode.Base, vTile = 0f, tileMul = 2f, smoothFromMap = false, smooth = 0.3f, normal = 1f },
             DF("VfBasaltShort", "basalt_dark_rock", 10f, 8f),
             DF("VfBasaltWet", "basalt_dark_rock", 10f, 8f, normal: 0.8f),
             DF("VfStoneWall", "basalt_dark_rock", 2f, 4f),
@@ -7127,7 +7561,8 @@ public static class HDVisuals
         // at 38 (HDRI sun 47.4 behind thin cloud); safari_sunset = hazy bushveld low sun for Victoria Falls, game pitch 15 + warm key.
         ["savanna"]  = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 1.2f, sunColour = new Color(1f, 0.97f, 0.92f) },
         ["mbare"]    = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 1.2f, sunColour = new Color(1f, 0.97f, 0.92f), sunBlend = 0.2f },
-        ["vicfalls"] = new Sky { hdri = "safari_sunset_2k.hdr",   sunU = 0.6021f, sunElev = 4.0f, exposure = 0.7f, sunColour = new Color(1f, 0.84f, 0.64f), sunBlend = 0.45f, matchElevation = false, sunPitch = 24f },
+        // B04a (A010, F9): clear deep-blue dry-season sky, sun 18.5 deg; no near-field trees (R1 "Never" item with safari_sunset). The lower half is mirrored sky: the scene covers the horizon.
+        ["vicfalls"] = new Sky { hdri = "syferfontein_18d_clear_puresky_2k.hdr", sunU = 0.5994f, sunElev = 18.5f, exposure = 1.0f, sunColour = new Color(1f, 0.94f, 0.84f), sunBlend = 0.5f, matchElevation = false, sunPitch = 20f },
         ["capetown"] = new Sky { hdri = "aristea_wreck_2k.hdr",   sunU = 0.6243f, sunElev = 47.4f, exposure = 0.95f, sunColour = new Color(1f, 0.98f, 0.96f), matchElevation = false, sunPitch = 38f },   // B03: 1.3 blew the sunward half white (R1)
         // optional golden-hour variant (sun 4° above the horizon: only with a low key light, e.g. an evening event)
         ["savanna_golden"] = new Sky { hdri = "plains_sunset_2k.hdr", sunU = 0.6024f, sunElev = 4.0f, exposure = 0.35f, sunColour = new Color(1f, 0.53f, 0.18f), sunBlend = 0.5f },
@@ -7628,6 +8063,7 @@ public sealed class Sv2GroundSettings
     public System.Func<Vector3, bool> hole;           // true = no ground here (gorges, sea); triangles are dropped
     public System.Func<Vector3, float> baseHeight;    // far-field datum (default 0): e.g. Victoria Falls' raised East Lip
     public System.Func<Vector3, float> reliefMul;     // N2: 0..1 multiplier on relief/rim/extra (pinned props, hole edges, kept-flat floors)
+    public System.Func<Vector3, float> rimMul;        // B04a: 0..1 multiplier on the edge rim only (Victoria Falls: no ridge behind the river)
 
     // --- colour masks ---
     public float wearWidth = 10f;            // dirt/wear band width beyond the barrier
@@ -7698,7 +8134,7 @@ public sealed class Sv2Ground
         }
         float rd = Vector2.Distance(new Vector2(p.x, p.z), s.centre);
         float rimT = Smooth(s.rimStart, s.size * 0.5f, rd);
-        y += rimT * mul * s.rimHeight * (0.6f + 0.8f * Fbm(p.x, p.z, off3, 160f, 2, 0.3f));
+        y += rimT * mul * (s.rimMul != null ? s.rimMul(p) : 1f) * s.rimHeight * (0.6f + 0.8f * Fbm(p.x, p.z, off3, 160f, 2, 0.3f));
         if (s.extraHeight != null) y += mul * s.extraHeight(p) * Smooth(s.flatBeyond, s.flatBeyond + s.blend * 0.5f, beyond);
         return y;
     }
@@ -7900,13 +8336,15 @@ public static class SceneryV2
             case "vicfalls": return new Cfg
             {
                 g = new Sv2GroundSettings { centre = Vector2.zero, size = 2000f, amp = 3f, wavelength = 240f, flatBeyond = 3f, blend = 40f, rimStart = 640f, rimHeight = 35f,
-                                            vegCover = 0.6f, vegScale = 80f, wearWidth = 8f, seed = 1855 },
+                                            vegCover = 0.6f, vegScale = 80f, wearWidth = 8f, seed = 1855,
+                                            // B04a (spec §3.4): no 35 m ridge behind the falls; beyond the river there is only a low tree line
+                                            rimMul = p => 1f - Mathf.SmoothStep(0f, 1f, (p.x - 560f) / 160f) * (1f - Mathf.SmoothStep(0f, 1f, (Mathf.Abs(p.z - 45f) - 500f) / 200f)) },
                 pal = new Sv2GroundPalette { soil = Hex("#A65A35"), soilAlt = Hex("#7C8A3F"), vegetation = Hex("#6B7240"), wear = Hex("#7A4630"), rock = Hex("#3B3A3C"), macroTint = 0.08f },
-                detailSet = "grass_dry", oldGround = new[] { "Plateau North", "Plateau South", "Plateau West", "East Lip" }, conform = true,
+                detailSet = "grass_dry", oldGround = new[] { "Plateau North", "Plateau West" }, conform = true,
                 keepFlat = new[] { "Rainforest Floor", "Rim Floor South" },
-                skipRoots = new[] { "Gorges (Batoka basalt)", "Mosi-oa-Tunya (the falls)", "Zambezi Bridge", "Gorge Rim" },
+                skipRoots = new[] { "Gorges (Batoka basalt)", "Mosi-oa-Tunya (the falls)", "Zambezi Bridge", "Gorge Rim", "Zambezi Islands" },
                 pinNames = new[] { "Hotel", "Border Booths", "Steel", "Basalt Boulders" },
-                fog = Hex("#E6DCCB"), fogDensity = 0.0006f, grassKeys = new[] { "grass_green", "grass_mid" }
+                fog = Hex("#B7C7D3"), fogDensity = 0.0006f, grassKeys = new[] { "grass_green", "grass_mid" }   // B04a: light blue-grey (spec §3.5); cream fog erased the plume against the clear sky
             };
             case "capetown": return new Cfg
             {
