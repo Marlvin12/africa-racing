@@ -82,7 +82,8 @@ public static class BuildScene
         var matSavanna = Mat("Savanna", Palette.Savanna, savTex, new Vector2(120, 120), 0.05f);
         var matSavVerge = Mat("SavannaVerge", Palette.Savanna, savTex, new Vector2(1f / 15f, 1f / 15f), 0.05f);   // same 15 m tile as the ground plane
         var matCurb    = Mat("Curb",    Color.white, Tex("CurbTex", 2, 2, (x, y) => y == 0 ? Palette.Road : Palette.CarSecondary, point: true), new Vector2(1f, 1f / 8f), 0.2f);
-        var matBarrier = Mat("Barrier", Color.white, Tex("BarrierTex", 2, 2, (x, y) => y == 0 ? Palette.Accent : Palette.Shadow, point: true), Vector2.one, 0.25f);
+        // B02 A008: sun-faded red/white blocks (was purple/black); 3 m blocks along the wall (v = dist / 6 m), HD adds precast grain
+        var matBarrier = Mat("Barrier", Color.white, Tex("BarrierTex", 2, 2, (x, y) => y == 0 ? Palette.Hex("#B5432F") : Palette.Hex("#E4DED2"), point: true), Vector2.one, 0.25f);
         var matPole    = Mat("Pole",    Palette.CarSecondary, null, Vector2.one, 0.3f);
         var matBanner  = Mat("Banner",  Palette.Accent, null, Vector2.one, 0.3f, emissive: true);
         var matChecker = Mat("Checker", Color.white, Tex("CheckerTex", 8, 2, (x, y) => ((x + y) % 2 == 0) ? Palette.CarSecondary : Palette.Shadow, point: true), Vector2.one, 0.3f);
@@ -138,6 +139,8 @@ public static class BuildScene
         // Start line painted across the road
         {
             RoadDecals.Flat("Start Line", cpRoot, center[0] + Vector3.up * 0.05f, tangents[0], new Vector2(RoadWidth, 1.2f), StartLineDecal("Sv", Palette.CarSecondary, Palette.Shadow));
+            float gh = RoadWidth / 2 + CurbWidth + RunOff + 0.9f;
+            StartGantryRig("Sv", cpRoot, center[0], tangents[0], gh, gh, Mat("SvGantry", Palette.ZimBlack, null, Vector2.one, 0.3f), Mat("SvStartPod", Palette.ZimRed, null, Vector2.one, 0.5f), null, 0);
         }
 
         // ---------- scenery ----------
@@ -644,6 +647,97 @@ public static class BuildScene
         return barrierPm;
     }
 
+    // B02 A013: checkpoint gates keep only the trigger (no cylinder poles or plank over the road); the start gantry carries the S/F visual.
+    public static bool GateVisuals = false;
+    const string BannerDir = "Assets/SunscarRun/Art/Textures/Banners/";
+    static readonly string[] SponsorAds = { "sponsor_kweza_tyres_2048x512.png", "sponsor_dustline_motor_oil_2048x512.png", "sponsor_tsunga_energy_2048x512.png" };
+
+    static Material BannerMat(string name, string file, bool flipV = false)
+    {
+        string tp = BannerDir + file;
+        AssetDatabase.ImportAsset(tp, ImportAssetOptions.ForceSynchronousImport);
+        var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(tp) ?? throw new System.Exception("missing banner " + tp);
+        var ti = (TextureImporter)AssetImporter.GetAtPath(tp);
+        if (ti.maxTextureSize != 2048 || ti.wrapMode != TextureWrapMode.Clamp || ti.anisoLevel != 4)
+        { ti.maxTextureSize = 2048; ti.wrapMode = TextureWrapMode.Clamp; ti.anisoLevel = 4; ti.SaveAndReimport(); }
+        var m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = name };
+        m.SetTexture("_BaseMap", tex); m.SetColor("_BaseColor", new Color(0.92f, 0.92f, 0.92f));
+        m.SetFloat("_Smoothness", 0.22f); m.SetFloat("_Metallic", 0f);
+        if (flipV) { m.SetTextureScale("_BaseMap", new Vector2(1f, -1f)); m.SetTextureOffset("_BaseMap", new Vector2(0f, 1f)); }   // the glb sign UVs run top-down
+        string path = $"{gen}/Materials/{name}.mat";
+        AssetDatabase.DeleteAsset(path); AssetDatabase.CreateAsset(m, path);
+        return m;
+    }
+
+    // B02 A014/A017: shared start gantry = the race_starting_line truss model (as Mbare) with 5 light pods; the START sign can
+    // carry a printed event banner (startBanner, 6.2:1) and the two ad panels get fictional sponsor prints (F7a). Box fallback
+    // when the model is not imported. No floating TMP.
+    static void StartGantryRig(string prefix, Transform cpRoot, Vector3 c0, Vector3 t0, float pl, float pr, Material matGantry, Material matPod, string startBanner, int adSeed)
+    {
+        var rot = Quaternion.LookRotation(t0);
+        Vector3 r = Vector3.Cross(Vector3.up, t0).normalized;
+        Vector3 g0 = c0 + t0 * 3f;
+        var gantry = new GameObject("Start Gantry").transform; gantry.SetParent(cpRoot);
+        Box("Gantry Post L", gantry, g0 - r * pl + Vector3.up * 4.25f, rot, new Vector3(0.8f, 8.5f, 0.8f), matGantry);
+        Box("Gantry Post R", gantry, g0 + r * pr + Vector3.up * 4.25f, rot, new Vector3(0.8f, 8.5f, 0.8f), matGantry);
+        Box("Gantry Beam", gantry, g0 + r * (pr - pl) / 2f + Vector3.up * 8.2f, rot, new Vector3(pl + pr + 0.8f, 0.9f, 0.9f), matGantry);
+        float podY = 7.3f; Vector3 podBack = t0 * 0.3f;
+        if (UseModel("start_gantry"))
+        {
+            float span = pl + pr + 2f;
+            var gm = SceneryAssets.Place("start_gantry", g0 + r * (pr - pl) / 2f, rot.eulerAngles.y, span / 20f, gantry);
+            if (gm)
+            {
+                foreach (var nm in new[] { "Gantry Post L", "Gantry Post R", "Gantry Beam" }) { var t = gantry.Find(nm); if (t) Object.DestroyImmediate(t.gameObject); }
+                var gb = gm.GetComponentsInChildren<Renderer>().Select(x => x.bounds).Aggregate((a, c) => { a.Encapsulate(c); return a; });
+                podY = gb.max.y * 0.70f; podBack = t0 * (gb.extents.z + 0.3f);
+                int ads = 0;
+                var adBoxes = new List<(Bounds b, Material m)>(); Bounds? signB = null;
+                foreach (var mr in gm.GetComponentsInChildren<MeshRenderer>())
+                {
+                    var ms = mr.sharedMaterials; var mesh = mr.GetComponent<MeshFilter>().sharedMesh;
+                    Bounds WB(int i) { var lb = mesh.GetSubMesh(i).bounds; var wb = new Bounds(mr.transform.TransformPoint(lb.center), Vector3.zero);
+                        for (int k = 0; k < 8; k++) wb.Encapsulate(mr.transform.TransformPoint(lb.center + Vector3.Scale(lb.extents, new Vector3((k & 1) == 0 ? -1 : 1, (k & 2) == 0 ? -1 : 1, (k & 4) == 0 ? -1 : 1)))); return wb; }
+                    for (int i = 0; i < ms.Length && i < mesh.subMeshCount; i++)
+                    {
+                        string n = ms[i] ? ms[i].name : "";
+                        if (n.StartsWith("Ad_1")) { ms[i] = BannerMat(prefix + "GantryAd1", SponsorAds[adSeed % 3], true); adBoxes.Add((WB(i), ms[i])); ads++; }
+                        else if (n.StartsWith("Ad_2")) { ms[i] = BannerMat(prefix + "GantryAd2", SponsorAds[(adSeed + 1) % 3], true); adBoxes.Add((WB(i), ms[i])); ads++; }
+                        else if (n.StartsWith("Start_Texture")) signB = WB(i);
+                    }
+                    mr.sharedMaterials = ms;
+                }
+                if (signB.HasValue && startBanner != null)
+                {   // event banner over the START sign, on the approach face (upright Unity quad UVs)
+                    var sb2 = signB.Value; float dz = Mathf.Abs(Vector3.Dot(sb2.extents, t0));
+                    var q = GameObject.CreatePrimitive(PrimitiveType.Quad); Object.DestroyImmediate(q.GetComponent<Collider>());
+                    q.name = "Event Banner"; q.transform.SetParent(gantry, true);
+                    q.transform.SetPositionAndRotation(sb2.center - t0 * (dz + 0.04f), Quaternion.LookRotation(t0));
+                    q.transform.localScale = new Vector3(Mathf.Abs(Vector3.Dot(sb2.size, r)), sb2.size.y, 1f);
+                    q.GetComponent<Renderer>().sharedMaterial = BannerMat(prefix + "GantryStart", startBanner); ads++;
+                }
+                // the model's two ad panels face away from the grid: mirror them onto the approach face (Unity quads, upright UVs)
+                if (signB.HasValue)
+                    foreach (var (ab, am) in adBoxes)
+                    {
+                        float d = Vector3.Dot(ab.center - signB.Value.center, t0);
+                        float w = Mathf.Abs(Vector3.Dot(ab.size, r)), h = ab.size.y;
+                        var q = GameObject.CreatePrimitive(PrimitiveType.Quad); Object.DestroyImmediate(q.GetComponent<Collider>());
+                        q.name = "Sponsor Panel"; q.transform.SetParent(gantry, true);
+                        q.transform.SetPositionAndRotation(ab.center - t0 * (2f * d + Mathf.Sign(d) * 0.03f), Quaternion.LookRotation(t0));
+                        q.transform.localScale = new Vector3(Mathf.Max(w, 0.5f), Mathf.Max(h, 0.3f), 1f);
+                        var qm = new Material(am) { name = am.name + "Front" };
+                        qm.SetTextureScale("_BaseMap", Vector2.one); qm.SetTextureOffset("_BaseMap", Vector2.zero);
+                        string qp = $"{gen}/Materials/{qm.name}.mat"; AssetDatabase.DeleteAsset(qp); AssetDatabase.CreateAsset(qm, qp);
+                        q.GetComponent<Renderer>().sharedMaterial = qm; ads++;
+                    }
+                log.AppendLine($"start gantry model: span {span:F1} m, height {gb.size.y:F1} m, light pods at {podY:F1} m, {ads} printed panels");
+            }
+        }
+        for (int k = 0; k < 5; k++)
+            Box($"Start Light {k + 1}", gantry, g0 + r * ((k - 2) * 1.3f) + Vector3.up * podY - podBack, rot, new Vector3(0.8f, 0.8f, 0.5f), matPod, false);
+    }
+
     // poleL/poleR: pole distance left/right of the centreline; the trigger spans trigWidth centred at trigCx (+ = right).
     static Checkpoint Gate(int index, Vector3 pos, Vector3 tan, Material banner, Material pole, Transform parent,
                            float poleL, float poleR, float trigWidth, float trigCx, bool noPoleColliders)
@@ -651,6 +745,16 @@ public static class BuildScene
         var root = new GameObject(index == 0 ? "Checkpoint 0 (Start-Finish)" : $"Checkpoint {index}");
         root.transform.SetParent(parent);
         root.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(tan));
+        if (!GateVisuals)
+        {
+            var tg = root.AddComponent<BoxCollider>();
+            tg.isTrigger = true; tg.center = new Vector3(trigCx, 2.5f, 0); tg.size = new Vector3(trigWidth, 5f, 3f);
+            var rs = new GameObject("Respawn").transform;
+            rs.SetParent(root.transform, false); rs.localPosition = new Vector3(0, 0.3f, 4f);
+            var c = root.AddComponent<Checkpoint>();
+            c.index = index; c.banners = new Renderer[0]; c.respawnPoint = rs;
+            return c;
+        }
         foreach (int s in new[] { -1, 1 })
         {
             var p = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -2087,26 +2191,7 @@ public static class BuildScene
             RoadDecals.Flat("Start Line", cpRoot, center[0] + Vector3.up * 0.05f, tangents[0], new Vector2(hw[0] * 2f, 1.2f),
                 DecalMat("MbStartLineDecal", Tex("MbStartLineTex", 8 * 16, 2 * 16, (x, y) => ((x / 16 + y / 16) % 2 == 0) ? Palette.Mbare.LanePaint : Palette.ZimBlack)));
             float pl = WallFace(0, -1) + MbWallThick + 2.2f, pr = WallFace(0, 1) + MbWallThick + 2.2f;
-            Vector3 g0 = center[0] + tangents[0] * 3f;
-            var gantry = new GameObject("Start Gantry").transform; gantry.SetParent(cpRoot);
-            Box("Gantry Post L", gantry, g0 - r * pl + Vector3.up * 4.25f, rot, new Vector3(0.8f, 8.5f, 0.8f), matGantry);
-            Box("Gantry Post R", gantry, g0 + r * pr + Vector3.up * 4.25f, rot, new Vector3(0.8f, 8.5f, 0.8f), matGantry);
-            Box("Gantry Beam", gantry, g0 + r * (pr - pl) / 2f + Vector3.up * 8.2f, rot, new Vector3(pl + pr + 0.8f, 0.9f, 0.9f), matGantry);
-            float podY = 7.3f; Vector3 podBack = tangents[0] * 0.3f;
-            if (UseModel("start_gantry"))
-            {
-                float span = pl + pr + 2f;
-                var gm = SceneryAssets.Place("start_gantry", g0 + r * (pr - pl) / 2f, rot.eulerAngles.y, span / 20f, gantry);
-                if (gm)
-                {
-                    foreach (var nm in new[] { "Gantry Post L", "Gantry Post R", "Gantry Beam" }) { var t = gantry.Find(nm); if (t) Object.DestroyImmediate(t.gameObject); }
-                    var gb = gm.GetComponentsInChildren<Renderer>().Select(x => x.bounds).Aggregate((a, c) => { a.Encapsulate(c); return a; });
-                    podY = gb.max.y * 0.70f; podBack = tangents[0] * (gb.extents.z + 0.3f);   // between the low banner beam and the truss
-                    log.AppendLine($"start gantry model: span {span:F1} m, height {gb.size.y:F1} m, light pods at {podY:F1} m");
-                }
-            }
-            for (int k = 0; k < 5; k++)
-                Box($"Start Light {k + 1}", gantry, g0 + r * ((k - 2) * 1.3f) + Vector3.up * podY - podBack, rot, new Vector3(0.8f, 0.8f, 0.5f), matPod, false);
+            StartGantryRig("Mb", cpRoot, center[0], tangents[0], pl, pr, matGantry, matPod, null, 0);
         }
 
         // ---------- track path + racing line (variable half width) ----------
@@ -3236,6 +3321,20 @@ public static class BuildScene
                     need = 1.9f + Mathf.Max(Mathf.Abs(kb.min.x), Mathf.Abs(kb.max.x), Mathf.Abs(kb.min.z), Mathf.Abs(kb.max.z)) * s * 1.1f;
                     var pos = center[i] + right[i] * sd * (wallFace(i, sd) + thick(i, sd) + need + Rnd(0f, 10f));
                     if (Clear(pos) < need) continue;
+                    if (r >= 0.90)
+                    {   // B02 A016: rocks read as floating blue boulders (blue-grey albedo, no shadow, sitting on their lowest point):
+                        // granite tint, sunk 25 % of their height, shadows on, own group
+                        MbBegin(SN(i), "Scatter Rocks", true);
+                        InstParts(key, null, out var rs, out var rmats, out _);
+                        var xf = Matrix4x4.TRS(pos - Vector3.up * (0.25f * kb.size.y * s), Quaternion.Euler((k % 5) * 3f - 6f, Rnd(0, 360), (k % 3) * 4f - 4f), Vector3.one * s);   // same Rnd sequence as before
+                        for (int sm = 0; sm < rs.Length; sm++)
+                        {
+                            var gm = SceneryAssets.Painted(rmats[Mathf.Min(sm, rmats.Length - 1)], new Color(0.80f, 0.71f, 0.62f), false);
+                            if (!mbCur.parts.TryGetValue(gm, out var gl)) mbCur.parts[gm] = gl = new List<CombineInstance>();
+                            gl.Add(new CombineInstance { mesh = rs[sm], transform = xf });
+                        }
+                        nr++; continue;
+                    }
                     MbBegin(SN(i), "Scatter", false);
                     if (!PI(key, Matrix4x4.TRS(pos, Quaternion.Euler(0, Rnd(0, 360), 0), Vector3.one * s))) continue;
                     if (r < 0.70) ng++; else if (r < 0.90) nb++; else nr++;
@@ -3643,7 +3742,49 @@ public static class BuildScene
                 float th = type == VfWall.Tyre ? VfTyreThick : VfWallThick;
                 Material m = type == VfWall.Stone ? matStone : type == VfWall.Steel ? matSteel : matTyre;
                 float vt = type == VfWall.Stone ? 3f : type == VfWall.Steel ? 1.2f : 0.6f;
-                WallV($"Wall {(side < 0 ? "L" : "R")}{wi} {type}", center, tangents, run.start, run.count, i => side * (WallFace(i, side) + th / 2f), h, th, vt, m, trackRoot);
+                var w = WallV($"Wall {(side < 0 ? "L" : "R")}{wi} {type}", center, tangents, run.start, run.count, i => side * (WallFace(i, side) + th / 2f), h, th, vt, m, trackRoot);
+                // B02 A015: race_tire_stack models over the collider ribbon (as Mbare "Wall Models Tyres"), merged per run
+                if (type == VfWall.Tyre && InstParts("tyre_stack", null, out var tSubs, out var tMats, out var tb))
+                {
+                    float ts = 0.98f / Mathf.Max(tb.size.x, tb.size.z), tAcc = 0f; int tq = 0;
+                    var xs = new List<Matrix4x4>();
+                    for (int k = 0; k < run.count; k++)
+                    {
+                        int i = (run.start + k) % n, j = (i + 1) % n;
+                        float segL = Vector3.Distance(center[i], center[j]);
+                        Vector3 rr = Vector3.Cross(Vector3.up, tangents[i]).normalized;
+                        float mid = WallFace(i, side) + th / 2f;
+                        if (tAcc >= segL) { tAcc -= segL; continue; }
+                        for (float u = tAcc; u < segL; u += 0.95f)   // one stack every 0.95 m (touching)
+                        {
+                            tq++;
+                            Vector3 cp = Vector3.Lerp(center[i], center[j], u / segL);
+                            xs.Add(Matrix4x4.TRS(cp + rr * side * mid, Quaternion.Euler(0, tq * 47f, 0), Vector3.one * ts));   // one row (perf: ~1.5 k tris a stack)
+                            tAcc = u + 0.95f - segL;
+                        }
+                    }
+                    if (xs.Count > 0)
+                    {
+                        var go = new GameObject($"Wall Models Tyres {(side < 0 ? "L" : "R")}{wi}"); go.transform.SetParent(trackRoot);
+                        var parts = new List<CombineInstance>();
+                        for (int sm = 0; sm < tSubs.Length; sm++)
+                        {
+                            var cm = new Mesh { indexFormat = IndexFormat.UInt32 };
+                            cm.CombineMeshes(xs.Select(x => new CombineInstance { mesh = tSubs[sm], transform = x }).ToArray(), true, true);
+                            parts.Add(new CombineInstance { mesh = cm, transform = Matrix4x4.identity });
+                        }
+                        var mesh = new Mesh { name = $"VfTyreWall{(side < 0 ? "L" : "R")}{wi}", indexFormat = IndexFormat.UInt32 };
+                        mesh.CombineMeshes(parts.ToArray(), false, false);
+                        foreach (var pc in parts) Object.DestroyImmediate(pc.mesh);
+                        mesh.RecalculateBounds();
+                        go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, mesh.name);
+                        var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterials = tSubs.Select((_, sm) => tMats[Mathf.Min(sm, tMats.Length - 1)]).ToArray();
+                        mr.shadowCastingMode = ShadowCastingMode.Off;   // the ribbon's contact strip grounds it; saves a shadow pass of ~0.6 M tris
+                        GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+                        w.GetComponent<MeshRenderer>().enabled = false;
+                        log.AppendLine($"tyre wall {(side < 0 ? "L" : "R")}{wi}: {xs.Count} tyre_stack models over {run.count * 2} m");
+                    }
+                }
                 wallStats[type] = (wallStats.TryGetValue(type, out var acc) ? acc : 0f) + run.count * 2f;
                 wi++;
             }
@@ -3669,14 +3810,7 @@ public static class BuildScene
             Vector3 r = Vector3.Cross(Vector3.up, tangents[0]).normalized;
             RoadDecals.Flat("Start Line", cpRoot, center[0] + Vector3.up * 0.05f, tangents[0], new Vector2(hw[0] * 2f, 1.2f), StartLineDecal("Vf", Palette.VicFalls.HotelWhite, Palette.ZimBlack));
             float pl = WallFace(0, -1) + VfWallThick + 2.2f, pr = WallFace(0, 1) + VfWallThick + 2.2f;
-            Vector3 g0 = center[0] + tangents[0] * 3f;
-            var gantry = new GameObject("Start Gantry").transform; gantry.SetParent(cpRoot);
-            Box("Gantry Post L", gantry, g0 - r * pl + Vector3.up * 4.25f, rot, new Vector3(0.8f, 8.5f, 0.8f), matGantry);
-            Box("Gantry Post R", gantry, g0 + r * pr + Vector3.up * 4.25f, rot, new Vector3(0.8f, 8.5f, 0.8f), matGantry);
-            Box("Gantry Beam", gantry, g0 + r * (pr - pl) / 2f + Vector3.up * 8.2f, rot, new Vector3(pl + pr + 0.8f, 0.9f, 0.9f), matGantry);
-            for (int k = 0; k < 5; k++)
-                Box($"Start Light {k + 1}", gantry, g0 + r * ((k - 2) * 1.3f) + Vector3.up * 7.3f - tangents[0] * 0.3f, rot, new Vector3(0.8f, 0.8f, 0.5f), matPod, false);
-            MbText(gantry, "ZAMBEZI CIRCUIT", g0 + r * (pr - pl) / 2f + Vector3.up * 9.4f - tangents[0] * 0.5f, rot, new Vector2(16f, 1.6f), Palette.VicFalls.HotelWhite, 14f);
+            StartGantryRig("Vf", cpRoot, center[0], tangents[0], pl, pr, matGantry, matPod, "start_zambezi_circuit_2048x330.png", 1);
         }
 
         // ---------- track path + racing line ----------
@@ -4559,14 +4693,7 @@ public static class BuildScene
             Vector3 r = Vector3.Cross(Vector3.up, tangents[0]).normalized;
             RoadDecals.Flat("Start Line", cpRoot, center[0] + Vector3.up * 0.05f, tangents[0], new Vector2(hw[0] * 2f, 1.2f), StartLineDecal("Ct", Palette.CapeTown.Barrier, Palette.ZimBlack));
             float pl = WallFace(0, -1) + CtWallThick + 2.2f, pr = WallFace(0, 1) + CtWallThick + 2.2f;
-            Vector3 g0 = center[0] + tangents[0] * 3f;
-            var gantry = new GameObject("Start Gantry").transform; gantry.SetParent(cpRoot);
-            Box("Gantry Post L", gantry, g0 - r * pl + Vector3.up * 4.25f, rot, new Vector3(0.8f, 8.5f, 0.8f), matGantry);
-            Box("Gantry Post R", gantry, g0 + r * pr + Vector3.up * 4.25f, rot, new Vector3(0.8f, 8.5f, 0.8f), matGantry);
-            Box("Gantry Beam", gantry, g0 + r * (pr - pl) / 2f + Vector3.up * 8.2f, rot, new Vector3(pl + pr + 0.8f, 0.9f, 0.9f), matGantry);
-            for (int k = 0; k < 5; k++)
-                Box($"Start Light {k + 1}", gantry, g0 + r * ((k - 2) * 1.3f) + Vector3.up * 7.3f - tangents[0] * 0.3f, rot, new Vector3(0.8f, 0.8f, 0.5f), matPod, false);
-            MbText(gantry, "ATLANTIC CIRCUIT", g0 + r * (pr - pl) / 2f + Vector3.up * 9.4f - tangents[0] * 0.5f, rot, new Vector2(16f, 1.6f), Palette.CapeTown.Barrier, 14f);
+            StartGantryRig("Ct", cpRoot, center[0], tangents[0], pl, pr, matGantry, matPod, "start_atlantic_circuit_2048x330.png", 2);
         }
 
         // ---------- track path + racing line ----------
@@ -6448,6 +6575,7 @@ public static class HDVisuals
         public float smooth = 1f;      // Base: multiplier on the map smoothness (_Smoothness); Detail: scalar override (<0 keeps)
         public bool smoothFromMap = true;
         public float normal = 1f, detailAlbedo = 1f, metallic = -1f, tileMul = 1f, lift = 1f;   // lift: albedo × (dark tar read as a flat black void under ACES)
+        public float tintKeep = 1f;    // Base: share of the old palette hue kept (B02 A007: Savanna road tint ≤ 35 % over the asphalt)
     }
     static Surf B(string mat, string set, float vTile, float smooth = 1f, float normal = 1f, float tileMul = 1f, float lift = 1f) =>
         new Surf { mat = mat, set = set, mode = Mode.Base, vTile = vTile, smooth = smooth, normal = normal, tileMul = tileMul, lift = lift };
@@ -6462,7 +6590,9 @@ public static class HDVisuals
     {
         ["savanna"] = ("Assets/Generated", new[]
         {
-            B("Road", "asphalt_track", 16f, tileMul: 1.25f),
+            new Surf { mat = "Road", set = "asphalt_track", mode = Mode.Base, vTile = 16f, tileMul = 1.25f, tintKeep = 0.12f, lift = 0.5f },   // B02 A007: was flat saturated red
+            D("Road", "laterite_red", 1f, 1f, normal: 0.5f, albedo: 0.3f),   // laterite grit through the tar (aggregate at 10 m)
+            D("Barrier", "concrete_precast", 2.5f, 6f, normal: 0.6f),               // B02 A008: precast grain on the red/white barrier
             D("Savanna", "grass_dry", 1800f, 1800f, albedo: 0.8f),
             D("Curb", "kerb_painted_concrete", 1f, 1f, normal: 0.6f),          // RoadGen: curb UVs are metres
             D("SavannaVerge", "grass_dry", 1f, 1f, albedo: 0.8f),
@@ -6539,6 +6669,7 @@ public static class HDVisuals
             Color avg = Color.black; foreach (var c in mip) avg += c; avg /= Mathf.Max(1, mip.Length);
             pal = new Color(pal.r * avg.r, pal.g * avg.g, pal.b * avg.b, pal.a);
         }
+        if (sf.tintKeep < 1f) { float l = pal.grayscale; pal = Color.Lerp(new Color(l, l, l, pal.a), pal, sf.tintKeep); }
         Vector3 mean = Stats(s); Color lin = pal.linear;
         var tint = new Color(Mathf.Min(40f, sf.lift * lin.r / Mathf.Max(1e-4f, mean.x)), Mathf.Min(40f, sf.lift * lin.g / Mathf.Max(1e-4f, mean.y)), Mathf.Min(40f, sf.lift * lin.b / Mathf.Max(1e-4f, mean.z)), pal.a);   // cap 40: asphalt_track's albedo mean is 0.018 (a cap of 4 left the tar black)
         m.SetColor("_BaseColor", tint.gamma);
@@ -6591,7 +6722,7 @@ public static class HDVisuals
         foreach (var sf in surfs)
         {
             var m = touched.FirstOrDefault(x => x.name == sf.mat);
-            if (m) byMat[m] = sf;
+            if (m && !(byMat.TryGetValue(m, out var prev) && prev.mode == Mode.Base)) byMat[m] = sf;   // Base + Detail on one material: Base owns the UVs
         }
         int tang = 0, metric = 0;
         var done = new HashSet<Mesh>();
@@ -6633,13 +6764,16 @@ public static class HDVisuals
     //    default reflections from the skybox; sun pitch matched to the HDRI sun elevation; sun colour nudged to the HDRI.
     //    sunU / sunElev were measured from the files (luminance-weighted centroid of the top 0.01 % pixels), plan §3.
     // =====================================================================================================
-    public sealed class Sky { public string hdri; public float sunU, sunElev, exposure; public Color sunColour; public float sunBlend = 0.35f; public bool matchElevation = true; }
+    public sealed class Sky { public string hdri; public float sunU, sunElev, exposure; public Color sunColour; public float sunBlend = 0.35f; public bool matchElevation = true; public float sunPitch = -1f; }
     public static readonly Dictionary<string, Sky> Skies = new Dictionary<string, Sky>
     {
-        ["savanna"]  = new Sky { hdri = "kloofendal_38d_partly_cloudy_2k.hdr", sunU = 0.5996f, sunElev = 38.1f, exposure = 1.0f, sunColour = new Color(1f, 0.98f, 0.94f) },
-        ["mbare"]    = new Sky { hdri = "kloofendal_38d_partly_cloudy_2k.hdr", sunU = 0.5996f, sunElev = 38.1f, exposure = 1.0f, sunColour = new Color(1f, 0.98f, 0.94f), sunBlend = 0.2f },
-        ["vicfalls"] = new Sky { hdri = "kloofendal_28d_misty_4k.hdr",         sunU = 0.6000f, sunElev = 28.6f, exposure = 0.9f, sunColour = new Color(0.99f, 1f, 0.98f) },
-        ["capetown"] = new Sky { hdri = "simons_town_road_2k.hdr",             sunU = 0.5998f, sunElev = 37.9f, exposure = 1.5f, sunColour = new Color(1f, 0.98f, 0.96f) },
+        // B02 (A009/A010/A012): F1 HDRIs (HDStaging/MANIFEST.json). waterkloof_farm = open veld to distant hills (no European
+        // tree line) for Savanna + Mbare; aristea_wreck = open Atlantic band (no near-field cliffs) for Cape Town, sun pitch kept
+        // at 38 (HDRI sun 47.4 behind thin cloud); safari_sunset = hazy bushveld low sun for Victoria Falls, game pitch 15 + warm key.
+        ["savanna"]  = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 1.2f, sunColour = new Color(1f, 0.97f, 0.92f) },
+        ["mbare"]    = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 1.2f, sunColour = new Color(1f, 0.97f, 0.92f), sunBlend = 0.2f },
+        ["vicfalls"] = new Sky { hdri = "safari_sunset_2k.hdr",   sunU = 0.6021f, sunElev = 4.0f, exposure = 0.7f, sunColour = new Color(1f, 0.84f, 0.64f), sunBlend = 0.45f, matchElevation = false, sunPitch = 24f },
+        ["capetown"] = new Sky { hdri = "aristea_wreck_2k.hdr",   sunU = 0.6243f, sunElev = 47.4f, exposure = 1.3f, sunColour = new Color(1f, 0.98f, 0.96f), matchElevation = false, sunPitch = 38f },
         // optional golden-hour variant (sun 4° above the horizon: only with a low key light, e.g. an evening event)
         ["savanna_golden"] = new Sky { hdri = "plains_sunset_2k.hdr", sunU = 0.6024f, sunElev = 4.0f, exposure = 0.35f, sunColour = new Color(1f, 0.53f, 0.18f), sunBlend = 0.5f },
     };
@@ -6675,6 +6809,7 @@ public static class HDVisuals
     public static string SkyPass(string track)
     {
         var k = Skies[track]; string gen = Tracks[track.Replace("_golden", "")].gen;
+        if (!AssetDatabase.LoadAssetAtPath<Texture2D>($"{SkyDir}/{k.hdri}")) ImportHdri(k.hdri);   // B02: F1 HDRIs import on first use
         var hdr = AssetDatabase.LoadAssetAtPath<Texture2D>($"{SkyDir}/{k.hdri}") ?? throw new System.Exception("run ImportAll: " + k.hdri);
         var sun = RenderSettings.sun ?? Object.FindObjectsByType<Light>(FindObjectsSortMode.None).FirstOrDefault(l => l.type == LightType.Directional);
         if (!sun) throw new System.Exception("no directional light in the open scene");
@@ -6682,6 +6817,11 @@ public static class HDVisuals
         {
             var e = sun.transform.eulerAngles;
             sun.transform.rotation = Quaternion.Euler(k.sunElev, e.y, 0f);
+        }
+        else if (k.sunPitch > 0f)
+        {
+            var e = sun.transform.eulerAngles;
+            sun.transform.rotation = Quaternion.Euler(k.sunPitch, e.y, 0f);
         }
         sun.color = Color.Lerp(sun.color, k.sunColour, k.sunBlend);
 
@@ -7390,7 +7530,7 @@ public static class SceneryV2
                                             rimStart = 560f, rimHeight = 55f, vegCover = 0.6f, vegScale = 110f, wearWidth = 9f, seed = 1957 },
                 pal = new Sv2GroundPalette { soil = Hex("#A8643A"), soilAlt = Hex("#B08A58"), vegetation = Hex("#A88C4C"), wear = Hex("#8A4A2A"), rock = Hex("#8A8378"), macroTint = 0.18f },
                 detailSet = "grass_dry", albedoScale = 0.72f, oldGround = new[] { "Savanna Ground" }, skipRoots = new[] { "Mountain" }, pinNames = new string[0],
-                fog = Hex("#E9D9BF"), fogDensity = 0.0016f, grassKeys = new[] { "dry_grass", "grass_yellow", "grass_mid" }
+                fog = Hex("#CAD4D2"), fogDensity = 0.0016f, grassKeys = new[] { "dry_grass", "grass_yellow", "grass_mid" }
             };
             case "mbare": return new Cfg
             {
@@ -7400,7 +7540,7 @@ public static class SceneryV2
                 pal = new Sv2GroundPalette { soil = Hex("#93573A"), soilAlt = Hex("#A08D74"), vegetation = Hex("#8E8650"), wear = Hex("#6B4A32"), rock = Hex("#8A8378"), macroTint = 0.08f },
                 detailSet = "laterite_red", albedoScale = 0.72f, oldGround = new[] { "Red Earth Ground" }, skipRoots = new[] { "Backdrop" },
                 pinNames = new[] { "Rufaro Stadium", "Grandstand", "Houses", "Market Stalls", "Market Parasols", "Netball", "Mural Wall", "Rank Shelters", "Catch Fence", "Billboards", "Banner Gantry", "ZESA Poles", "ZESA Lines", "Umbrellas", "Parked Kombis", "Rank Kombis", "Flags" },
-                fog = Hex("#E6D6BE"), fogDensity = 0.0019f, groundTint = new Color(0.78f, 0.78f, 0.88f), grassKeys = new[] { "dry_grass", "grass_mid" }, grassCap = 250
+                fog = Hex("#C8D2D2"), fogDensity = 0.0019f, groundTint = new Color(0.78f, 0.78f, 0.88f), grassKeys = new[] { "dry_grass", "grass_mid" }, grassCap = 250
             };
             case "vicfalls": return new Cfg
             {
@@ -7411,7 +7551,7 @@ public static class SceneryV2
                 keepFlat = new[] { "Rainforest Floor", "Rim Floor South" },
                 skipRoots = new[] { "Gorges (Batoka basalt)", "Mosi-oa-Tunya (the falls)", "Zambezi Bridge", "Gorge Rim" },
                 pinNames = new[] { "Hotel", "Border Booths", "Steel", "Basalt Boulders" },
-                fog = Hex("#F0F3F2"), fogDensity = 0.0012f, grassKeys = new[] { "grass_green", "grass_mid" }
+                fog = Hex("#E6DCCB"), fogDensity = 0.0006f, grassKeys = new[] { "grass_green", "grass_mid" }
             };
             case "capetown": return new Cfg
             {
@@ -7421,7 +7561,7 @@ public static class SceneryV2
                 detailSet = "grass_dry", detailStrength = 0.8f, oldGround = new[] { "Land", "Land South-West" }, conform = true, keepFlat = new[] { "Quay" },
                 skipRoots = new[] { "Backdrop (Table Mountain)", "Backdrop", "Atlantic North", "Atlantic West", "Sea Wall North", "Sea Wall West", "Sea Wall South-West", "Chapman's Cliff" },
                 pinNames = new[] { "Terraces", "Kramat", "Landmarks", "Harbour Cranes" },
-                fog = Hex("#CFE3F2"), fogDensity = 0.00042f, grassKeys = new[] { "grass_mid", "grass_yellow" }
+                fog = Hex("#CBDCF6"), fogDensity = 0.00042f, grassKeys = new[] { "grass_mid", "grass_yellow" }
             };
         }
         return null;
