@@ -3473,6 +3473,72 @@ public static class BuildScene
         Rect Inset(float x, float y, float w, float h, float px) => new Rect(x + px, y + px, w - 2 * px, h - 2 * px);
         var b13Poster = new Mesh[8];
         for (int k = 0; k < 8; k++) b13Poster[k] = B13Quad(Inset((k % 2) * 0.5f, 1f - (k / 2 + 1) * 0.25f, 0.5f, 0.25f, 0.001f));
+        // ---------- B14 (A095–A105): kombi route boards + signwriting + mud (one alpha-clip atlas), dust pass on every parked
+        // vehicle/kiosk/robot (cached tinted copies of the model materials: no new batches), Msasa Fuels, roadside kit.
+        // Atlas: AgentScripts/Staging/B14/b14_atlas.py (F7b route boards + signwriting, generated mud band; all project-made CC0).
+        var b14rng = new System.Random(1414);   // B14 draws never touch the shared rng (everything placed after stays put)
+        float R14(float a, float b) => a + (float)b14rng.NextDouble() * (b - a);
+        if (AssetImporter.GetAtPath(CampDir + "b14_kombi_atlas_2048x2048.png") == null) AssetDatabase.ImportAsset(CampDir + "b14_kombi_atlas_2048x2048.png", ImportAssetOptions.ForceSynchronousImport);
+        var mKombiAtlas = B13Card("B14KombiAtlas", CampaignTex(CampDir + "b14_kombi_atlas_2048x2048.png", "b14_kombi_atlas_2048x2048.png", true), 0f, 0f, Vector2.one);
+        mKombiAtlas.SetFloat("_Cutoff", 0.4f); mKombiAtlas.SetFloat("_Cull", 0f); EditorUtility.SetDirty(mKombiAtlas);
+        var b14Route = new Mesh[6]; var b14Write = new Mesh[6]; var b14Mud = new Mesh[4];
+        for (int k = 0; k < 6; k++) { b14Route[k] = B13Quad(Inset(0f, 1f - (k + 1) * 0.125f, 0.5f, 0.125f, 0.002f)); b14Write[k] = B13Quad(Inset(0.5f, 1f - (k + 1) * 0.125f, 0.5f, 0.125f, 0.002f)); }
+        for (int k = 0; k < 4; k++) b14Mud[k] = B13Quad(Inset(k * 0.25f, 0f, 0.25f, 0.25f, 0.002f));
+        var mCardboard = MbdMat("B14Cardboard", Color.white, Weathered("B14CardboardTex", Palette.Hex("#9C7A52"), 0.10f), 0.05f);
+        var mStrap = MbdMat("B14Strap", Palette.Hex("#2A2622"), null, 0.2f);
+        var mDrumGreen = MbdMat("B14DrumGreen", Color.white, Weathered("B14DrumGreenTex", Palette.Hex("#3F5E3A"), 0.16f), 0.2f);
+        var mDrumBlue = MbdMat("B14DrumBlue", Color.white, Weathered("B14DrumBlueTex", Palette.Hex("#35506B"), 0.16f), 0.2f);
+        var mMsasa = MbdMat("B14MsasaGreen", Color.white, Weathered("B14MsasaGreenTex", Palette.Hex("#2F6B45"), 0.08f), 0.3f);
+        var mMsasaCream = MbdMat("B14MsasaCream", Color.white, Weathered("B14MsasaCreamTex", Palette.Hex("#D9D0BA"), 0.07f), 0.2f);
+        var mForecourt = MbdMat("B14Forecourt", Color.white, Weathered("B14ForecourtTex", Palette.Hex("#77726A"), 0.12f), 0.12f);
+        var mBrickRed = MbdMat("B14BrickRed", Color.white, Weathered("B14BrickRedTex", Palette.Hex("#8A4B38"), 0.12f), 0.1f);
+        var mFascia = B13Sign("B14MsasaFascia", F7b, "fuel_msasa_canopy_fascia_2048x256.png", 0.10f);
+        var mTotem = B13Sign("B14MsasaTotem", F7b, "fuel_msasa_price_totem_512x1024.png", 0.18f);
+        var mPumpPanel = B13Sign("B14MsasaPump", F7b, "fuel_msasa_pump_panel_512.png", 0.05f);
+        var b14Full = B13Quad(new Rect(0.002f, 0.002f, 0.996f, 0.996f));
+        // dust pass: cached copy per source material, base colour pulled toward Mbare road dust, rougher; lights/glass untouched
+        var b14Dust = new Dictionary<Material, Material>();
+        if (!AssetDatabase.IsValidFolder("Assets/Generated/Mbare/B14")) AssetDatabase.CreateFolder("Assets/Generated/Mbare", "B14");
+        GameObject Dust(GameObject go, float amt = 0.2f)
+        {
+            if (!go) return go;
+            foreach (var r in go.GetComponentsInChildren<Renderer>())
+            {
+                var ms = r.sharedMaterials; bool ch = false;
+                for (int i = 0; i < ms.Length; i++)
+                {
+                    var src = ms[i]; if (!src) continue;
+                    string ln = src.name.ToLowerInvariant();
+                    if (ln.Contains("glass") || ln.Contains("light") || ln.Contains("window") || ln.Contains("chrome") || ln.StartsWith("b14dust")) continue;
+                    if (!b14Dust.TryGetValue(src, out var cp))
+                    {
+                        string path = $"Assets/Generated/Mbare/B14/B14Dust_{b14Dust.Count:D3}.mat";
+                        cp = AssetDatabase.LoadAssetAtPath<Material>(path);
+                        if (!cp) { cp = new Material(src); AssetDatabase.CreateAsset(cp, path); }
+                        cp.shader = src.shader; cp.CopyPropertiesFromMaterial(src); cp.name = "B14Dust_" + src.name;
+                        Color dust = new Color(0.56f, 0.47f, 0.37f);
+                        foreach (var prop in new[] { "baseColorFactor", "_BaseColor" })
+                            if (cp.HasProperty(prop)) { var c = cp.GetColor(prop); var d = Color.Lerp(c, dust * Mathf.Max(0.35f, c.grayscale + 0.15f), amt); d.a = c.a; cp.SetColor(prop, d); }
+                        if (cp.HasProperty("roughnessFactor")) cp.SetFloat("roughnessFactor", Mathf.Max(cp.GetFloat("roughnessFactor"), 0.72f));
+                        if (cp.HasProperty("_Smoothness")) cp.SetFloat("_Smoothness", Mathf.Min(cp.GetFloat("_Smoothness"), 0.28f));
+                        cp.enableInstancing = true; EditorUtility.SetDirty(cp);
+                        b14Dust[src] = cp;
+                    }
+                    ms[i] = cp; ch = true;
+                }
+                if (ch) r.sharedMaterials = ms;
+            }
+            return go;
+        }
+        // where a model touches the ground (verts below 0.35 m, world): the pole foot of a robot, for a cast concrete plinth
+        Vector3? Foot(GameObject go)
+        {
+            if (!go) return null;
+            var mf = go.GetComponentsInChildren<MeshFilter>().FirstOrDefault(f => f.sharedMesh); if (!mf) return null;
+            var l2w = mf.transform.localToWorldMatrix; float y0 = go.transform.position.y; Vector3 s = Vector3.zero; int c = 0;
+            foreach (var v in mf.sharedMesh.vertices) { var w = l2w.MultiplyPoint3x4(v); if (w.y < y0 + 0.35f) { s += w; c++; } }
+            return c > 0 ? s / c : (Vector3?)null;
+        }
         var b13Dist = new Mesh[3];   // 150, 100, 50
         for (int k = 0; k < 3; k++) b13Dist[k] = B13Quad(Inset(k / 3f, 0f, 1f / 3f, 1f, 0.002f));
         var b13Crowd = new Mesh[64, 4];
@@ -3674,8 +3740,99 @@ public static class BuildScene
         void Kombi(bool luggage)
         {
             // (danfo not used: its glb imports with a null material = pink; the HiAce kombi stays the rank minibus)
-            if (UseModel("kombi") && M("kombi", Vector3.zero, 0f, 1f, new[] { Livery() }) != null) { KombiRack(luggage, -0.35f); return; }
+            if (UseModel("kombi"))
+            {
+                var kg = M("kombi", Vector3.zero, 0f, 1f, new[] { Livery() });
+                if (kg != null) { Dust(kg, 0.18f); KombiDress(); KombiRack(luggage, -0.35f); return; }
+            }
             KombiPrim(luggage);
+        }
+        // B14 (A095): F7b route board on a roof stand (front), signwriting under the side windows + across the rear window,
+        // mud splash along both sills. HiAce model: body sides at |x| ≈ 0.92, roof 1.91, ends at z ≈ ±2.35.
+        // B14 (A100): kiosk foot grime band (front + sides), a vendor table at the side with a striped cloth, boxes and a drum bin
+        void KioskKit()
+        {
+            P(mKombiAtlas, b14Mud[b14rng.Next(4)], new Vector3(0, 0.3f, 2.11f), new Vector3(3.9f, 0.6f, 1f));
+            foreach (int sd in new[] { -1, 1 }) P(mKombiAtlas, b14Mud[b14rng.Next(4)], new Vector3(1.97f * sd, 0.3f, 0f), new Vector3(4.1f, 0.6f, 1f), Quaternion.Euler(0, 90f * sd, 0));
+            VendorTable(new Vector3(2.75f, 0, 1.0f), R14(-8f, 8f));
+            P(b14rng.NextDouble() < 0.5 ? mDrumGreen : mDrumBlue, mbCyl, new Vector3(-2.45f, 0.44f, 1.4f), new Vector3(0.58f, 0.44f, 0.58f));
+        }
+        void VendorTable(Vector3 c, float yaw)
+        {
+            var r = Quaternion.Euler(0, yaw, 0);
+            P(mWood, mbCube, c + r * new Vector3(0, 0.78f, 0), new Vector3(1.3f, 0.05f, 0.75f), r);
+            foreach (var l in new[] { new Vector2(-0.58f, -0.32f), new Vector2(0.58f, -0.32f), new Vector2(-0.58f, 0.32f), new Vector2(0.58f, 0.32f) })
+                P(mWood, mbCube, c + r * new Vector3(l.x, 0.38f, l.y), new Vector3(0.05f, 0.76f, 0.05f), r);
+            P(b12Fabric[b14rng.Next(b12Fabric.Length)], mbCube, c + r * new Vector3(0, 0.7f, 0.39f), new Vector3(1.34f, 0.2f, 0.01f), r);   // cloth drop
+            P(b12Fabric[b14rng.Next(b12Fabric.Length)], mbCube, c + r * new Vector3(0, 0.81f, 0), new Vector3(1.34f, 0.01f, 0.79f), r);
+            int nb = 2 + b14rng.Next(2);
+            for (int j = 0; j < nb; j++) P(mCardboard, mbCube, c + r * new Vector3(-0.4f + j * 0.4f, 0.93f, R14(-0.1f, 0.1f)), new Vector3(0.34f, R14(0.18f, 0.28f), 0.3f), r * Quaternion.Euler(0, R14(-15f, 15f), 0));
+            P(mCardboard, mbCube, c + r * new Vector3(0.2f, 0.16f, 0), new Vector3(0.5f, 0.32f, 0.4f), r * Quaternion.Euler(0, 20f, 0));
+        }
+        // B14 (A101): remap the gas-station glb's materials (white/neon) and dress it as Msasa Fuels in model space
+        void MsasaFuels(GameObject go)
+        {
+            if (!go) return;
+            foreach (var r in go.GetComponentsInChildren<Renderer>())
+            {
+                var ms = r.sharedMaterials;
+                for (int i = 0; i < ms.Length; i++)
+                {
+                    string n = ms[i] ? ms[i].name : "";
+                    if (n.StartsWith("Asphalt")) ms[i] = mForecourt;
+                    else if (n.StartsWith("Concrete") || n.StartsWith("Tiles") || n.StartsWith("Office")) ms[i] = b12Cement;
+                    else if (n.StartsWith("Sign")) ms[i] = mMsasa;
+                    else if (n.StartsWith("MetalPlates")) ms[i] = mGalv;
+                    else if (n.StartsWith("Roof")) ms[i] = b12Roofs[0];
+                    else if (n.StartsWith("Plaster")) ms[i] = mMsasaCream;
+                    else if (n.StartsWith("Brick")) ms[i] = mBrickRed;
+                    else if (n.StartsWith("Metal_03")) ms[i] = mSteel;
+                    else if (n.StartsWith("Fuel_pump")) ms[i] = mMsasaCream;
+                }
+                r.sharedMaterials = ms;
+            }
+            var keep = mbM; mbM = go.transform.localToWorldMatrix;
+            var keepG = mbCur; MbBegin(mbCur.sector, "Fuel Signs", false);
+            // fascia: 4 canopy edges (canopy deck x ±10.84, z 4.3–21.0, y ≈ 6.55 in model space), tiled at the texture's 8:1
+            float fy = 6.1f, fh = 0.8f;
+            for (int t = 0; t < 3; t++) foreach (int sd in new[] { -1, 1 })
+            {
+                float x = -10.84f + (t + 0.5f) * 21.68f / 3f;
+                P(mFascia, b14Full, new Vector3(x, fy, sd > 0 ? 21.06f : 4.24f), new Vector3(21.68f / 3f, fh, 1f), Quaternion.Euler(0, sd > 0 ? 0f : 180f, 0));
+            }
+            for (int t = 0; t < 2; t++) foreach (int sd in new[] { -1, 1 })
+            {
+                float z = 4.3f + (t + 0.5f) * 16.7f / 2f;
+                P(mFascia, b14Full, new Vector3(10.9f * sd, fy, z), new Vector3(16.7f / 2f, fh, 1f), Quaternion.Euler(0, 90f * sd, 0));
+            }
+            // pump panels on the outer face of each of the 4 dispensers (model pumps at x ≈ ±7.2, z ≈ 9.9 / 15.6, faces ±x)
+            foreach (float z in new[] { 9.9f, 15.6f }) foreach (int sd in new[] { -1, 1 })
+                P(mPumpPanel, b14Full, new Vector3(sd > 0 ? 7.36f : -7.57f, 1.95f, z), new Vector3(0.55f, 0.55f, 1f), Quaternion.Euler(0, 90f * sd, 0));
+            mbM = keep; mbCur = keepG;
+            Dust(go, 0.15f);
+        }
+        // B14 (A102): dusty signal head + a cast concrete plinth with a grime skirt where the pole meets the ground
+        void Robot()
+        {
+            var go = Dust(M("robot", Vector3.zero, 90f), 0.15f);
+            var f = Foot(go); if (!f.HasValue) return;
+            var keep = mbM; mbM = Matrix4x4.identity;
+            P(b12Cement, mbCube, f.Value + new Vector3(0, 0.1f, 0), new Vector3(0.62f, 0.26f, 0.62f), Quaternion.Euler(0, keep.rotation.eulerAngles.y, 0));
+            mbM = keep;
+        }
+        void KombiDress()
+        {
+            int rt = b14rng.Next(6), sw = b14rng.Next(6);
+            P(mBars, mbCube, new Vector3(0, 2.08f, 1.93f), new Vector3(1.56f, 0.42f, 0.03f));
+            foreach (float x in new[] { -0.6f, 0.6f }) P(mBars, mbCube, new Vector3(x, 1.93f, 1.85f), new Vector3(0.04f, 0.14f, 0.2f));
+            P(mKombiAtlas, b14Route[rt], new Vector3(0, 2.08f, 1.95f), new Vector3(1.5f, 0.375f, 1f));
+            P(mKombiAtlas, b14Write[sw], new Vector3(0, 1.66f, -2.37f), new Vector3(1.4f, 0.35f, 1f), Quaternion.Euler(0, 180f, 0));
+            foreach (int sd in new[] { -1, 1 })
+            {
+                var rot = Quaternion.Euler(0, 90f * sd, 0);
+                P(mKombiAtlas, b14Write[sw], new Vector3(0.955f * sd, 1.0f, -0.35f), new Vector3(2.2f, 0.55f, 1f), rot);
+                P(mKombiAtlas, b14Mud[b14rng.Next(4)], new Vector3(0.96f * sd, 0.42f, 0f), new Vector3(4.5f, 0.5f, 1f), rot);
+            }
         }
         void KombiRack(bool luggage, float dy)
         {
@@ -3688,8 +3845,15 @@ public static class BuildScene
                 int k = 2 + rng.Next(3);
                 for (int j = 0; j < k; j++)
                 {
-                    var m = j % 2 == 0 ? tarps[rng.Next(tarps.Length)] : mWood;
-                    P(m, j % 2 == 0 ? mbSph : mbCube, new Vector3(Rnd(-0.5f, 0.5f), 2.6f + dy, -1.4f + j * 0.9f), new Vector3(Rnd(0.7f, 1.0f), Rnd(0.4f, 0.6f), Rnd(0.6f, 0.8f)));
+                    // B14 (A096/A098): striped woven "China bag" bundles and taped cardboard boxes, strapped down (was tarp spheres/cubes)
+                    int ti = j % 2 == 0 ? rng.Next(tarps.Length) : 0;
+                    var m = j % 2 == 0 ? b12Fabric[ti % b12Fabric.Length] : mCardboard;
+                    float bx = Rnd(-0.5f, 0.5f), sx = Rnd(0.7f, 1.0f), sy = Rnd(0.4f, 0.6f), sz = Rnd(0.6f, 0.8f);
+                    var c = new Vector3(bx * 0.6f, 2.33f + dy + sy * 0.5f, -1.4f + j * 0.9f);
+                    var r = Quaternion.Euler(0, R14(-12f, 12f), j % 2 == 0 ? R14(-4f, 4f) : 0f);
+                    P(m, mbCube, c, new Vector3(sx, sy, sz), r);
+                    if (j % 2 == 0) P(m, mbCube, c + new Vector3(R14(-0.15f, 0.15f), sy * 0.5f + 0.13f, 0), new Vector3(sx * 0.7f, 0.26f, sz * 0.8f), r * Quaternion.Euler(0, 25f, 0));
+                    P(mStrap, mbCube, c + new Vector3(0, 0.01f, 0), new Vector3(1.9f, sy + 0.04f, 0.05f), r);
                 }
             }
         }
@@ -3850,7 +4014,7 @@ public static class BuildScene
             if (!back) Durawall(new Vector3(-W / 2f, 0, -zf), new Vector3(W / 2f, 0, -zf), hk + 2);   // back wall once per back-to-back pair
             // drive: a parked car behind the gate on some plots; a water drum and a concrete step by others
             string[] cars = { "car_sedan", "car_pickup", "car_hatchback", "car_wagon" };
-            if (hk % 4 == 2 && hk < 36 && UseModel(cars[(hk / 4) % 4])) M(cars[(hk / 4) % 4], new Vector3(gx, 0, zf - 3.0f), 0f, 1f);   // B12 load: no cars in the added rows
+            if (hk % 4 == 2 && hk < 36 && UseModel(cars[(hk / 4) % 4])) Dust(M(cars[(hk / 4) % 4], new Vector3(gx, 0, zf - 3.0f), 0f, 1f));   // B12 load: no cars in the added rows
             else if (hk % 4 == 0) P(gateCols[1], mbCyl, new Vector3(-gx * 0.6f, 0.45f, zf - 1.2f), new Vector3(0.6f, 0.9f, 0.6f));
             var keepY = mbCur; MbBegin(keepY.sector, keepY.name + " Detail", false);
             // A062 (B12): yard life — a cement path from the gate to the front door, a washing line in the back yard on every other plot
@@ -4046,19 +4210,30 @@ public static class BuildScene
                 tops.Add((pos, face)); MbCount(sector, "ZESA poles");
             }
             MbBegin(sector, "ZESA Lines", false, exempt: true);
-            for (int j = 0; j + 1 < tops.Count; j++)
-                foreach (float x in zesaModel ? new[] { -armX, -armX * 0.45f, armX * 0.45f, armX } : new[] { -0.75f, 0f, 0.75f })
+            float[] arms = zesaModel ? new[] { -armX, -armX * 0.45f, armX * 0.45f, armX } : new[] { -0.75f, 0f, 0.75f };
+            // B14 (A105): a glazed insulator under every wire on every pole, wires hang from its top
+            foreach (var t0 in tops)
+                foreach (float x in arms)
                 {
-                    Vector3 o = zesaModel ? new Vector3(0, wireY, x) : new Vector3(x, 8.9f, 0);
+                    Vector3 o = zesaModel ? new Vector3(0, wireY - 0.06f, x) : new Vector3(x, 8.78f, 0);
+                    P(mGlass, mbCyl, t0.p + t0.r * o, new Vector3(0.09f, 0.08f, 0.09f));
+                    P(mWhite, mbCyl, t0.p + t0.r * (o + Vector3.up * 0.1f), new Vector3(0.13f, 0.03f, 0.13f));
+                }
+            for (int j = 0; j + 1 < tops.Count; j++)
+                for (int ai = 0; ai < arms.Length; ai++)
+                {
+                    float x = arms[ai];
+                    Vector3 o = zesaModel ? new Vector3(0, wireY + 0.06f, x) : new Vector3(x, 8.9f, 0);
                     Vector3 p0 = tops[j].p + tops[j].r * o, p1 = tops[j + 1].p + tops[j + 1].r * o;
                     if ((p1 - p0).magnitude > step * 2.2f) continue;
+                    float sag = 0.6f + ((j * 3 + ai * 2) % 5) * 0.1f;   // B14 (A105): SAD §5.10 sag 0.6–1.0 m, varied per span and wire
                     Vector3 prev = p0;
-                    for (int q = 1; q < 8; q++)
+                    for (int q = 1; q < 11; q++)
                     {
-                        float t = q / 7f;
-                        Vector3 cur = Vector3.Lerp(p0, p1, t) + Vector3.down * (0.6f * 4f * t * (1f - t));
+                        float t = q / 10f;
+                        Vector3 cur = Vector3.Lerp(p0, p1, t) + Vector3.down * (sag * 4f * t * (1f - t));
                         Vector3 d = cur - prev;
-                        P(mBlack, mbCube, (prev + cur) / 2f, new Vector3(0.05f, 0.05f, d.magnitude), Quaternion.LookRotation(d));
+                        P(mBlack, mbCube, (prev + cur) / 2f, new Vector3(0.028f, 0.028f, d.magnitude + 0.01f), Quaternion.LookRotation(d));
                         prev = cur;
                     }
                 }
@@ -4419,7 +4594,8 @@ public static class BuildScene
                     {
                         if (kiosk)
                         {
-                            M("kiosk", Vector3.zero, 0f, 1f, new[] { wallCols[kk % 3], kk % 4 == 0 ? Palette.ZimYellow : Palette.Mbare.TarpRed, Palette.Mbare.TinGalv, Palette.Mbare.TarpBlue });
+                            Dust(M("kiosk", Vector3.zero, 0f, 1f, new[] { wallCols[kk % 3], kk % 4 == 0 ? Palette.ZimYellow : Palette.Mbare.TarpRed, Palette.Mbare.TinGalv, Palette.Mbare.TarpBlue }), 0.22f);
+                            KioskKit();
                             foreach (float x in new[] { -1.3f, 1.3f }) P(mBars, mbCube, new Vector3(x, 3.15f, 1.95f), new Vector3(0.06f, 1.4f, 0.06f));
                             SignBoard(sm, new Vector3(0, 3.35f, 2.0f), 3.4f, 1.27f);
                         }
@@ -4462,7 +4638,7 @@ public static class BuildScene
                     if (UseModel(cars[k]))
                     {
                         string ck = cars[k];
-                        Place(S, "Parked Cars", "parked cars", Spot(1449f + k * 22f, 1, 1.2f, out var cf2), cf2 * Quaternion.Euler(0, 90f, 0), 2.3f, 5.4f, () => M(ck, Vector3.zero));
+                        Place(S, "Parked Cars", "parked cars", Spot(1449f + k * 22f, 1, 1.2f, out var cf2), cf2 * Quaternion.Euler(0, 90f, 0), 2.3f, 5.4f, () => Dust(M(ck, Vector3.zero)));
                     }
             }
             // second row of flats as a northern skyline
@@ -4635,10 +4811,21 @@ public static class BuildScene
                     else if (type == MbWall.Tyre && tm)
                     {
                         MbBegin(SN(i), "Wall Models Tyres", false, exempt: true);
-                        float s = 0.98f / Mathf.Max(tb.size.x, tb.size.z);
-                        PI("tyre_stack", Matrix4x4.TRS(Wp(mid), Quaternion.Euler(0, q * 47f, 0), Vector3.one * s));
+                        // B14 (A103/A104): the model's own painted tops (primitive red/white discs dropped), stack height 0.88–1.15×,
+                        // free yaw + a lean, and a scuffed old stack in every 5th slot, so no two neighbours repeat
                         mbM = Matrix4x4.identity;
-                        P(q % 2 == 0 ? mWhite : mRed, mbCyl, Wp(mid) + Vector3.up * (tb.size.y * s + 0.02f), new Vector3(0.9f, 0.04f, 0.9f));   // red/white top band
+                        float hy = 0.88f + ((q * 37) % 7) * 0.045f, yaw = q * 47f + ((q * 13) % 23);
+                        var lean = Quaternion.Euler(((q * 7) % 5 - 2) * 0.8f, yaw, ((q * 11) % 5 - 2) * 0.8f);
+                        if (q % 5 == 3 && InstParts("tyre_stack_old", null, out _, out _, out var tob))
+                        {
+                            float so = 0.98f / Mathf.Max(tob.size.x, tob.size.z);
+                            PI("tyre_stack_old", Matrix4x4.TRS(Wp(mid), lean, new Vector3(so, so * hy * 0.9f, so)));
+                        }
+                        else
+                        {
+                            float s = 0.98f / Mathf.Max(tb.size.x, tb.size.z);
+                            PI("tyre_stack", Matrix4x4.TRS(Wp(mid), lean, new Vector3(s, s * hy, s)));
+                        }
                         nT++;
                     }
                     else if (type == MbWall.Durawall && dm)
@@ -4674,11 +4861,23 @@ public static class BuildScene
                 for (int k = 0; k < 6 && UseModel("town_bus"); k++)
                 {
                     float s = 300f + (k / 3) * 60f;
-                    var pos = Spot(s, 1, 15f, out var face);
-                    pos += face * Vector3.right * ((k % 3) * 4.4f);   // 4.4 m bay pitch along the kerb (Spot snaps to 2 m samples)
-                    Place(S, "Bus Terminus", "town buses", pos, face, 3.2f, 12.6f, () =>
+                    var pos = Spot(s, 1, 15f + (k % 3) * 1.4f, out var face);   // B14 (A097): staggered noses
+                    pos += face * Vector3.right * ((k % 3) * 5.6f);   // 5.6 m angled-bay pitch along the kerb (Spot snaps to 2 m samples)
+                    if (k % 3 == 0)
+                    {   // B14 (A097): one steel rank canopy over each 3-bay row (galvanised roof on lattice posts, cast slab)
+                        var keepG = mbCur; MbBegin(S, "Bus Shelters", true);
+                        mbM = Matrix4x4.TRS(pos + face * new Vector3(5.6f, 0, 0f), face, Vector3.one);
+                        foreach (float x in new[] { -11.6f, 11.6f }) foreach (float z in new[] { -4.2f, 4.2f })
+                            P(mSteel, mbCube, new Vector3(x, 2.5f, z), new Vector3(0.22f, 5.0f, 0.22f));
+                        foreach (float x in new[] { -11.6f, -3.9f, 3.9f, 11.6f }) P(mSteel, mbCube, new Vector3(x, 5.05f, 0), new Vector3(0.16f, 0.3f, 9f), Quaternion.Euler(4f, 0, 0));
+                        foreach (float z in new[] { -4.2f, 4.2f }) P(mSteel, mbCube, new Vector3(0, 4.95f + z * -0.07f, z), new Vector3(23.4f, 0.22f, 0.16f));
+                        P(b12Roofs[k % 3], mbCube, new Vector3(0, 5.25f, 0), new Vector3(24f, 0.04f, 9.6f), Quaternion.Euler(4f, 0, 0));
+                        P(b12Cement, mbCube, new Vector3(0, 0.03f, 0), new Vector3(23.6f, 0.06f, 9.2f));
+                        mbM = Matrix4x4.identity; mbCur = keepG;
+                    }
+                    Place(S, "Bus Terminus", "town buses", pos, face * Quaternion.Euler(0, -30f, 0), 3.2f, 12.6f, () =>
                     {   // B12 load: the buses stand behind the grandstand (their shadow falls behind it); 20 materials each -> no shadow pass
-                        var bgo = M("town_bus", Vector3.zero);
+                        var bgo = Dust(M("town_bus", Vector3.zero), 0.16f);
                         if (bgo) foreach (var br in bgo.GetComponentsInChildren<Renderer>()) br.shadowCastingMode = ShadowCastingMode.Off;
                     });
                     if (k % 3 == 1)
@@ -4692,8 +4891,8 @@ public static class BuildScene
                 }
                 if (UseModel("wheelbarrow")) Place(S, "Barrows", "wheelbarrows", Spot(300f, -1, 1.0f, out var wf), wf, 1.2f, 1.8f, () => M("wheelbarrow", Vector3.zero, 90f));
                 if (UseModel("signal_pole")) Place(S, "Road Signs", "road signs", Spot(480f, -1, 0.5f, out var sf), sf, 1f, 1f, () => M("signal_pole", Vector3.zero));
-                if (UseModel("robot")) Place("Matapi Hairpin", "Robots", "robots", Spot(540f, -1, 1.0f, out var rf), rf, 1.2f, 1.2f, () => M("robot", Vector3.zero, 90f));
-                if (UseModel("robot")) Place("Matapi Hairpin", "Robots", "robots", Spot(545f, 1, 1.0f, out var rf2), rf2, 1.2f, 1.2f, () => M("robot", Vector3.zero, 90f));
+                if (UseModel("robot")) Place("Matapi Hairpin", "Robots", "robots", Spot(540f, -1, 1.0f, out var rf), rf, 1.2f, 1.2f, () => Robot());
+                if (UseModel("robot")) Place("Matapi Hairpin", "Robots", "robots", Spot(545f, 1, 1.0f, out var rf2), rf2, 1.2f, 1.2f, () => Robot());
                 if (UseModel("signal_pole")) Place("Kopje Corner", "Road Signs", "road signs", Spot(2150f, -1, 0.5f, out var sf2), sf2, 1f, 1f, () => M("signal_pole", Vector3.zero));
             }
             // --- Matapi: loose tyres behind KOMBI KING TYRES ---
@@ -4707,7 +4906,7 @@ public static class BuildScene
                 string S = "Market Chicane";
                 foreach (int sd in new[] { -1, 1 })
                     if (UseModel("robot_pedestrian")) Place(S, "Robots", "pedestrian robots", Spot(1100f, sd, 0.5f, out var pf), pf, 1f, 1f, () => M("robot_pedestrian", Vector3.zero, 90f));
-                if (UseModel("robot")) Place(S, "Robots", "robots", Spot(1096f, 1, 1.4f, out var rf), rf, 1.2f, 1.2f, () => M("robot", Vector3.zero, 90f));
+                if (UseModel("robot")) Place(S, "Robots", "robots", Spot(1096f, 1, 1.4f, out var rf), rf, 1.2f, 1.2f, () => Robot());
                 for (int k = 0; k < 5; k++)
                     if (UseModel("wheelbarrow")) Place(S, "Barrows", "wheelbarrows", Spot(1123f + k * 22f, -1, 4.6f, out var wf), wf * Quaternion.Euler(0, Rnd(-30f, 30f), 0), 1.4f, 1.8f, () => M("wheelbarrow", Vector3.zero, 90f));
                 for (int k = 0; k < 3; k++)
@@ -4718,10 +4917,23 @@ public static class BuildScene
                 string S = "Kombi Rank";
                 if (UseModel("fuel_station"))
                 {
-                    var fp = Place(S, "Fuel Station", "fuel station", Spot(1420f, 1, 30f, out var ff), ff, 43f, 22.5f, () => M("fuel_station", Vector3.zero, 90f));
-                    if (fp.HasValue) Billboard(S, 1421f, 1, "UBUNTU FUEL", mYel, Palette.ZimBlack, 9f, 6f, 1.6f, 5.0f);
+                    // B14 (A101): Msasa Fuels (fictional; F7b canopy fascia, price totem, pump panels), the model's untextured
+                    // white/neon materials replaced with weathered paint, cement, galvanised roof and forecourt concrete
+                    var fp = Place(S, "Fuel Station", "fuel station", Spot(1420f, 1, 30f, out var ff), ff, 43f, 22.5f, () => MsasaFuels(M("fuel_station", Vector3.zero, 90f)));
+                    if (fp.HasValue)
+                    {
+                        var tp = Spot(1404f, 1, 3.5f, out var tf);
+                        Place(S, "Fuel Totem", "fuel price totem", tp, tf, 1.6f, 1.2f, () =>
+                        {
+                            foreach (float x in new[] { -0.75f, 0.75f }) P(mSteel, mbCube, new Vector3(x, 2.3f, 0), new Vector3(0.14f, 4.6f, 0.14f));
+                            P(mMsasa, mbCube, new Vector3(0, 2.75f, 0), new Vector3(1.66f, 3.3f, 0.16f));
+                            P(mTotem, b14Full, new Vector3(0, 2.75f, 0.085f), new Vector3(1.6f, 3.2f, 1f));
+                            P(mTotem, b14Full, new Vector3(0, 2.75f, -0.085f), new Vector3(1.6f, 3.2f, 1f), Quaternion.Euler(0, 180f, 0));
+                            P(b12Cement, mbCube, new Vector3(0, 0.2f, 0), new Vector3(2.0f, 0.4f, 0.6f));
+                        });
+                    }
                 }
-                if (UseModel("robot")) Place(S, "Robots", "robots", Spot(1415f, -1, 1.0f, out var rf), rf, 1.2f, 1.2f, () => M("robot", Vector3.zero, 90f));
+                if (UseModel("robot")) Place(S, "Robots", "robots", Spot(1415f, -1, 1.0f, out var rf), rf, 1.2f, 1.2f, () => Robot());
                 foreach (float bs in new[] { 1454.3f, 1476.3f })
                     if (UseModel("motorbike")) Place(S, "Motorbikes", "motorbikes", Spot(bs, 1, 0.8f, out var mf), mf * Quaternion.Euler(0, 90f, 0), 1.0f, 2.3f, () => M("motorbike", Vector3.zero, 0f));
                 for (int k = 0; k < 3; k++)
@@ -4733,9 +4945,44 @@ public static class BuildScene
                         if (pg) { modelCount++; ModelCheck(pg, 4.5f); MbCount(S, "pedestrians (model)"); }
                     }
             }
+            // --- B14: roadside kit (street lights opposite the ZESA runs, drum bins + litter, vendor tables, loose tyres, kerbs) ---
+            {
+                void StreetLight()
+                {
+                    P(mSteel, mbCyl, new Vector3(0, 3.9f, 0), new Vector3(0.16f, 3.9f, 0.16f));
+                    P(b12Cement, mbCube, new Vector3(0, 0.15f, 0), new Vector3(0.5f, 0.3f, 0.5f));
+                    P(mSteel, mbCube, new Vector3(0, 7.7f, 1.0f), new Vector3(0.09f, 0.09f, 2.1f), Quaternion.Euler(-8f, 0, 0));
+                    P(mSteelDark, mbCube, new Vector3(0, 7.86f, 2.1f), new Vector3(0.34f, 0.14f, 0.7f));
+                    P(mLampBank, mbCube, new Vector3(0, 7.78f, 2.1f), new Vector3(0.26f, 0.03f, 0.56f));
+                }
+                void Bin()
+                {
+                    P(b14rng.NextDouble() < 0.5 ? mDrumGreen : mDrumBlue, mbCyl, new Vector3(0, 0.44f, 0), new Vector3(0.58f, 0.44f, 0.58f));
+                    P(mRust, mbCyl, new Vector3(0, 0.89f, 0), new Vector3(0.6f, 0.02f, 0.6f));
+                    int nl = 3 + b14rng.Next(4);   // litter: flattened boxes, plastic bags (striped offcuts), a bottle crate
+                    for (int j = 0; j < nl; j++)
+                    {
+                        var lp = new Vector3(R14(-1.3f, 1.3f), 0, R14(-1.5f, -0.2f));   // litter behind the bin (away from the road)
+                        bool box = j % 2 == 0;
+                        P(box ? mCardboard : b12Fabric[b14rng.Next(b12Fabric.Length)], mbCube, lp + Vector3.up * (box ? 0.015f : 0.06f), box ? new Vector3(R14(0.3f, 0.6f), 0.03f, R14(0.25f, 0.5f)) : new Vector3(0.22f, 0.12f, 0.2f), Quaternion.Euler(box ? 0 : R14(-20f, 20f), R14(0, 360), 0));
+                    }
+                }
+                int nL = 0, nB = 0, nV = 0;
+                foreach (float ls in new[] { 1300f, 1340f, 1380f, 1420f })
+                    if (Place("Kombi Rank", "Street Lights", "street lights", Spot(ls, 1, 0.4f, out var lf), lf, 0.6f, 0.6f, StreetLight, false).HasValue) nL++;
+                foreach (float ls in new[] { 1735f, 1815f, 1895f, 1970f })
+                    if (Place("Flats / ZESA", "Street Lights", "street lights", Spot(ls, -1, 0.4f, out var lf), lf, 0.6f, 0.6f, StreetLight, false).HasValue) nL++;
+                foreach (float ls in new[] { 160f, 215f, 470f, 520f })
+                    if (Place("Musika Straight", "Street Lights", "street lights", Spot(ls, -1, 0.4f, out var lf), lf, 0.6f, 0.6f, StreetLight, false).HasValue) nL++;
+                foreach (var (bs, bsd, bsec) in new[] { (1310f, 1, "Kombi Rank"), (1395f, 1, "Kombi Rank"), (1500f, -1, "Kombi Rank"), (1135f, -1, "Market Chicane"), (1180f, 1, "Market Chicane"), (240f, -1, "Musika Straight"), (1760f, -1, "Flats / ZESA"), (1925f, -1, "Flats / ZESA") })
+                    if (Place(bsec, "Bins", "drum bins + litter", Spot(bs, bsd, 1.0f, out var bf), bf, 1.4f, 3.4f, Bin, false).HasValue) nB++;
+                foreach (var (vs, vsd, vsec) in new[] { (1325f, 1, "Kombi Rank"), (1360f, 1, "Kombi Rank"), (1150f, 1, "Market Chicane"), (1330f, -1, "Kombi Rank") })
+                    if (Place(vsec, "Vendor Tables", "vendor tables", Spot(vs, vsd, 1.0f, out var vf), vf, 1.6f, 1.2f, () => VendorTable(Vector3.zero, R14(-10f, 10f)), false).HasValue) nV++;
+                log.AppendLine($"B14 roadside kit: {nL} street lights, {nB} drum bins + litter, {nV} vendor tables");
+            }
             // --- Flats / ZESA: bakkies at the kerb in the gaps between the blocks ---
             foreach (float hs in new[] { 1780f, 1860f, 1940f })
-                if (UseModel("hilux")) Place("Flats / ZESA", "Bakkies", "bakkies", Spot(hs, -1, 1.4f, out var hf), hf * Quaternion.Euler(0, 90f, 0), 2.3f, 5.6f, () => M("hilux", Vector3.zero));
+                if (UseModel("hilux")) Place("Flats / ZESA", "Bakkies", "bakkies", Spot(hs, -1, 1.4f, out var hf), hf * Quaternion.Euler(0, 90f, 0), 2.3f, 5.6f, () => Dust(M(UseModel("car_pickup") ? "car_pickup" : "hilux", Vector3.zero), 0.24f));   // B14 (A099): generic dusty pickup (the Hilux glb carries a real TOYOTA badge)
             // --- scatter behind the walls everywhere (merged per sector, no shadows): dry-season grass, bushes, rocks ---
             {
                 string[] grass = { "bush_small_1", "bush_small_2", "bush_small_4", "bush_small_5" };   // grass packs render black (alpha) -> small bushes
