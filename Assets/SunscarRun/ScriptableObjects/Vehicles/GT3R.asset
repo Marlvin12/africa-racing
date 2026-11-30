@@ -120,6 +120,25 @@ MonoBehaviour:
   steerSpeedExponent: 0.8
   steerSpeed: 4
   steerReturnSpeed: 6
+  steerModel: 1
+  wheelbase: 0
+  steerAssistLateralG: 1.15
+  steerSlipSurplusDeg: 3.5
+  keySteerRateLowDeg: 120
+  keySteerRateHighDeg: 30
+  keyReturnFactor: 1.6
+  keyReturnMinDeg: 40
+  padApplyPerS: 5
+  padReturnPerS: 8
+  catchRateDeg: 60
+  countersteerMinBetaDeg: 2
+  understeerDegPerG: 1.5
+  stabYawGain: 14
+  stabYawDeadband: 0.05
+  stabYawDeadbandFrac: 0.15
+  stabBetaLimitLowDeg: 8
+  stabBetaLimitHighDeg: 4
+  stabBetaGain: 2
   stabiliser: 1
   stabSlipDeg: 6
   stabFullDeg: 30
@@ -130,7 +149,7 @@ MonoBehaviour:
   handbrakeDriveScale: 0.6
   handbrakeMinSpeedKmh: 30
   handbrakeReleaseTime: 0.35
-  handbrakeStabiliserScale: 0.5
+  handbrakeStabiliserScale: 0.15
   antiRoll: 9000
   downforce: 2
   downforceFrontShare: 0.45
