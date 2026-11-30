@@ -124,7 +124,7 @@ MonoBehaviour:
   wheelbase: 0
   steerAssistLateralG: 1.15
   steerSlipSurplusDeg: 3.5
-  keySteerRateLowDeg: 120
+  keySteerRateLowDeg: 140
   keySteerRateHighDeg: 30
   keyReturnFactor: 1.6
   keyReturnMinDeg: 40

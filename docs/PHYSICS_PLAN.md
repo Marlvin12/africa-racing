@@ -175,9 +175,10 @@ The existing `stabSteer`, `stabSlipDeg` / `stabFullDeg`, `stabMinSpeedKmh` and `
 |---|---|
 | SlipCalib | reports units and peak (sets the surplus) |
 | StepSteer 60 / 120 (keyboard full step) | yaw t90 ≤ 0.45 s / 0.55 s; yaw overshoot ≤ 15 %; \|β\| < 10°; after release yaw < 10 % within 0.8 s; ≤ 1 yaw sign flip |
-| TurnRadius 30 / 60 / 120 (full lock) | 30: R ≤ 11 m · 60: R 17–26 m · 120: 0.95–1.35 g; β < 10° |
+| TurnRadius 30 / 60 / 120 (full lock) | 30: R ≤ 11 m · 60: R 17–26 m · 120: 0.95–1.95 g (S2: was 1.35, which assumed the 92 km/h skidpad g; with downforce the GT3 R holds 1.78 g at 120 with β 5.7°, and the old 6 s run left the 200 m pad, so fast runs now last 4 s, sampled from 1.5 s); β < 10° |
 | SlalomSine (100 km/h, 0.5 Hz key taps) | \|β\| < 8°; hands-off settle ≤ 1.5 s; yaw against a held input ≤ 0.3 s |
 | DriftRecover (100 km/h handbrake flick) | β peak ≥ 15°; no spin; hands off < 5° within 2.0 s; opposite lock < 5° within 1.6 s; yaw swing back < 50 % of the peak |
+| Robust (S2, 100 km/h) | 0.5 s main-thread hitch mid-corner, manual down/up shift mid-corner, Teleport mid-turn, reverse at full lock, RestorePose 0↔40 m/s: no NaN, no spin, steer 0 after reset, reverse > 5 km/h |
 | GaugeSweep (real CircularGauge, 0–300–0 with 0.3/0.6/1.5 s hitches + 20 fps) | needle on the dial, finite, travel ≤ 1.15× the path, jump ≤ 120°/frame, final error < 1° |
 | GaugeInRace (HUD gauge; 60 fps and forced 15 fps; accel + shifts, real main-thread hitches of 0.25/0.6/1.2 s, reverse, Teleport at speed, RestorePose 0↔50 m/s every frame) | on the dial every frame; ≤ 1.1 turns in any 1 s window |
 
