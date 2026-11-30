@@ -76,7 +76,15 @@ public class CarController : MonoBehaviour
     /// <summary>Speed-sensitive full-lock angle (deg) at the current speed.</summary>
     public float MaxSteerAngle => MaxSteerAt(Mathf.Abs(Speed));
     /// <summary>Smoothed steering input, -1 (left) .. +1 (right).</summary>
-    public float SteerInput => steer;
+    public float SteerInput => GripSteer ? Mathf.Clamp(steerDeg / Mathf.Max(0.5f, lastSteer.capDeg), -1f, 1f) : steer;
+    /// <summary>PH1: front-wheel angle actually applied (deg, + right).</summary>
+    public float SteerAngleDeg { get; private set; }
+    /// <summary>PH1: front-axle slip angle (deg), the driver is catching a slide, oversteer measure (rad/s).</summary>
+    public float FrontSlipDeg => lastSteer.betaFrontDeg;
+    public bool Catching => lastSteer.catching;
+    public float Oversteer { get; private set; }
+    public float WheelbaseM => wheelbaseM;
+    bool GripSteer => cfg && cfg.steerModel == SteerModel.GripLimited;
     public bool Flipped => Vector3.Dot(transform.up, Vector3.up) < 0.3f;
     /// <summary>SUNSCAR BOOST (T13), when the car has one.</summary>
     public NitroSystem Nitro { get; private set; }
@@ -85,6 +93,8 @@ public class CarController : MonoBehaviour
     public bool useExternalInput;
     public float externalThrottle, externalSteer;
     public bool externalHandbrake;
+    [Tooltip("PH1 tests: which device's steering rates the external input uses (None = the AI's normalised slew)")]
+    public DriverInput.Source externalSteerSource = DriverInput.Source.None;
     [Tooltip("External gear request: +1 = up, -1 = down; consumed (reset to 0) on the next physics step. Switches to manual.")]
     public int externalShift;
 
@@ -104,6 +114,8 @@ public class CarController : MonoBehaviour
     Rigidbody rb;
     VehicleConfig cfg;   // config, or a default instance when none is assigned
     float steer, handbrakeBlend;
+    float steerDeg, wheelbaseM = 2.46f, cgToFrontM = 1.2f;   // PH1
+    SteeringModel.Result lastSteer;
     static readonly System.Collections.Generic.Dictionary<Collider, Surface> surfaceCache =
         new System.Collections.Generic.Dictionary<Collider, Surface>();
     readonly float[] baseSideStiffness = new float[4];
@@ -125,6 +137,14 @@ public class CarController : MonoBehaviour
             baseSideStiffness[i] = wheels[i].sidewaysFriction.stiffness;
             baseFwdStiffness[i] = wheels[i].forwardFriction.stiffness;
         }
+        // PH1: geometry for the steering model, measured from the colliders (root-local z)
+        if (wheels[0] && wheels[2])
+        {
+            float zf = transform.InverseTransformPoint((wheels[0].transform.position + wheels[1].transform.position) * 0.5f).z;
+            float zr = transform.InverseTransformPoint((wheels[2].transform.position + wheels[3].transform.position) * 0.5f).z;
+            if (zf - zr > 1.5f && zf - zr < 4.5f) { wheelbaseM = zf - zr; cgToFrontM = zf - centerOfMass.z; }
+        }
+        if (cfg.wheelbase > 0f) wheelbaseM = cfg.wheelbase;
         // More sub-steps at low speed (below 5 m/s) keeps the wheels stable.
         wheels[0].ConfigureVehicleSubsteps(5f, 12, 15);
     }
@@ -176,8 +196,9 @@ public class CarController : MonoBehaviour
         steerIn = Mathf.Clamp(steerIn, -1f, 1f);
     }
 
-    public float MaxSteerAt(float speed) =>
-        Mathf.Lerp(maxSteerLow, maxSteerHigh, Mathf.Pow(Mathf.Clamp01(speed / Mathf.Max(1f, cfg ? cfg.steerHighSpeed : 50f)), cfg ? cfg.steerSpeedExponent : 0.8f));
+    public float MaxSteerAt(float speed) => GripSteer
+        ? SteeringModel.AvailableDeg(speed, wheelbaseM, cfg.steerAssistLateralG, cfg.steerSlipSurplusDeg, maxSteerLow)
+        : Mathf.Lerp(maxSteerLow, maxSteerHigh, Mathf.Pow(Mathf.Clamp01(speed / Mathf.Max(1f, cfg ? cfg.steerHighSpeed : 50f)), cfg ? cfg.steerSpeedExponent : 0.8f));
 
     // The cache is keyed by Collider; a scene (re)load destroys them all, so drop the stale keys then.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -223,25 +244,31 @@ public class CarController : MonoBehaviour
         handbrakeBlend = hbActive ? 1f : Mathf.MoveTowards(handbrakeBlend, 0f, dt / Mathf.Max(0.01f, cfg.handbrakeReleaseTime));
         Drifting = handbrake && Mathf.Abs(fwd) > 8f;
 
-        // Steering: keyboard-style smoothing (faster back to centre), speed-sensitive lock, counter-steer assist.
-        bool toCentre = Mathf.Abs(steerIn) < Mathf.Abs(steer) && Mathf.Sign(steerIn) == Mathf.Sign(steer) || Mathf.Abs(steerIn) < 0.01f;
-        float rateIn = steerSpeed, rateOut = cfg.steerReturnSpeed;
-        if (!useExternalInput && driver) driver.SteerRates(ref rateIn, ref rateOut);   // D6: pad / wheel slew fast, keyboard × setting
-        steer = Mathf.MoveTowards(steer, steerIn, (toCentre ? rateOut : rateIn) * dt);
-        float steerCmd = steer;
-        StabiliserActive = false;
-        float beta = Mathf.Abs(SlipAngleDeg);
-        if (cfg.stabiliser && stabiliserScale > 0f && Grounded && beta > cfg.stabSlipDeg && kmh > cfg.stabMinSpeedKmh)
+        // PH1 grip-limited steering (VehicleConfig.steerModel): replaces the block below when on.
+        if (GripSteer) SteerGripLimited(steerIn, handbrake, fwd, dt);
+        else
         {
-            float scale = (handbrake ? cfg.handbrakeStabiliserScale : 1f) * stabiliserScale;
-            // velocity to the right (β > 0) → steer right, toward the velocity direction
-            steerCmd = Mathf.Clamp(steerCmd + Mathf.Sign(SlipAngleDeg) * Mathf.Clamp01(beta / cfg.stabFullDeg) * cfg.stabSteer * scale, -1f, 1f);
-            rb.AddTorque(transform.up * (-Vector3.Dot(rb.angularVelocity, transform.up) * rb.mass * cfg.stabYawDamp * scale));
-            StabiliserActive = true;
+            // Steering: keyboard-style smoothing (faster back to centre), speed-sensitive lock, counter-steer assist.
+            bool toCentre = Mathf.Abs(steerIn) < Mathf.Abs(steer) && Mathf.Sign(steerIn) == Mathf.Sign(steer) || Mathf.Abs(steerIn) < 0.01f;
+            float rateIn = steerSpeed, rateOut = cfg.steerReturnSpeed;
+            if (!useExternalInput && driver) driver.SteerRates(ref rateIn, ref rateOut);   // D6: pad / wheel slew fast, keyboard × setting
+            steer = Mathf.MoveTowards(steer, steerIn, (toCentre ? rateOut : rateIn) * dt);
+            float steerCmd = steer;
+            StabiliserActive = false;
+            float beta = Mathf.Abs(SlipAngleDeg);
+            if (cfg.stabiliser && stabiliserScale > 0f && Grounded && beta > cfg.stabSlipDeg && kmh > cfg.stabMinSpeedKmh)
+            {
+                float scale = (handbrake ? cfg.handbrakeStabiliserScale : 1f) * stabiliserScale;
+                // velocity to the right (β > 0) → steer right, toward the velocity direction
+                steerCmd = Mathf.Clamp(steerCmd + Mathf.Sign(SlipAngleDeg) * Mathf.Clamp01(beta / cfg.stabFullDeg) * cfg.stabSteer * scale, -1f, 1f);
+                rb.AddTorque(transform.up * (-Vector3.Dot(rb.angularVelocity, transform.up) * rb.mass * cfg.stabYawDamp * scale));
+                StabiliserActive = true;
+            }
+            float steerAngle = steerCmd * MaxSteerAngle;
+            wheels[0].steerAngle = steerAngle;
+            wheels[1].steerAngle = steerAngle;
+            SteerAngleDeg = steerAngle;
         }
-        float steerAngle = steerCmd * MaxSteerAngle;
-        wheels[0].steerAngle = steerAngle;
-        wheels[1].steerAngle = steerAngle;
 
         // Surfaces (cached per collider): grip scales tyre stiffness; off-road caps speed and adds drag.
         float speedCap = topSpeed, extraDrag = 0f;
@@ -339,6 +366,61 @@ public class CarController : MonoBehaviour
         UpdateDust();
     }
 
+    // ---- PH1 / P001: grip-limited steering + excess-yaw stabiliser (docs/PHYSICS_PLAN.md §3) ----
+    void SteerGripLimited(float steerIn, bool handbrake, float fwd, float dt)
+    {
+        Vector3 v = rb.linearVelocity;
+        float lat = Vector3.Dot(v, transform.right);
+        float yaw = Vector3.Dot(rb.angularVelocity, transform.up);
+        float kmh = Mathf.Abs(fwd) * 3.6f;
+        float scale = cfg.stabiliser ? stabiliserScale * (handbrake ? cfg.handbrakeStabiliserScale : 1f) : 0f;
+        float presence = Grounded ? SteeringModel.SmoothStep(cfg.stabMinSpeedKmh * 0.5f, cfg.stabMinSpeedKmh, kmh) : 0f;
+
+        var p = new SteeringModel.Params
+        {
+            wheelbase = wheelbaseM, cgToFront = cgToFrontM, lockDeg = maxSteerLow,
+            assistLateralG = cfg.steerAssistLateralG, slipSurplusDeg = cfg.steerSlipSurplusDeg,
+            catchRateDeg = cfg.catchRateDeg, countersteerMinBetaDeg = cfg.countersteerMinBetaDeg,
+            autoCountersteer = cfg.stabSteer * scale * presence, autoCsStartDeg = cfg.stabSlipDeg, autoCsFullDeg = cfg.stabFullDeg,
+        };
+        float cap = SteeringModel.AvailableDeg(fwd, wheelbaseM, cfg.steerAssistLateralG, cfg.steerSlipSurplusDeg, maxSteerLow);
+        var src = useExternalInput ? externalSteerSource : driver ? driver.SteerSource : DriverInput.Source.None;
+        switch (src)
+        {
+            case DriverInput.Source.Gamepad:
+                p.applyRateDeg = cfg.padApplyPerS * cap; p.returnRateDeg = cfg.padReturnPerS * cap; break;
+            case DriverInput.Source.Wheel:
+                p.applyRateDeg = p.returnRateDeg = 40f * maxSteerLow; break;   // practically 1:1
+            case DriverInput.Source.Keyboard:
+                float k = ControlSettings.Current.keyboardSteer;
+                p.applyRateDeg = SteeringModel.KeyRateDeg(fwd, cfg.keySteerRateLowDeg, cfg.keySteerRateHighDeg) * k;
+                p.returnRateDeg = Mathf.Max(p.applyRateDeg * cfg.keyReturnFactor, cfg.keyReturnMinDeg * k); break;
+            default:   // AI / tests / network: the pre-PH1 normalised slew, in degrees of the available angle
+                p.applyRateDeg = steerSpeed * cap; p.returnRateDeg = cfg.steerReturnSpeed * cap; break;
+        }
+        lastSteer = SteeringModel.Step(p, steerDeg, steerIn, fwd, lat, yaw, SlipAngleDeg, dt);
+        steerDeg = lastSteer.steerDeg;
+        steer = Mathf.Clamp(steerDeg / Mathf.Max(0.5f, lastSteer.capDeg), -1f, 1f);   // keeps rewind / old readers sane
+        wheels[0].steerAngle = steerDeg;
+        wheels[1].steerAngle = steerDeg;
+        SteerAngleDeg = steerDeg;
+
+        // Stabiliser: only the yaw the steering did NOT ask for (van Zanten reference), never the player's turn-in.
+        Oversteer = 0f;
+        StabiliserActive = lastSteer.autoCs;
+        if (scale > 0f && presence > 0f && fwd > 0f)
+        {
+            float refYaw = SteeringModel.ReferenceYaw(fwd, steerDeg, wheelbaseM, cfg.understeerDegPerG, cfg.aiGripG);
+            Oversteer = SteeringModel.Oversteer(yaw, refYaw, SlipAngleDeg, fwd, cfg.stabYawDeadband, cfg.stabYawDeadbandFrac,
+                                                cfg.stabBetaLimitLowDeg, cfg.stabBetaLimitHighDeg, cfg.stabBetaGain);
+            if (Oversteer > 0f)
+            {
+                rb.AddTorque(transform.up * (-Mathf.Sign(yaw) * Oversteer * cfg.stabYawGain * scale * presence), ForceMode.Acceleration);
+                StabiliserActive = true;
+            }
+        }
+    }
+
     // Manual shifting: Q/E or gamepad LB/RB (and externalShift) shift and switch the box to manual; M toggles auto.
     void ReadShiftInput()
     {
@@ -408,7 +490,7 @@ public class CarController : MonoBehaviour
         rb.rotation = rotation;
         transform.SetPositionAndRotation(position, rotation);
         foreach (var w in wheels) { w.motorTorque = 0f; w.brakeTorque = brakeTorque; }
-        steer = 0f; handbrakeBlend = 0f;
+        steer = 0f; steerDeg = 0f; handbrakeBlend = 0f; lastSteer = default; SteerAngleDeg = 0f; Oversteer = 0f;
         Drivetrain?.ResetState();
     }
 
@@ -416,18 +498,19 @@ public class CarController : MonoBehaviour
     public struct RewindState
     {
         public float steer, handbrakeBlend;
+        public float steerDeg;   // PH1
         public Drivetrain.State drivetrain;
     }
 
     public RewindState CaptureRewind() => new RewindState
     {
-        steer = steer, handbrakeBlend = handbrakeBlend,
+        steer = steer, handbrakeBlend = handbrakeBlend, steerDeg = steerDeg,
         drivetrain = Drivetrain != null ? Drivetrain.Capture() : default,
     };
 
     public void RestoreRewind(in RewindState s)
     {
-        steer = s.steer; handbrakeBlend = s.handbrakeBlend;
+        steer = s.steer; handbrakeBlend = s.handbrakeBlend; steerDeg = s.steerDeg;
         pendingShift = 0; externalShift = 0;
         Drivetrain?.Restore(s.drivetrain);
     }

@@ -68,6 +68,31 @@ public class VehicleConfig : ScriptableObject
     public float steerSpeed = 4f;           // toward the input, per second
     public float steerReturnSpeed = 6f;     // back to centre, per second
 
+    [Header("PH1 steering model (docs/PHYSICS_PLAN.md)")]
+    [Tooltip("Legacy = lerp(maxSteerLow, maxSteerHigh) lock + normalised slew. GripLimited = lock from a target lateral g plus the tyre's peak slip angle (OSDS AvailableSteeringRad), rate-limited at the wheels, opposite lock follows the slide, stabiliser acts on excess yaw only.")]
+    public SteerModel steerModel = SteerModel.Legacy;
+    [Tooltip("m; 0 = measured from the WheelColliders (front z - rear z)")]
+    public float wheelbase = 0f;
+    [Tooltip("Lateral g the full-lock angle is sized for (kinematic part). ~0.9 x the measured skidpad g (aiGripG).")]
+    public float steerAssistLateralG = 1.15f;
+    [Tooltip("Front slip angle at peak grip, added on top (deg). Calibrate with VerifyPhysics.SlipCalib.")]
+    public float steerSlipSurplusDeg = 6f;
+    [Tooltip("Keyboard rate at the wheels (deg/s) below 5 m/s and above 25 m/s (× the KEYBOARD STEER SPEED setting)")]
+    public float keySteerRateLowDeg = 90f, keySteerRateHighDeg = 20f;
+    [Tooltip("Keyboard return = max(rate × this, keyReturnMinDeg)")]
+    public float keyReturnFactor = 1.6f, keyReturnMinDeg = 40f;
+    [Tooltip("Pad: fractions of the available angle per second, toward / back")]
+    public float padApplyPerS = 5f, padReturnPerS = 8f;
+    [Tooltip("Rate allowed while steering into a slide (catching it), deg/s")]
+    public float catchRateDeg = 60f;
+    public float countersteerMinBetaDeg = 2f;
+    [Tooltip("Excess-yaw stabiliser: understeer gradient of the yaw reference (deg/g)")]
+    public float understeerDegPerG = 1.5f;
+    [Tooltip("Angular acceleration per rad/s of oversteer (1/s), × stabiliserScale")]
+    public float stabYawGain = 4f;
+    public float stabYawDeadband = 0.05f, stabYawDeadbandFrac = 0.15f;
+    public float stabBetaLimitLowDeg = 8f, stabBetaLimitHighDeg = 4f, stabBetaGain = 2f;
+
     [Header("Counter-steer / yaw stabiliser (GDD §1.3)")]
     public bool stabiliser = true;
     public float stabSlipDeg = 6f, stabFullDeg = 30f, stabSteer = 0.45f, stabYawDamp = 0.6f, stabMinSpeedKmh = 25f;
@@ -132,6 +157,8 @@ public class VehicleConfig : ScriptableObject
     // What a non-preloaded spring would sag under that corner load (for logs and tuning only).
     public float UnpreloadedSag(bool front, float frontFraction) => CornerMass(front, frontFraction) * 9.81f / spring;
 }
+
+public enum SteerModel { Legacy = 0, GripLimited = 1 }
 
 // Serializable mirror of WheelFrictionCurve (whose fields are private, so it does not serialize on a ScriptableObject).
 [System.Serializable]
