@@ -6611,6 +6611,7 @@ public static class BuildScene
             Color c = Noise(x, y, cob, 0.14f, 3f, false);
             return joint ? Color.Lerp(c, Palette.Shadow, 0.5f) : c;
         }, point: true), new Vector2(0.25f, 0.25f), 0.2f);   // metre UVs (RoadGen)
+        HDVisuals.CtCobbleHD(matCobble);   // FIX-R6: the 32 px point-filtered Tex() read as a purple brick grid
         Color runC = Color.Lerp(tar, Palette.CapeTown.Granite, 0.25f);
         var matRunOff = Mat("CtRunOff", runC, Tex("CtRunOffTex", 64, 64, (x, y) => Noise(x, y, runC, 0.1f, 5f, false)), new Vector2(1f / 8f, 1f / 8f), 0.15f);
         var groundTex = Tex("CtGroundTex", 128, 128, (x, y) =>
@@ -10885,8 +10886,8 @@ public static class HDVisuals
         ["capetown"] = new B11Ground { dry = Pal("#83866C"), patch = Pal("#A89C84"), dryAmt = 0.5f, patchAmt = 0.25f, sat = 0.7f, macroVar = 0.2f, grade = new Color(0.98f, 1.0f, 0.96f) },
     };
     static Color Pal(string h) { ColorUtility.TryParseHtmlString(h, out var c); return c; }
-    public sealed class B11Surf { public string mat; public float wear, patch, crack, oil, macroVar = 0.25f, macroTex = 0.35f, macroMul = 20f, streak, sat = 1f, dirtH = 0f; public string triSet; public Color triColour; public float triTile = 2f; public Color? baseColour; }
-    static B11Surf Tar(string m, float wear = 0.5f, float patch = 0.5f, float crack = 0.5f, float oil = 0.4f) => new B11Surf { mat = m, wear = wear, patch = patch, crack = crack, oil = oil, macroVar = 0.3f, macroTex = 0.45f };
+    public sealed class B11Surf { public string mat; public float wear, patch, crack, oil, macroVar = 0.25f, macroTex = 0.35f, macroMul = 20f, streak, sat = 1f, dirtH = 0f; public string triSet; public Color triColour; public float triTile = 2f; public Color? baseColour; public float floor; }
+    static B11Surf Tar(string m, float wear = 0.5f, float patch = 0.5f, float crack = 0.5f, float oil = 0.4f) => new B11Surf { mat = m, wear = wear, patch = patch, crack = crack, oil = oil, macroVar = 0.3f, macroTex = 0.45f, floor = 1f };
     static B11Surf Wall(string m, float streak = 0.6f, float sat = 0.9f, float dirtH = 0.45f, float macroTex = 0f) => new B11Surf { mat = m, streak = streak, sat = sat, dirtH = dirtH, macroVar = 0.28f, macroTex = macroTex };
     public static readonly Dictionary<string, B11Surf[]> B11Surfs = new Dictionary<string, B11Surf[]>
     {
@@ -10900,14 +10901,14 @@ public static class HDVisuals
         ["mbare"] = new[]
         {
             Tar("MbRoad", wear: 0.45f, patch: 0.7f, crack: 0.6f, oil: 0.55f),
-            new B11Surf { mat = "MbRunOff", patch = 0.5f, crack = 0.5f, oil = 0.2f, macroVar = 0.3f, macroTex = 0.4f },
+            new B11Surf { mat = "MbRunOff", patch = 0.5f, crack = 0.5f, oil = 0.2f, macroVar = 0.3f, macroTex = 0.4f, floor = 0.8f },
             new B11Surf { mat = "MbVerge", macroVar = 0.3f, macroTex = 0.4f, sat = 0.82f },
             Wall("MbJersey"), Wall("MbStripedWall", sat: 0.85f), Wall("MbDurawall", streak: 0.7f),
         },
         ["vicfalls"] = new[]
         {
             Tar("VfRoad"), Tar("VfRoadWet", wear: 0.35f, oil: 0.2f),
-            new B11Surf { mat = "VfRunOff", patch = 0.4f, crack = 0.4f, macroVar = 0.3f, macroTex = 0.4f },
+            new B11Surf { mat = "VfRunOff", patch = 0.4f, crack = 0.4f, macroVar = 0.3f, macroTex = 0.4f, floor = 0.8f },
             // A074: Kalahari sand verge, desaturated toward the ground and broken up (no hard red patches)
             new B11Surf { mat = "VfVerge", macroVar = 0.35f, macroTex = 0.45f, sat = 0.62f },
             // A076: basalt stone wall, HD world-triplanar (was a Tex() brick)
@@ -10916,7 +10917,7 @@ public static class HDVisuals
         ["capetown"] = new[]
         {
             Tar("CtRoad", wear: 0.5f, patch: 0.4f, crack: 0.4f, oil: 0.35f),
-            new B11Surf { mat = "CtRunOff", patch = 0.4f, crack = 0.4f, macroVar = 0.3f, macroTex = 0.4f },
+            new B11Surf { mat = "CtRunOff", patch = 0.4f, crack = 0.4f, macroVar = 0.3f, macroTex = 0.4f, floor = 0.8f },
             Wall("CtBarrier", streak: 0.6f), Wall("CtSeaWall", streak: 0.7f),
             // A075 quay concrete: macro + streaks; A076 CT wall: HD plaster/concrete world-triplanar (was a Tex() brick)
             Wall("CtdQuayConcrete", streak: 0.5f, dirtH: 0f), 
@@ -10924,6 +10925,10 @@ public static class HDVisuals
         },
     };
     const string B11Noise = "Assets/Generated/CtNoiseRGBA.asset";
+    // FIX-R6 (A071): minimum mean albedo (linear) of the tar per track = ~0.12 radiance / (sun + sky ambient). asphalt_track's
+    // photo averages 0.016 (fresh black bitumen) and CtRoad's derived tint was 0.30-0.47, so the CT tar averaged 0.006 and the
+    // VF tar 0.013: a black void. The floor only lifts (and half-desaturates the lift), so Savanna/Mbare stay as they were.
+    public static readonly Dictionary<string, float> B11TarFloor = new Dictionary<string, float> { ["savanna"] = 0.022f, ["mbare"] = 0.02f, ["vicfalls"] = 0.055f, ["capetown"] = 0.055f };
 
     public static string B11(string track)
     {
@@ -10985,6 +10990,20 @@ public static class HDVisuals
             }
             else m.SetFloat("_Triplanar", 0f);
             if (sf.baseColour.HasValue) m.SetColor("_BaseColor", sf.baseColour.Value);
+            string tarNote = "";
+            var bS = hdS.FirstOrDefault(x => x.mode == Mode.Base);
+            if (sf.floor > 0f && bS != null && sf.triSet == null)
+            {
+                Vector3 mean = Stats(S(bS.set)); Color bc = m.GetColor("_BaseColor"); Color lin = bc.linear;
+                float lum = lin.r * mean.x * 0.2126f + lin.g * mean.y * 0.7152f + lin.b * mean.z * 0.0722f, want = B11TarFloor[track] * sf.floor;
+                if (lum < want * 0.98f)
+                {
+                    float k = want / Mathf.Max(1e-5f, lum); float grey = (lin.r * mean.x + lin.g * mean.y + lin.b * mean.z) / 3f;
+                    Color t = new Color(Mathf.Lerp(lin.r * mean.x, grey, 0.5f) * k / mean.x, Mathf.Lerp(lin.g * mean.y, grey, 0.5f) * k / mean.y, Mathf.Lerp(lin.b * mean.z, grey, 0.5f) * k / mean.z, bc.a);
+                    m.SetColor("_BaseColor", t.gamma);
+                    tarNote = $" tar floor {lum:F4} -> {want:F4}";
+                }
+            }
             m.SetFloat("_MacroVar", sf.macroVar); m.SetFloat("_MacroTex", sf.macroTex); m.SetFloat("_MacroMul", sf.macroMul);
             m.SetFloat("_Wear", sf.wear); m.SetFloat("_Patch", sf.patch); m.SetFloat("_Crack", sf.crack); m.SetFloat("_Oil", sf.oil);
             m.SetFloat("_Streak", sf.streak); m.SetFloat("_Sat", sf.sat);
@@ -10999,10 +11018,39 @@ public static class HDVisuals
             m.SetColor("_DirtColor", track == "capetown" ? Pal("#5E5546") : track == "vicfalls" ? Pal("#5A3F2C") : Pal("#6A4630"));
             m.enableInstancing = true;
             EditorUtility.SetDirty(m);
-            log.AppendLine($"  {sf.mat}: Sunscar/Surface wear {sf.wear} patch {sf.patch} crack {sf.crack} oil {sf.oil} streak {sf.streak} tri {sf.triSet ?? "-"} dirtY {dirtY:F2}");
+            log.AppendLine($"  {sf.mat}: Sunscar/Surface wear {sf.wear} patch {sf.patch} crack {sf.crack} oil {sf.oil} streak {sf.streak} tri {sf.triSet ?? "-"} dirtY {dirtY:F2}{tarNote}");
         }
         AssetDatabase.SaveAssets();
         return log.ToString();
+    }
+
+    // FIX-R6: Bo-Kaap street setts = ambientCG PavingStones150 (CC0, HDStaging/campaign/cobble_paving150, 0.9 m tile), tinted
+    // from beige to weathered grey-brown, with its normal + AO. Replaces the purple 32 px CtCobbleTex. Idempotent.
+    const string CobbleSrc = "HDStaging/campaign/cobble_paving150", CobbleDir = ArtDir + "/Textures/cobble_paving150";
+    public static string CtCobbleHD(Material m)
+    {
+        if (!m) return "CtCobble: material missing";
+        if (!AssetDatabase.IsValidFolder(CobbleDir)) AssetDatabase.CreateFolder(ArtDir + "/Textures", "cobble_paving150");
+        foreach (var k in new[] { "Color", "NormalGL", "AmbientOcclusion" })
+        {
+            string src = $"{CobbleSrc}/PavingStones150_1K-JPG_{k}.jpg", dst = $"{CobbleDir}/PavingStones150_1K-JPG_{k}.jpg";
+            if (File.Exists(dst)) continue;
+            if (!File.Exists(src)) return "CtCobble: " + src + " missing";
+            File.Copy(src, dst);
+            AssetDatabase.ImportAsset(dst, ImportAssetOptions.ForceSynchronousImport);
+            var ti = (TextureImporter)AssetImporter.GetAtPath(dst);
+            if (k == "NormalGL") ti.textureType = TextureImporterType.NormalMap;
+            if (k == "AmbientOcclusion") ti.sRGBTexture = false;
+            ti.anisoLevel = 8; ti.SaveAndReimport();
+        }
+        m.SetTexture("_BaseMap", Tex($"{CobbleDir}/PavingStones150_1K-JPG_Color.jpg"));
+        m.SetTextureScale("_BaseMap", new Vector2(1f / 0.9f, 1f / 0.9f)); m.SetTextureOffset("_BaseMap", Vector2.zero);   // RoadGen UVs are metres
+        m.SetColor("_BaseColor", new Color(0.66f, 0.68f, 0.76f));   // beige (0.49 0.45 0.37) -> weathered grey setts
+        m.SetTexture("_BumpMap", Tex($"{CobbleDir}/PavingStones150_1K-JPG_NormalGL.jpg")); m.SetFloat("_BumpScale", 1f); m.EnableKeyword("_NORMALMAP");
+        m.SetTexture("_OcclusionMap", Tex($"{CobbleDir}/PavingStones150_1K-JPG_AmbientOcclusion.jpg")); m.SetFloat("_OcclusionStrength", 1f); m.EnableKeyword("_OCCLUSIONMAP");
+        m.SetFloat("_Smoothness", 0.22f); m.SetFloat("_Metallic", 0f);
+        EditorUtility.SetDirty(m); AssetDatabase.SaveAssets();
+        return "CtCobble: PavingStones150 HD (0.9 m tile, grey tint)";
     }
 
     public static string B11All(string only = "")
@@ -11122,6 +11170,28 @@ public static class HDVisuals
         return Mathf.Repeat(RotationSign * (psi - phi), 360f);               // vertex rotation adds _Rotation to atan2(z, x)
     }
 
+    // FIX-R6: the ambient probe baked from the HDRI skybox kept the HDRI sun, so its L1 band dominated: measured (up / side /
+    // down) Mbare 5.0 / 0.16 / 0.0, Savanna 3.7 / 0.1-4.1 / 0.1, VF 0.16 / 0.15-0.54 / 0.08, CT 1.1 / 0.26 / 0.2. Vertical
+    // faces that the sun misses got ~3 % of the sky (near-black Mbare house shade faces) and VF/CT upward tar got almost
+    // nothing. The ambient is now a trilight per track (linear): sky = the old up value (unchanged look for lit ground),
+    // equator ~0.55 x sky (a clear-sky horizon), ground = warm bounce. Reflections still come from the HDRI skybox.
+    public static readonly Dictionary<string, (Color sky, Color eq, Color gnd)> AmbientTri = new Dictionary<string, (Color, Color, Color)>
+    {
+        ["savanna"]  = (new Color(3.55f, 3.65f, 3.75f), new Color(2.05f, 1.95f, 1.80f), new Color(0.85f, 0.66f, 0.46f)),
+        ["mbare"]    = (new Color(4.60f, 4.70f, 4.75f), new Color(2.55f, 2.42f, 2.25f), new Color(0.95f, 0.70f, 0.52f)),
+        ["vicfalls"] = (new Color(0.80f, 0.92f, 1.10f), new Color(0.55f, 0.58f, 0.62f), new Color(0.26f, 0.23f, 0.18f)),
+        ["capetown"] = (new Color(1.02f, 1.08f, 1.18f), new Color(0.62f, 0.63f, 0.66f), new Color(0.28f, 0.25f, 0.21f)),
+    };
+    public static string Ambient(string track)
+    {
+        var (sky, eq, gnd) = AmbientTri[track.Replace("_golden", "")];
+        RenderSettings.ambientMode = AmbientMode.Trilight;
+        RenderSettings.ambientIntensity = 1f;
+        RenderSettings.ambientSkyColor = sky.gamma; RenderSettings.ambientEquatorColor = eq.gamma; RenderSettings.ambientGroundColor = gnd.gamma;   // the setters take gamma colours
+        DynamicGI.UpdateEnvironment();
+        return $"ambient {track}: trilight sky {sky} eq {eq} gnd {gnd}";
+    }
+
     public static string SkyPass(string track)
     {
         var k = Skies[track]; string gen = Tracks[track.Replace("_golden", "")].gen;
@@ -11156,8 +11226,7 @@ public static class HDVisuals
 
         RenderSettings.skybox = sky;
         RenderSettings.sun = sun;
-        RenderSettings.ambientMode = AmbientMode.Skybox;
-        RenderSettings.ambientIntensity = 1f;
+        Ambient(track);   // FIX-R6: conditioned trilight ambient (the skybox-baked SH was sun-dominated, see Ambient())
         RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
         RenderSettings.defaultReflectionResolution = 256;
         RenderSettings.reflectionIntensity = 1f;

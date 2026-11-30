@@ -20,11 +20,11 @@ RenderSettings:
   m_FogDensity: 0.0016
   m_LinearFogStart: 0
   m_LinearFogEnd: 300
-  m_AmbientSkyColor: {r: 0.56078434, g: 0.6392157, b: 0.78431374, a: 1}
-  m_AmbientEquatorColor: {r: 0.5105883, g: 0.3929412, b: 0.21411766, a: 0.6}
-  m_AmbientGroundColor: {r: 0.2901961, g: 0.23137255, b: 0.36078432, a: 1}
+  m_AmbientSkyColor: {r: 1.7787045, g: 1.8013067, b: 1.8235737, a: 1}
+  m_AmbientEquatorColor: {r: 1.3858184, g: 1.3546712, b: 1.30627, a: 1}
+  m_AmbientGroundColor: {r: 0.93092453, g: 0.8322835, b: 0.7083696, a: 1}
   m_AmbientIntensity: 1
-  m_AmbientMode: 0
+  m_AmbientMode: 1
   m_SubtractiveShadowColor: {r: 0.42, g: 0.478, b: 0.627, a: 1}
   m_SkyboxMaterial: {fileID: 2100000, guid: 233a0c39b43a44ca2ae162f0b1928e0e, type: 2}
   m_HaloStrength: 0.5

@@ -207,6 +207,11 @@ All **CC0 1.0** (public domain) from [Poly Haven](https://polyhaven.com/license)
 The Table Mountain massif, peaks and tablecloth are procedural (project-made meshes and shaders, no third-party data; the staged Sketchfab
 "Table Mountain" model was not used).
 
+### Bo-Kaap street setts (FIX-R6)
+
+`Assets/SunscarRun/Art/Textures/cobble_paving150/` (colour, normal GL, AO; from `HDStaging/campaign/cobble_paving150/`): ambientCG
+[Paving Stones 150](https://ambientcg.com/view?id=PavingStones150) (CC0 1.0), tinted grey on the `CtCobble` material.
+
 ### Campaign banners (B02, F7a): generated, fictional
 
 `Assets/SunscarRun/Art/Textures/Banners/`: sponsor_kweza_tyres, sponsor_dustline_motor_oil, sponsor_tsunga_energy, gantry_zambezi_circuit,
