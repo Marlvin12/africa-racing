@@ -29,10 +29,10 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _Ambient: 1.1
+    - _Ambient: 1
     - _BandAmt: 0
     - _BandH: 50
-    - _Bump: 4
+    - _Bump: 2.5
     - _CliffBase: -999
     - _FogMix: 0.4
     - _HazeAmt: 0.1

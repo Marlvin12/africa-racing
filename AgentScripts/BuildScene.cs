@@ -70,7 +70,7 @@ public static class BuildScene
     public static string Savanna()
     {
         BeginTrack(Gen);
-        acaciaModels = 0;
+        acaciaModels = 0; svGran = null; b10SkirtM = null;
 
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
@@ -149,11 +149,12 @@ public static class BuildScene
         var rng = new System.Random(1957);
         float keepOut = RoadWidth / 2 + CurbWidth + RunOff + 6f;
         int trees = 0, rocks = 0;
+        b10Slots = new List<(Vector3 p, float spare, bool road)>();
         for (int tries = 0; tries < 4000 && (trees < 70 || rocks < 30); tries++)
         {
             var p = new Vector3((float)(rng.NextDouble() * 900 - 450), 0, (float)(rng.NextDouble() * 900 - 450));
             if (MinDist(p, center) < keepOut) continue;
-            if (trees < 70) { if (AcaciaAny(p, rng, matBark, matLeaf, scenery, MinDist(p, center) - keepOut)) trees++; }
+            if (trees < 70) { if (AcaciaSlot(p, rng, scenery, matBark, matLeaf, MinDist(p, center) - keepOut, b10Slots, false)) trees++; }
             else { Kopje(p, rng, matRock, scenery); rocks++; }
         }
         // Termite mounds and rocks near the run-off for speed reference
@@ -163,9 +164,9 @@ public static class BuildScene
             Vector3 right = Vector3.Cross(Vector3.up, tangents[i]).normalized;
             var p = center[i] + right * side * (keepOut + 3f + (float)rng.NextDouble() * 8f);
             if (MinDist(p, center) < keepOut) continue;
-            if (i % 2 == 0) AcaciaAny(p, rng, matBark, matLeaf, scenery, MinDist(p, center) - keepOut); else Kopje(p, rng, matRock, scenery);
+            if (i % 2 == 0) AcaciaSlot(p, rng, scenery, matBark, matLeaf, MinDist(p, center) - keepOut, b10Slots, true); else Kopje(p, rng, matRock, scenery);
         }
-        log.AppendLine($"scenery: {acaciaModels} Sketchfab acacias (primitive LOD1), {trees} scatter trees, {rocks} kopjes");
+        log.AppendLine($"scenery: {b10Slots.Count} acacia slots (B10 places the trees), {trees} scatter trees, {rocks} kopjes");
         // ---------- Phase 3 (docs/PHASE23_INTEGRATION_PLAN.md §4): baobabs, candelabra on the kopjes, boulder kopjes, bushes, wildlife ----------
         {
             var r3 = new System.Random(1980);   // own stream: the Phase-1 placements above keep their positions
@@ -192,17 +193,34 @@ public static class BuildScene
                     var go = SceneryAssets.Place(key, sph.position - Vector3.up * sph.localScale.y * 0.4f, R(0, 360), 1f, p3);
                     if (!go) continue;
                     var bb = go.GetComponentsInChildren<Renderer>().Select(x => x.bounds).Aggregate((a, c) => { a.Encapsulate(c); return a; });
+                    if (B10Enabled && bb.size.y > 1.3f * Mathf.Max(bb.size.x, bb.size.z))
+                    {   // B10 (A036): tall pack slabs read as standing stones; granite core-stones lie on their side (as B05Boulder)
+                        go.transform.rotation = go.transform.rotation * Quaternion.Euler(88f, 0, 0);
+                        bb = go.GetComponentsInChildren<Renderer>().Select(x => x.bounds).Aggregate((a, c) => { a.Encapsulate(c); return a; });
+                    }
                     go.transform.localScale = Vector3.one * (Mathf.Max(sph.localScale.x, sph.localScale.z) / Mathf.Max(0.3f, Mathf.Max(bb.size.x, bb.size.z)));
                     // B05 A036: warm granite (not the pack's blue-grey), sunk 15-30 % of its height into the ground
                     var gb = B05Bounds(go); go.transform.position += Vector3.up * (-gb.min.y - gb.size.y * R(0.15f, 0.3f));
                     B05Granite(go, nBou % 3, "Svd");
+                    if (B10Enabled) B10Skirt(go, gb);   // B10 (A036): dirt skirt at the foot
                     mr.enabled = false; nBou++;
                 }
-                if (nCan < 10 && UseModel("candelabra") && MinDist(kop.position, center) > keepOut + 6f)
-                    if (SceneryAssets.Place("candelabra", kop.position + new Vector3(R(-5, 5), 0, R(3, 6)), R(0, 360), R(0.8f, 1.15f), p3)) nCan++;
+                // B10 (A066): candelabra in groups of 1-3 on the kopjes, mixed sizes (young 3.5 m to old 9 m)
+                if (nCan < 26 && UseModel("candelabra") && MinDist(kop.position, center) > keepOut + 6f)
+                {
+                    int cn = 1 + r3.Next(3);
+                    for (int q = 0; q < cn; q++)
+                    {
+                        float a = R(0, Mathf.PI * 2f), rr = q == 0 ? R(3f, 5f) : R(4f, 9f);
+                        var cp = kop.position + new Vector3(Mathf.Cos(a) * rr, 0, Mathf.Sin(a) * rr);
+                        if (MinDist(cp, center) < keepOut + 4f) continue;
+                        var cg = SceneryAssets.Place("candelabra", cp, R(0, 360), q == 0 ? R(0.95f, 1.3f) : R(0.5f, 0.85f), p3);
+                        if (cg) { foreach (var col in cg.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col); nCan++; }
+                    }
+                }
             }
             string[] bushes = { "bush_big_1", "bush_big_2", "bush_medium_1", "bush_medium_3", "bush_small_2", "bush_small_4", "bush_big_4", "bush_medium_5" };
-            for (int t = 0; t < 1500 && nBush < 150 && UseModel("bush_big_1"); t++)
+            for (int t = 0; t < 1500 && nBush < 150 && UseModel("bush_big_1") && !B10Enabled; t++)   // B10: gumdrop bush pack replaced by B10Savanna scrub
             {
                 int i = r3.Next(center.Count); int side = r3.NextDouble() < 0.5 ? -1 : 1;
                 Vector3 right = Vector3.Cross(Vector3.up, tangents[i]).normalized;
@@ -214,6 +232,7 @@ public static class BuildScene
             // wildlife is built by Wildlife.Build("savanna") after the terrain pass (docs/WILDLIFE_PLAN.md)
             log.AppendLine($"phase 3: {nBao} baobabs, {nCan} candelabra, {nBou} boulder models over {kops.Count} kopjes, {nBush} bushes, {nAni} animals");
         }
+        if (B10Enabled) log.Append(B10Savanna(scenery, center, keepOut, b10Slots));   // B10: N1b acacia groves + lone trees, scrub, kopje skirts
         // Distant ranges in the haze
         for (int i = 0; i < 26; i++)
         {
@@ -287,6 +306,7 @@ public static class BuildScene
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Haze("savanna"));    // N2: per-track haze over the HDRI sky
         log.Append(Wildlife.Build("savanna"));                              // WL1: herds + birds on the final ground (throws on keep-out)
         log.Append(Wildlife.Acacia("SV-G1"));                               // WL1: the umbrella acacia beside the skyline giraffes
+        if (B10Enabled) log.Append(B10Wildlife(center, keepOut));            // B10 (A068): trees clear of the herds + habitat dressing round each herd
         EnsureBuildScenes(ScenePath);
         AssetDatabase.SaveAssets();
         log.AppendLine("saved " + ScenePath);
@@ -800,6 +820,190 @@ public static class BuildScene
         go.name = "Acacia";
         acaciaModels++;
         return true;
+    }
+
+    // ================= B10 (A064-A068, A036): Savanna trees, scrub, wildlife-area dressing =================
+    // The Phase-1 scatter only records acacia slots now (its rng draws are kept, so the kopjes do not move). B10Savanna turns
+    // each slot into a lone tree or a loose grove of 3/5/7 (thorn acacia = N1b lex_ram with its own LOD1, plus the scadl
+    // woodland "acacia" as the rounder second silhouette), thinning with distance; roadside slots become single near trees with
+    // a scrub clump. Scrub = grey-olive lupine mounds + khaki rosemary-willow tufts + dry grass: no gumdrop bush pack.
+    // No primitive LOD1 anywhere; LOD1 shadows off, LOD0 shadows only on near / large trees; colliders stripped (behind walls).
+    public static bool B10Enabled = true;
+    static List<(Vector3 p, float spare, bool road)> b10Slots;
+    static readonly Color B10Khaki = new Color(0.62f, 0.58f, 0.42f), B10Olive = new Color(0.84f, 0.86f, 0.66f);
+
+    static bool AcaciaSlot(Vector3 p, System.Random rng, Transform parent, Material bark, Material leaf, float spare, List<(Vector3 p, float spare, bool road)> slots, bool road)
+    {
+        if (!B10Enabled || !UseModel("thorn_acacia")) return AcaciaAny(p, rng, bark, leaf, parent, spare);
+        // same rng draws as AcaciaAny's model path (scale, yaw, then Acacia(): scale, yaw)
+        float s = 0.8f + (float)rng.NextDouble() * 0.4f;
+        if (spare < 7.4f * s - 6f) { s = (spare + 6f) / 7.4f; if (s < 0.7f) return false; }
+        rng.NextDouble(); rng.NextDouble(); rng.NextDouble();
+        slots.Add((p, spare, road));
+        return true;
+    }
+
+    static Material b10SkirtM;
+    static void B10Skirt(GameObject go, Bounds before)
+    {
+        var b = B05Bounds(go);
+        if (!b10SkirtM) b10SkirtM = MbdMat("SvdBoulderSkirt", Palette.Hex("#7A6650"), null, 0.02f);
+        var sk = GameObject.CreatePrimitive(PrimitiveType.Sphere); sk.name = "Dirt Skirt";
+        Object.DestroyImmediate(sk.GetComponent<Collider>());
+        sk.transform.SetParent(go.transform, true);
+        sk.transform.position = new Vector3(b.center.x, 0.02f, b.center.z);
+        sk.transform.rotation = Quaternion.identity;
+        var w = go.transform.lossyScale;
+        sk.transform.localScale = new Vector3(b.size.x * 1.35f / w.x, 0.14f / w.y, b.size.z * 1.35f / w.z);
+        var r = sk.GetComponent<MeshRenderer>(); r.sharedMaterial = b10SkirtM; r.shadowCastingMode = ShadowCastingMode.Off;
+    }
+
+    static GameObject B10Tree(string key, Vector3 p, float yaw, float scale, bool shadow, float cull, Transform parent, Color[] paints, System.Func<Vector3, float> clear, ref int rejects)
+    {
+        if (!UseModel(key)) return null;
+        var go = SceneryAssets.Place(key, p, yaw, scale, parent, paints);
+        if (!go) return null;
+        foreach (var col in go.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);   // no colliders behind walls
+        if (SceneryAssets.KeepOutViolations(go, clear, 3.2f) > 0) { Object.DestroyImmediate(go); rejects++; return null; }
+        if (!shadow) foreach (var r in go.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = ShadowCastingMode.Off;
+        if (cull > 0f) B9Cull(go, cull);
+        var lg = go.GetComponent<LODGroup>();
+        if (lg)
+        {   // GPU budget (B09 lesson): the 13k-tri LOD0 only up close (lodBias 2: 0.24 = ~65 m for a 9 m tree), 5k LOD1 beyond
+            var ls = lg.GetLODs();
+            if (ls.Length > 1) { ls[0].screenRelativeTransitionHeight = Mathf.Max(ls[0].screenRelativeTransitionHeight, 0.24f); lg.SetLODs(ls); }
+        }
+        return go;
+    }
+
+    static string B10Savanna(Transform scenery, List<Vector3> center, float keepOut, List<(Vector3 p, float spare, bool road)> slots)
+    {
+        var rng = new System.Random(2010);
+        float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+        float wall = RoadWidth / 2 + CurbWidth + RunOff + 0.6f;
+        float Clear(Vector3 q) => MinDist(q, center) - wall;
+        var root = new GameObject("B10 Savanna Trees").transform; root.SetParent(scenery);
+        var scrubRoot = new GameObject("B10 Savanna Scrub").transform; scrubRoot.SetParent(scenery);
+        int nThorn = 0, nWood = 0, nLone = 0, nGrove = 0, nScrub = 0, nShadow = 0, rejects = 0;
+        var olive = new[] { B10Olive }; var khaki = new[] { B10Khaki };
+        var placed = new List<Vector3>();
+        bool Free(Vector3 q, float r) { foreach (var x in placed) if ((x - q).sqrMagnitude < r * r) return false; return true; }
+        GameObject Tree(Vector3 q, bool thorn, float s, bool hero)
+        {
+            float d = MinDist(q, center);
+            if (d < keepOut) return null;
+            bool shadow = d < 90f && (hero || s > 1.05f);
+            float cull = d > 260f ? 0.03f : d > 140f ? 0.02f : 0.014f;   // lodBias 2: ~520 / 780 / 1100 m for a 9 m tree (haze 81 % at 800 m)
+            var go = thorn ? B10Tree("thorn_acacia", q, R(0, 360), s, shadow, cull, root, null, Clear, ref rejects)
+                           : B10Tree("woodland_tree", q, R(0, 360), s * 0.95f, shadow, cull, root, olive, Clear, ref rejects);
+            if (!go) return null;
+            go.name = thorn ? "Thorn acacia (B10 tree)" : "Woodland acacia (B10 tree)";
+            if (thorn) nThorn++; else nWood++;
+            if (shadow) nShadow++;
+            placed.Add(q);
+            return go;
+        }
+        void Scrub(Vector3 c, int n, float rMax)
+        {
+            for (int k = 0; k < n; k++)
+            {
+                var q = c + Quaternion.Euler(0, R(0, 360), 0) * Vector3.forward * R(0.5f, rMax);
+                if (MinDist(q, center) < keepOut - 2f) continue;
+                GameObject go;
+                int kind = k % 4;
+                if (kind == 0 && UseModel("fynbos_shrub"))
+                {   // grey-olive scrub mound (the small woodland saplings read as conifers)
+                    go = B10Tree("fynbos_shrub", q, R(0, 360), R(1.1f, 1.9f), false, 0.03f, scrubRoot, null, Clear, ref rejects);
+                }
+                else if (kind == 3 && UseModel("dry_grass"))
+                    go = B10Tree("dry_grass", q, R(0, 360), R(1.0f, 1.8f), false, 0.04f, scrubRoot, null, Clear, ref rejects);
+                else
+                    go = B10Tree("fynbos_restio", q, R(0, 360), R(1.1f, 1.9f), false, 0.025f, scrubRoot, khaki, Clear, ref rejects);
+                if (go) { go.name = "Scrub bush " + nScrub; nScrub++; }
+            }
+        }
+        int idx = 0;
+        foreach (var sl in slots)
+        {
+            idx++;
+            float d = MinDist(sl.p, center);
+            if (sl.road)
+            {   // roadside speed reference: one tree (2 in 5 a thorn pair) + scrub at its foot
+                var t = Tree(sl.p, idx % 4 != 3, R(0.85f, 1.2f), true);
+                if (t) { nLone++; Scrub(sl.p, 3 + rng.Next(3), 5f); }
+                if (idx % 5 < 2) { var q = sl.p + Quaternion.Euler(0, R(0, 360), 0) * Vector3.forward * R(7f, 11f); if (Free(q, 6f)) Tree(q, true, R(0.6f, 0.9f), false); }
+                continue;
+            }
+            // groves of 3/5/7 (thinner far out) or a lone tree; members Poisson-spaced >= 6 m, 6-22 m from the grove centre
+            double u = rng.NextDouble();
+            int n = u < 0.35 ? 1 : u < 0.70 ? 3 : u < 0.90 ? 5 : 7;
+            if (d > 300f) n = Mathf.Min(n, 3);
+            if (n == 1) { if (Tree(sl.p, rng.NextDouble() < 0.75, R(1.0f, 1.3f), true)) { nLone++; Scrub(sl.p, 2, 6f); } continue; }
+            nGrove++;
+            int made = 0;
+            for (int k = 0, tries = 0; made < n && tries < n * 6; tries++)
+            {
+                Vector3 q = k == 0 ? sl.p : sl.p + Quaternion.Euler(0, R(0, 360), 0) * Vector3.forward * R(6f, 10f + 2f * n);
+                k++;
+                if (!Free(q, 6f)) continue;
+                bool thorn = made == 0 || rng.NextDouble() < 0.6;
+                if (Tree(q, thorn, made == 0 ? R(1.0f, 1.3f) : R(0.6f, 1.05f), made == 0)) made++;
+            }
+            Scrub(sl.p, 3 + rng.Next(3), 12f);
+        }
+        // scrub clumps along the verge beyond the wall (the old 150 gumdrop bushes)
+        for (int t = 0, c = 0; t < 900 && c < 60; t++)
+        {
+            int i = rng.Next(center.Count);
+            Vector3 tan = (center[(i + 1) % center.Count] - center[i]).normalized, right = Vector3.Cross(Vector3.up, tan).normalized;
+            var p = center[i] + right * (rng.NextDouble() < 0.5 ? -1 : 1) * (keepOut + R(0f, 30f));
+            if (MinDist(p, center) < keepOut - 2f) continue;
+            Scrub(p, 3 + rng.Next(3), 4f); c++;
+        }
+        return $"B10 Savanna: {nThorn} thorn acacias + {nWood} woodland acacias ({nLone} lone, {nGrove} groves), {nShadow} cast shadows, {nScrub} scrub/grass, {rejects} keep-out rejects, 0 primitive trees\n";
+    }
+
+    // after Wildlife.Build: no B10 tree trunk within 7 m of an animal; each Savanna herd gets 1-2 thorn acacias and scrub on its far side
+    static string B10Wildlife(List<Vector3> center, float keepOut)
+    {
+        var wl = GameObject.Find("Wildlife"); if (!wl) return "B10 wildlife: none\n";
+        var ags = wl.GetComponentsInChildren<WildlifeAgent>(true).Select(a => a.transform.position).ToList();
+        int removed = 0, added = 0, rej = 0;
+        foreach (var r in new[] { "B10 Savanna Trees", "B10 Savanna Scrub" })
+        {
+            var g = GameObject.Find(r); if (!g) continue;
+            foreach (Transform t in g.transform.Cast<Transform>().ToList())
+                if (ags.Any(a => new Vector2(a.x - t.position.x, a.z - t.position.z).sqrMagnitude < 49f)) { Object.DestroyImmediate(t.gameObject); removed++; }
+        }
+        var rng = new System.Random(2068);
+        float wall = RoadWidth / 2 + CurbWidth + RunOff + 0.6f;
+        float Clear(Vector3 q) => MinDist(q, center) - wall;
+        var root = new GameObject("B10 Herd Dressing").transform; root.SetParent(wl.transform);
+        var tp = Object.FindFirstObjectByType<TrackPath>();
+        foreach (Transform h in wl.transform)
+        {
+            if (h.name.StartsWith("SV-G1")) continue;   // has the WL1 umbrella acacia
+            var hs = h.GetComponentsInChildren<WildlifeAgent>(true); if (hs.Length < 2) continue;
+            var c = hs.Aggregate(Vector3.zero, (a, g) => a + g.transform.position) / hs.Length;
+            var outw = (c - tp.PointAt(tp.Project(c))); outw.y = 0; outw.Normalize();
+            for (int k = 0; k < 2; k++)
+            {
+                var q = c + outw * (14f + 8f * k) + Vector3.Cross(Vector3.up, outw) * ((k == 0 ? 1 : -1) * (6f + (float)rng.NextDouble() * 8f));
+                q.y = hs.Min(g => g.transform.position.y) - 0.15f;
+                if (ags.Any(a => new Vector2(a.x - q.x, a.z - q.z).sqrMagnitude < 64f)) continue;
+                var go = B10Tree("thorn_acacia", q, (float)rng.NextDouble() * 360f, 0.9f + (float)rng.NextDouble() * 0.35f, false, 0.008f, root, null, Clear, ref rej);
+                if (go) { go.name = "Thorn acacia (B10 herd)"; added++; }
+                for (int s = 0; s < 3; s++)
+                {
+                    var sq = q + Quaternion.Euler(0, (float)rng.NextDouble() * 360f, 0) * Vector3.forward * (2f + (float)rng.NextDouble() * 5f);
+                    if (ags.Any(a => new Vector2(a.x - sq.x, a.z - sq.z).sqrMagnitude < 16f)) continue;
+                    var sg = B10Tree(s == 2 ? "dry_grass" : "fynbos_restio", sq, (float)rng.NextDouble() * 360f, 1.2f + (float)rng.NextDouble() * 0.7f, false, 0.03f, root, s == 2 ? null : new[] { B10Khaki }, Clear, ref rej);
+                    if (sg) added++;
+                }
+            }
+        }
+        EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene()); EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene());
+        return $"B10 wildlife: {removed} trees/scrub cleared off the herds, {added} herd-dressing models ({rej} rejects)\n";
     }
 
     static void Acacia(Vector3 p, System.Random rng, Material bark, Material leaf, Transform parent)
@@ -7038,14 +7242,17 @@ public static class BuildScene
     }
 
     // granite PBR for the Cape boulders (A022 rework): HD rock maps, grey-brown albedo ≤ 0.55 sRGB, rough, lichen detail
-    static Material B6GraniteMat(int tone)
+    static Material B6GraniteMat(int tone) => B6GraniteMat(tone, "Ctd", null);
+    // B10 (A036): the Savanna kopje boulders use the Cape granite recipe (salt-and-pepper base + HD rock relief) with their own
+    // warm Matobo multipliers instead of the pack's painted-crack albedo (read butter-yellow / cream in the Savanna sun)
+    static Material B6GraniteMat(int tone, string prefix, Color[] mul)
     {
         var set = HDVisuals.Sets.First(x => x.name == "basalt_dark_rock");
         var alb = AssetDatabase.LoadAssetAtPath<Texture2D>(HDVisuals.Albedo(set));
         var nor = AssetDatabase.LoadAssetAtPath<Texture2D>(HDVisuals.Normal(set)); var mask = AssetDatabase.LoadAssetAtPath<Texture2D>(HDVisuals.MaskMap(set));
         string stats = HDVisuals.TexDir + "/basalt_dark_rock/dark_rock_stats.txt";
         Color target = tone == 0 ? new Color(0.50f, 0.47f, 0.43f) : tone == 1 ? new Color(0.43f, 0.41f, 0.38f) : new Color(0.52f, 0.47f, 0.40f);   // sRGB grey-brown granite
-        var m = MbdMat($"CtdGranite{tone}", target, null, 0.1f);
+        var m = MbdMat($"{prefix}Granite{tone}", target, null, 0.1f);
         // the basalt albedo has white veins (reads as marble): Cape granite is speckled, so the base is a generated salt-and-pepper
         // granite (mean ~0.47 sRGB) and the HD rock set only gives the relief (normal + AO)
         // B07 (A022 R3 rework): the R3 charcoal read — base lifted to a light grey-brown (mean ~0.64 sRGB = ~0.38 linear), AO halved
@@ -7059,7 +7266,7 @@ public static class BuildScene
             else if (r > 0.82f) c = Color.Lerp(c, new Color(0.74f, 0.62f, 0.55f), 0.5f);      // pinkish feldspar
             return c;
         });
-        m.SetColor("_BaseColor", tone == 0 ? new Color(1.25f, 1.23f, 1.2f) : tone == 1 ? new Color(1.12f, 1.12f, 1.13f) : new Color(1.28f, 1.21f, 1.1f));   // B07: lifted (R3: charcoal in shade)
+        m.SetColor("_BaseColor", mul != null ? mul[tone] : tone == 0 ? new Color(1.25f, 1.23f, 1.2f) : tone == 1 ? new Color(1.12f, 1.12f, 1.13f) : new Color(1.28f, 1.21f, 1.1f));   // B07: lifted (R3: charcoal in shade)
         m.SetTexture("_BaseMap", gtex); m.SetTextureScale("_BaseMap", new Vector2(3f, 3f));
         if (nor) { m.SetTexture("_BumpMap", nor); m.SetFloat("_BumpScale", 1.5f); m.EnableKeyword("_NORMALMAP"); }
         if (mask) { m.SetTexture("_OcclusionMap", mask); m.SetFloat("_OcclusionStrength", 0.5f); m.EnableKeyword("_OCCLUSIONMAP"); }
@@ -7622,8 +7829,19 @@ public static class BuildScene
 
     // own granite copies of the boulder pack's materials (blue-grey albedo → warm grey Harare granite; tone 2 = lichen ochre)
     static Dictionary<(Material, int), Material> b05Gran;
+    static Material[] svGran;
     static void B05Granite(GameObject g, int tone, string prefix)
     {
+        if (prefix == "Svd" && BuildScene.B10Enabled)
+        {   // B10 (A036): Matobo granite: grey-brown with a warm (not cream) cast; pale ochre lichen from the detail map
+            if (svGran == null || svGran.Any(x => !x))
+            {
+                var mul = new[] { new Color(1.05f, 1.0f, 0.94f), new Color(0.96f, 0.94f, 0.92f), new Color(1.10f, 1.0f, 0.86f) };
+                svGran = new[] { B6GraniteMat(0, "Svd", mul), B6GraniteMat(1, "Svd", mul), B6GraniteMat(2, "Svd", mul) };
+            }
+            foreach (var r in g.GetComponentsInChildren<Renderer>()) r.sharedMaterials = Enumerable.Repeat(svGran[tone % 3], r.sharedMaterials.Length).ToArray();
+            return;
+        }
         foreach (var r in g.GetComponentsInChildren<Renderer>())
         {
             var ms = r.sharedMaterials;
@@ -8149,10 +8367,18 @@ public static class BuildScene
                 float a = (float)rng.NextDouble() * Mathf.PI * 2f, rr = 0.35f + (float)rng.NextDouble() * 0.75f;
                 float x = c.x + Mathf.Cos(a) * rr * rx, zz = c.z + Mathf.Sin(a) * rr * rx * 0.72f;
                 float y = Mathf.Max(0f, KH(x, zz));
-                string key = v < 3 ? "candelabra" : v % 2 == 0 ? "bush_big_2" : "bush_medium_3";
+                // B10: the gumdrop bush pack is gone; grey-olive scrub mounds + khaki rosemary-willow tufts in the cracks
+                string key = v < 3 ? "candelabra" : !B10Enabled ? (v % 2 == 0 ? "bush_big_2" : "bush_medium_3") : v % 2 == 0 ? "fynbos_shrub" : "fynbos_restio";
                 if (!UseModel(key)) continue;
-                var go = SceneryAssets.Place(key, new Vector3(x, y - 0.3f, zz), (float)rng.NextDouble() * 360f, v < 3 ? 0.9f + (float)rng.NextDouble() * 0.3f : 1.2f + (float)rng.NextDouble() * 1.2f, kroot);
-                if (go) { B05NoLod(go); nveg++; }
+                float vs = v < 3 ? 0.9f + (float)rng.NextDouble() * 0.3f : 1.2f + (float)rng.NextDouble() * 1.2f;
+                var go = SceneryAssets.Place(key, new Vector3(x, y - 0.3f, zz), (float)rng.NextDouble() * 360f, vs, kroot,
+                    key == "fynbos_restio" ? new[] { B10Khaki } : null);
+                if (go)
+                {
+                    if (key == "candelabra" || !B10Enabled) B05NoLod(go); else { B9Cull(go, 0.02f); foreach (var r in go.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = ShadowCastingMode.Off; }
+                    foreach (var col in go.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
+                    nveg++;
+                }
             }
             lms.Add(new Sv2Landmark { name = $"Kopje {q}", pos = c, height = hk, radius = rx });
         }
@@ -9253,7 +9479,7 @@ public static class Phase23Assets
             credit = "Realistic HD African baobab (1/20) — PlantCatalog" + BY });
         l.Add(new SceneryAssets.Spec { key = "baobab_small", path = PBaobabB, fit = H, target = 13f, staticBatch = false, cull = 0.012f, trunkRadius = 1.2f,
             credit = "Realistic HD African baobab (11/20) — PlantCatalog" + BY });
-        l.Add(new SceneryAssets.Spec { key = "candelabra", path = PCandel, fit = H, target = 7f, staticBatch = false, cull = 0.015f,
+        l.Add(new SceneryAssets.Spec { key = "candelabra", path = PCandel, fit = H, target = 7f, staticBatch = false, cull = 0.015f, autoLod1 = 3000, lod1At = 0.22f,   /* B10: LOD1 (GPU budget) */
             credit = "Realistic HD Candelabra tree (1/40) — PlantCatalog" + BY });
         l.Add(new SceneryAssets.Spec { key = "palm_coconut", path = PCoco, fit = H, target = 12f, staticBatch = false, cull = 0.015f, trunkRadius = 0.25f,
             credit = "Coconut Palm — evolveduk" + BY });
