@@ -252,9 +252,10 @@ public static class VerifyQuickWins
         int ai = 0; foreach (var r in rm.Racers) if (r && !r.isPlayer) ai++;
         int drawn = 0, posBad = 0, behindCam = 0, expect = 0, expectMet = 0;
         var cam = Camera.main;
-        for (int f = 0; f < 150; f++)
+        // B18a: sampled in Canvas.willRenderCanvases, right after NameTags positions its tags for the frame being drawn
+        // (sampling from a Task continuation mixed last frame's camera with this frame's car positions: posBad by design).
+        void Check()
         {
-            await NextFrame();
             for (int i = 0; i < tags.Count; i++)
             {
                 var r = tags.RacerAt(i);
@@ -274,6 +275,9 @@ public static class VerifyQuickWins
                     && sp.x > 0f && sp.x < Screen.width && sp.y > 0f && sp.y < Screen.height) { expect++; if (vis) expectMet++; }
             }
         }
+        Canvas.WillRenderCanvases h = Check;
+        Canvas.willRenderCanvases += h;
+        try { await Frames(150); } finally { Canvas.willRenderCanvases -= h; }
         rm.TogglePause(); await Frames(3);
         int inPause = tags.VisibleCount;
         rm.TogglePause(); await Frames(3);

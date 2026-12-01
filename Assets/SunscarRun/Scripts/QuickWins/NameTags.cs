@@ -87,8 +87,16 @@ public class NameTags : MonoBehaviour
         for (int i = 0; i < order.Length; i++) order[i] = i;
     }
 
-    void LateUpdate()
+    // B18a (A130): positioned in Canvas.willRenderCanvases (after Cinemachine has moved the camera in LateUpdate), not in
+    // LateUpdate, so a tag never trails the camera by a frame (that lag made tags swim at speed and failed posBad).
+    void OnEnable() { Canvas.willRenderCanvases += Tick; }
+    void OnDisable() { Canvas.willRenderCanvases -= Tick; }
+    int tickFrame = -1;
+
+    void Tick()
     {
+        if (tickFrame == Time.frameCount || !this || !isActiveAndEnabled) return;
+        tickFrame = Time.frameCount;
         if (!cam || !cam.isActiveAndEnabled) cam = Camera.main;
         bool live = cam && On && (loop.State == RaceState.Running || loop.State == RaceState.Countdown) && !loop.Paused;
         float scale = canvas ? Mathf.Max(1e-4f, canvas.scaleFactor) : 1f;
