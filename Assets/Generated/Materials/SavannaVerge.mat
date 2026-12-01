@@ -105,6 +105,8 @@ Material:
     - _Blend: 0
     - _BlendModePreserveSpecular: 1
     - _BumpScale: 0
+    - _CellSize: 2.6
+    - _CellTint: 0
     - _ClearCoat: 0
     - _ClearCoatMask: 0
     - _ClearCoatSmoothness: 0
@@ -134,7 +136,7 @@ Material:
     - _QueueOffset: 0
     - _ReceiveShadows: 1
     - _ReflectionSource: 0
-    - _Sat: 0.9
+    - _Sat: 0.5
     - _Shininess: 1
     - _Smoothness: 0.05
     - _SmoothnessTextureChannel: 0
@@ -155,7 +157,7 @@ Material:
     - _XRMotionVectorsPass: 1
     - _ZWrite: 1
     m_Colors:
-    - _BaseColor: {r: 0.8509804, g: 0.654902, b: 0.35686275, a: 1}
+    - _BaseColor: {r: 0.78, g: 0.74, b: 0.64, a: 1}
     - _Color: {r: 0.8509804, g: 0.654902, b: 0.35686272, a: 1}
     - _DirtColor: {r: 0.41568628, g: 0.27450982, b: 0.1882353, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
