@@ -208,7 +208,9 @@ public static class VerifyFeel
     // SpeedFX: motion blur volume weight 0 below blurFromKmh and > 0 above (blurFromKmh + blurFullKmh)/2, mode
     // CameraAndObjects, the player's renderers generate object motion vectors; speed lines 0 at < 100 km/h; the Speed FX
     // setting off zeroes both.
-    public static async Task<string> SpeedFX(string scene = "SavannaCircuit", float seconds = 40f, float holdKmh = 212f)
+    // R12: 60 s, not 40. The Savanna standing-start lap peaks at ~147 km/h (under the 150 km/h hold trigger), so a 40 s
+    // window could end before the flying pass of the main straight (~170 km/h at t ≈ 49 s) and report framesFast 0.
+    public static async Task<string> SpeedFX(string scene = "SavannaCircuit", float seconds = 60f, float holdKmh = 212f)
     {
         RequirePlay();
         var rm = await Load(scene, RaceMode.TimeTrial);
