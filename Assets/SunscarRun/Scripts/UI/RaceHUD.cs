@@ -235,15 +235,18 @@ public class RaceHUD : MonoBehaviour
 
     void BuildIntroCard(Transform root)
     {
-        var card = UIShapes.Glass(root, "Intro Card", new Vector2(0.5f, 0.5f), new Vector2(0f, 40f), new Vector2(960f, 440f), 0.8f, 0f, true);
+        // B17 A125 (§8.2-A44): lower-third card (was a 960x440 block over the car): title, caption, 3 key hints, prompt.
+        // The full control list lives in the pause screen's CONTROLS panel.
+        var card = UIShapes.Glass(root, "Intro Card", new Vector2(0.5f, 0f), new Vector2(0f, 104f), new Vector2(960f, 192f), 0.72f, 0f, true);
         panel = card.gameObject;
-        panelTitle = Txt(card.transform, "Title", new Vector2(0f, 1f), new Vector2(48f, -28f), new Vector2(880f, 100f), "", UITheme.Role.Display, TextAlignmentOptions.TopLeft);
-        panelTitle.enableAutoSizing = true; panelTitle.fontSizeMin = 48f; panelTitle.fontSizeMax = UITheme.Display;
-        panelCaption = Txt(card.transform, "Caption", new Vector2(0f, 1f), new Vector2(52f, -132f), new Vector2(860f, 28f), "", UITheme.Role.Caption, TextAlignmentOptions.TopLeft, PaletteUI.Amber);
-        UIShapes.FlagStripe(card.transform, new Vector2(0f, 1f), new Vector2(52f, -170f), 200f);
-        panelBody = Txt(card.transform, "Body", new Vector2(0f, 1f), new Vector2(52f, -196f), new Vector2(860f, 160f), "", UITheme.Role.Body, TextAlignmentOptions.TopLeft, PaletteUI.TextDim);
-        panelBody.textWrappingMode = TextWrappingModes.Normal; panelBody.fontSize = 24f; panelBody.lineSpacing = 12f;
-        panelHint = Txt(card.transform, "Hint", new Vector2(0f, 0f), new Vector2(52f, 28f), new Vector2(860f, 40f), "", UITheme.Role.H3, TextAlignmentOptions.BottomLeft);
+        panelTitle = Txt(card.transform, "Title", new Vector2(0f, 1f), new Vector2(44f, -14f), new Vector2(880f, 64f), "", UITheme.Role.Display, TextAlignmentOptions.TopLeft);
+        panelTitle.enableAutoSizing = true; panelTitle.fontSizeMin = 36f; panelTitle.fontSizeMax = 58f;
+        panelCaption = Txt(card.transform, "Caption", new Vector2(0f, 1f), new Vector2(48f, -80f), new Vector2(880f, 26f), "", UITheme.Role.Caption, TextAlignmentOptions.TopLeft, PaletteUI.Amber);
+        UIShapes.FlagStripe(card.transform, new Vector2(0f, 1f), new Vector2(48f, -110f), 200f);
+        panelBody = Txt(card.transform, "Body", new Vector2(0f, 1f), new Vector2(48f, -120f), new Vector2(880f, 32f), "", UITheme.Role.Body, TextAlignmentOptions.TopLeft, PaletteUI.TextDim);
+        panelBody.textWrappingMode = TextWrappingModes.NoWrap; panelBody.fontSize = 24f;
+        panelHint = Txt(card.transform, "Hint", new Vector2(0f, 0f), new Vector2(48f, 14f), new Vector2(880f, 34f), "", UITheme.Role.H3, TextAlignmentOptions.BottomLeft);
+        panelHint.fontSize = 26f;
         panel.SetActive(false);
     }
 
@@ -274,6 +277,14 @@ public class RaceHUD : MonoBehaviour
         var snap = UIShapes.Glass(rootRt, "Snapshot", new Vector2(1f, 0.5f), new Vector2(-96f, 0f), new Vector2(460f, 220f), 0.78f, 0f, true);
         snapText = Txt(snap.transform, "Snapshot Text", new Vector2(0f, 1f), new Vector2(32f, -24f), new Vector2(400f, 180f), "", UITheme.Role.H3, TextAlignmentOptions.TopLeft);
         snapText.lineSpacing = 18f;
+        // B17 A125: the full key list (moved off the pre-race card)
+        // (in the rail's empty lower half, under the menu items: a right-side panel sat on the speedo)
+        Txt(rail.transform, "Controls Title", new Vector2(0f, 1f), new Vector2(68f, -600f), new Vector2(420f, 30f), "CONTROLS", UITheme.Role.Caption, TextAlignmentOptions.TopLeft, PaletteUI.Amber);
+        var ctlText = Txt(rail.transform, "Controls Text", new Vector2(0f, 1f), new Vector2(68f, -640f), new Vector2(420f, 240f), "", UITheme.Role.Body, TextAlignmentOptions.TopLeft, PaletteUI.TextDim);
+        ctlText.fontSize = 22f; ctlText.lineSpacing = 10f;
+        ctlText.text = "<color=#F2F2F2>W/S  ↑/↓</color>   throttle / brake\n<color=#F2F2F2>A/D  ←/→</color>   steer\n<color=#F2F2F2>SPACE</color>   handbrake\n" +
+                       "<color=#F2F2F2>SHIFT</color>   boost\n<color=#F2F2F2>Q/E</color>   shift gears   <color=#F2F2F2>M</color>   auto / manual\n" +
+                       "<color=#F2F2F2>F</color>   reset car   <color=#F2F2F2>C</color>   camera";
         pauseRoot.SetActive(false);
     }
 
@@ -568,8 +579,7 @@ public class RaceHUD : MonoBehaviour
         panelCaption.text = loop.TimeTrial
             ? $"TIME TRIAL  ·  {(loop.Unlimited ? "UNLIMITED LAPS" : loop.laps + " LAPS")}  ·  {MedalLine()}"
             : $"RACE  ·  {loop.laps} LAPS  ·  {DiffNames[d]}  ·  {Mathf.Max(1, loop.Racers.Count)} CARS  ·  PODIUM P1–P{loop.podiumPlaces}";
-        panelBody.text = "W/S or ↑/↓  throttle & brake     A/D or ←/→  steer     Space  handbrake\n" +
-                         "Shift  boost     Q/E  shift gears (M  auto/manual)     F  reset car\nC  camera     Esc  pause";
+        panelBody.text = "<color=#F2F2F2>W/S</color>  drive      <color=#F2F2F2>A/D</color>  steer      <color=#F2F2F2>SHIFT</color>  boost      <size=80%>all controls in pause (ESC)</size>";
         panelHint.text = "PRESS  ENTER  TO RACE";
         hints.gameObject.SetActive(true);
         hints.SetHints((KeyHintBar.Act.Select, "START"), (KeyHintBar.Act.Pause, "PAUSE"));

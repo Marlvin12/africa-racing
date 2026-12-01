@@ -1145,7 +1145,7 @@ public class MainMenu : MonoBehaviour
                 }
             }
         }
-        var desc = UIShapes.Glass(g, "Description", new Vector2(1f, 1f), new Vector2(-UITheme.Gutter, -250f), new Vector2(560f, 300f), 0.8f, 0f, true);
+        var desc = UIShapes.Glass(g, "Description", new Vector2(1f, 0f), new Vector2(-UITheme.Gutter, 110f), new Vector2(560f, 230f), 0.95f, 0f, true);   // B17 A126: bottom-right on the floor (top-right sat on the 3D wall logo, which read through the help text)
         settingsDescTitle = Text(desc.transform, "", UITheme.Role.H2, new Vector2(0f, 1f), new Vector2(28f, -20f), new Vector2(500f, 50f), TextAlignmentOptions.TopLeft);
         settingsDescTitle.fontSize = 38f;
         settingsDesc = Text(desc.transform, "", UITheme.Role.Body, new Vector2(0f, 1f), new Vector2(29f, -84f), new Vector2(500f, 200f), TextAlignmentOptions.TopLeft, PaletteUI.TextDim);
