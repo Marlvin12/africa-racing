@@ -177,6 +177,10 @@ Animal calls are synthesized in code (`Assets/SunscarRun/Scripts/Wildlife/Wildli
 | Resources/UI/Engine/oga_domasx2_loop_2_0.wav | racing car engine sound loops | domasx2 | CC0 1.0 | https://opengameart.org/content/racing-car-engine-sound-loops |
 | Resources/UI/Engine/oga_looneybits_engine_start_up_01.wav | Car engine start 01 | looneybits | CC0 1.0 | https://opengameart.org/content/car-engine-start-01 |
 | Resources/UI/Engine/oga_ggbotnet_car_*.ogg | Car Sound Effects Pack (Low Quality) | ggbotnet | CC0 1.0 | https://opengameart.org/content/car-sound-effects-pack-low-quality |
+| Resources/FX/SmokeFlipbook.png (B16 dust + tyre smoke) | 4×4 flipbook assembled from Kenney "Particle Pack" 1.1 smoke sprites (F5) | Kenney | CC0 1.0 | https://kenney.nl/assets/particle-pack |
+| Resources/FX/GritRoost.png (B16 grit roost) | from Kenney "Particle Pack" 1.1 dirt sprites (F5) | Kenney | CC0 1.0 | https://kenney.nl/assets/particle-pack |
+| Resources/FX/SparkStreak.png, SparkEmber.png (B16 sparks) | generated (F5, HDStaging/campaign/_generators/f5_fx.py) | made for Sunscar Run | — | — |
+| Resources/FX/SkidTread.png, CockpitDisplay.png (B16 skids, cockpit display) | generated (Python/PIL; display labels in Barlow Bold, OFL) | made for Sunscar Run | — | — |
 | (code) Audio/MenuMusic.cs | Menu music: procedural mbira-style loop (Karplus–Strong) | made for Sunscar Run | — | — |
 
 Alternative garage room (not imported, stays in UIStaging): "Empty old Garage room" by NEYCER, CC BY 4.0 —

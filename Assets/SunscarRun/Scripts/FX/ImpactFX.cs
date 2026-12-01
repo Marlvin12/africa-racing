@@ -68,7 +68,7 @@ public class ImpactFX : MonoBehaviour
         main.startLifetime = new ParticleSystem.MinMaxCurve(0.25f, 0.5f);
         main.startSpeed = new ParticleSystem.MinMaxCurve(4f, 10f);
         main.startSize = new ParticleSystem.MinMaxCurve(0.07f, 0.12f);
-        main.startColor = new Color(1f, 0.72f, 0.38f);
+        main.startColor = new Color(1f, 0.5f, 0.18f);   // orange after ACES (the streak texture is warm yellow)
         main.gravityModifier = 1f;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
         main.maxParticles = 200;
