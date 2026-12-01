@@ -60,7 +60,6 @@ public static class BuildScene
     // FIX-R12 (A089): every group was the same 2,3,5,3,2 sequence → neighbours always differ in body, and the next time a body comes
     // round in the group (or the next group) it is mirrored, so no two people side by side share a pose or a side
     static readonly int[] PedBodies = { 2, 3, 5 };
-    static string PedBody(int k, int pp) => "pedestrian_" + PedBodies[(k * 2 + pp) % 3];
     static void PedMirror(GameObject g, int k, int pp) { if (g && (pp / 3 + k) % 2 == 1) { var s = g.transform.localScale; g.transform.localScale = new Vector3(-s.x, s.y, s.z); } }
     static readonly Color[] PedSkin = { new Color(0.27f, 0.16f, 0.10f), new Color(0.33f, 0.20f, 0.13f), new Color(0.22f, 0.13f, 0.085f), new Color(0.38f, 0.24f, 0.15f), new Color(0.30f, 0.18f, 0.11f) };
     static readonly Color[] PedCloth = { Palette.Hex("#2F6FA8"), Palette.Hex("#A8362C"), Palette.Hex("#3D7A45"), Palette.Hex("#C9A233"), Palette.Hex("#7A3E6E"),
@@ -97,6 +96,113 @@ public static class BuildScene
         AssetDatabase.ImportAsset(path);
         return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
     }
+    // FIX2 (A089): the per-texel hue test browned pink/white shirts in blotches. The scans are one material and one submesh each,
+    // so the garment regions come from the MESH instead: every triangle is labelled once (head band and skin-coloured
+    // triangles = skin, very dark = hair/shoes kept, the rest = top or lower garment by height), the labels are smoothed over
+    // the triangle adjacency (a lone skin triangle inside a shirt becomes shirt), then rasterised into a UV mask. Each region
+    // gets ONE flat tint carrying only the scan's own shading (luminance), so a shirt is one colour with its folds.
+    static Texture2D PedRecolourMasked(Texture2D src, Mesh mesh, Matrix4x4 l2w, string matName, int ti)
+    {
+        const string dir = "Assets/Generated/Mbare/B18b";
+        if (!AssetDatabase.IsValidFolder(dir)) AssetDatabase.CreateFolder("Assets/Generated/Mbare", "B18b");
+        string safe = new string(matName.Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray());
+        string path = $"{dir}/PedMask_{safe}_{ti}.png";
+        const int S = 512;
+        var rt = RenderTexture.GetTemporary(S, S, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        Graphics.Blit(src, rt);
+        var prev = RenderTexture.active; RenderTexture.active = rt;
+        var t = new Texture2D(S, S, TextureFormat.RGBA32, false); t.ReadPixels(new Rect(0, 0, S, S), 0, 0); t.Apply();
+        RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
+        var px = t.GetPixels();
+        var vs = mesh.vertices; var uv = mesh.uv; var tri = mesh.triangles; int nt = tri.Length / 3;
+        var wy = new float[vs.Length]; float y0 = 1e9f, y1 = -1e9f;
+        for (int i = 0; i < vs.Length; i++) { wy[i] = l2w.MultiplyPoint3x4(vs[i]).y; y0 = Mathf.Min(y0, wy[i]); y1 = Mathf.Max(y1, wy[i]); }
+        float hgt = Mathf.Max(0.01f, y1 - y0);
+        Color Tex(Vector2 q) { int x = Mathf.Clamp((int)((q.x - Mathf.Floor(q.x)) * S), 0, S - 1), y = Mathf.Clamp((int)((q.y - Mathf.Floor(q.y)) * S), 0, S - 1); return px[y * S + x]; }
+        var lab = new int[nt]; var th = new float[nt]; var tc = new Color[nt];
+        for (int f = 0; f < nt; f++)
+        {
+            int a = tri[f * 3], b = tri[f * 3 + 1], c = tri[f * 3 + 2];
+            Vector2 cu = (uv[a] + uv[b] + uv[c]) / 3f; tc[f] = Tex(cu) * 0.4f + Tex(Vector2.Lerp(cu, uv[a], 0.6f)) * 0.2f + Tex(Vector2.Lerp(cu, uv[b], 0.6f)) * 0.2f + Tex(Vector2.Lerp(cu, uv[c], 0.6f)) * 0.2f;
+            th[f] = ((wy[a] + wy[b] + wy[c]) / 3f - y0) / hgt;
+        }
+        // the scan's own skin chroma, read off the face band: a garment triangle only counts as skin if its chroma matches it
+        // (pink and white shirt shading has the same hue band as pale skin, but not the same r:g:b balance)
+        Vector3 Chroma(Color q) { float sum = Mathf.Max(0.02f, q.r + q.g + q.b); return new Vector3(q.r / sum, q.g / sum, q.b / sum); }
+        Vector3 refC = Vector3.zero; int refN = 0;
+        for (int f = 0; f < nt; f++) { Color.RGBToHSV(tc[f], out _, out _, out float vv); if (th[f] > 0.88f && th[f] < 0.96f && vv > 0.3f) { refC += Chroma(tc[f]); refN++; } }
+        refC = refN > 0 ? refC / refN : new Vector3(0.42f, 0.33f, 0.25f);
+        for (int f = 0; f < nt; f++)
+        {
+            Color m = tc[f]; Color.RGBToHSV(m, out float h, out float sat, out float v); float tt = th[f];
+            bool skinCol = (Chroma(m) - refC).magnitude < 0.04f && v > 0.22f && m.r >= m.g;
+            if (v < 0.17f) lab[f] = 1;
+            else if (tt > 0.85f) lab[f] = v < 0.24f ? 1 : 2;   // face and neck (dark = hair)
+            else if (skinCol) lab[f] = 2;
+            else lab[f] = tt > 0.47f ? 3 : 4;
+        }
+        // adjacency by welded position (UV seams split vertices)
+        var key = new Dictionary<Vector3Int, int>(); var wid = new int[vs.Length];
+        for (int i = 0; i < vs.Length; i++) { var k = Vector3Int.RoundToInt(vs[i] * 2000f); if (!key.TryGetValue(k, out int id)) { id = key.Count; key[k] = id; } wid[i] = id; }
+        var vf = new List<int>[key.Count]; for (int i = 0; i < vf.Length; i++) vf[i] = new List<int>(6);
+        for (int f = 0; f < nt; f++) for (int e = 0; e < 3; e++) vf[wid[tri[f * 3 + e]]].Add(f);
+        for (int pass = 0; pass < 4; pass++)
+        {
+            var nl = (int[])lab.Clone();
+            for (int f = 0; f < nt; f++)
+            {
+                if (th[f] > 0.85f) continue;
+                int skin = 0, cloth = 0, n = 0;
+                for (int e = 0; e < 3; e++) foreach (int g in vf[wid[tri[f * 3 + e]]]) { if (g == f) continue; n++; if (lab[g] == 2) skin++; else if (lab[g] >= 3) cloth++; }
+                if (lab[f] == 2 && skin * 2 < n) nl[f] = th[f] > 0.47f ? 3 : 4;          // lone skin patch inside a garment → garment
+                else if (lab[f] >= 3 && skin * 4 > n * 3) nl[f] = 2;                    // garment speck inside an arm → skin
+                else if (lab[f] == 1 && cloth * 4 > n * 3) nl[f] = th[f] > 0.47f ? 3 : 4; // dark crease inside a shirt → shirt (shaded flat)
+            }
+            lab = nl;
+        }
+        // rasterise the labels into UV space (+2 px dilation so seams do not show the old colour)
+        var mask = new byte[S * S];
+        for (int f = 0; f < nt; f++)
+        {
+            Vector2 A = uv[tri[f * 3]] * S, B = uv[tri[f * 3 + 1]] * S, C = uv[tri[f * 3 + 2]] * S;
+            Vector2 off = new Vector2(Mathf.Floor(Mathf.Min(A.x, Mathf.Min(B.x, C.x)) / S) * S, Mathf.Floor(Mathf.Min(A.y, Mathf.Min(B.y, C.y)) / S) * S); A -= off; B -= off; C -= off;
+            int xa = Mathf.Max(0, (int)Mathf.Floor(Mathf.Min(A.x, Mathf.Min(B.x, C.x))) - 1), xb = Mathf.Min(S - 1, (int)Mathf.Ceil(Mathf.Max(A.x, Mathf.Max(B.x, C.x))) + 1);
+            int ya = Mathf.Max(0, (int)Mathf.Floor(Mathf.Min(A.y, Mathf.Min(B.y, C.y))) - 1), yb = Mathf.Min(S - 1, (int)Mathf.Ceil(Mathf.Max(A.y, Mathf.Max(B.y, C.y))) + 1);
+            float den = (B.y - C.y) * (A.x - C.x) + (C.x - B.x) * (A.y - C.y); if (Mathf.Abs(den) < 1e-6f) continue;
+            for (int y = ya; y <= yb; y++) for (int x = xa; x <= xb; x++)
+            {
+                float X = x + 0.5f, Y = y + 0.5f;
+                float l0 = ((B.y - C.y) * (X - C.x) + (C.x - B.x) * (Y - C.y)) / den, l1 = ((C.y - A.y) * (X - C.x) + (A.x - C.x) * (Y - C.y)) / den, l2 = 1f - l0 - l1;
+                const float eps = -0.04f; if (l0 < eps || l1 < eps || l2 < eps) continue;
+                mask[y * S + x] = (byte)(lab[f] + 1);
+            }
+        }
+        for (int it = 0; it < 2; it++)
+        {
+            var m2 = (byte[])mask.Clone();
+            for (int y = 1; y < S - 1; y++) for (int x = 1; x < S - 1; x++) if (mask[y * S + x] == 0)
+            { byte q = mask[y * S + x - 1]; if (q == 0) q = mask[y * S + x + 1]; if (q == 0) q = mask[(y - 1) * S + x]; if (q == 0) q = mask[(y + 1) * S + x]; m2[y * S + x] = q; }
+            mask = m2;
+        }
+        Color skinC = PedSkin[ti % PedSkin.Length], top = PedCloth[(ti * 3 + matName.Length) % PedCloth.Length], low = PedLow[(ti * 5 + matName.Length) % PedLow.Length];
+        for (int i = 0; i < px.Length; i++)
+        {
+            Color c = px[i]; float lum = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f; int L = mask[i] - 1;
+            if (L == 2) { var o = skinC * Mathf.Clamp(lum / 0.55f, 0.5f, 1.3f); o.a = c.a; px[i] = o; }
+            else if (L == 3 || L == 4)
+            {
+                var pc = L == 3 ? top : low; var n = pc * Mathf.Clamp(0.35f + 0.9f * lum / 0.6f, 0.45f, 1.25f); n.a = c.a;
+                px[i] = Color.Lerp(c, n, 0.9f);   // one flat colour per garment, folds kept as luminance only
+            }
+        }
+        t.SetPixels(px); t.Apply();
+        System.IO.File.WriteAllBytes(path, t.EncodeToPNG());
+        Object.DestroyImmediate(t);
+        AssetDatabase.ImportAsset(path);
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+    }
+    // FIX2 (A089): trousers/skirts from a darker workwear set (navy, charcoal, khaki, brown, black-olive, denim) so top and bottom differ
+    static readonly Color[] PedLow = { Palette.Hex("#26304A"), Palette.Hex("#3A3A3C"), Palette.Hex("#7A6A4A"), Palette.Hex("#4A3426"), Palette.Hex("#3B4232"), Palette.Hex("#3E5470") };
     // B18b (A087): the Low Detail Animated Crowd texture is pale-skinned → a skin-only recoloured copy (clothes keep their colours)
     static Material CrowdSkin(Material src)
     {
@@ -4061,6 +4167,35 @@ public static class BuildScene
             }
             return go;
         }
+        // FIX2 (A089): FINAL saw the same hand-on-head scan twice in one frame (only 3 usable scans). Each group of five now has ONE
+        // scan (cycling the 3 bodies, so a body comes back only every third group) and four single figures from the Low Detail
+        // Animated Crowd (18 different bodies, CC BY, already credited), each baked at its own phase of the clip (feet-together
+        // frames 0 / 0.03 / 0.47 / 0.5 = both legs leading) and mirrored on alternate passes: no two neighbours share body or pose.
+        int pedCrowdSeq = 0, pedScanSeq = 0;
+        var pedSpots = new List<Vector3>();
+        // FIX2 (A089): Spot snaps to the track samples, so two slots of a group could land on the same point (two bodies inside
+        // each other at the rank) → step along the kerb until the spot is ≥ 0.95 m from every passenger placed so far
+        Vector3 PedFree(Vector3 p, Quaternion f)
+        {
+            for (int n = 0; n < 6 && pedSpots.Any(q => (q - p).sqrMagnitude < 0.95f * 0.95f); n++) p += f * Vector3.forward * 0.8f;
+            pedSpots.Add(p); return p;
+        }
+        GameObject PedPlace(int k, int pp, Vector3 pos, float yaw, float scale, Transform parent)
+        {
+            if (pp == 2 || !SceneryAssets.Available("crowd_one_1")) return SceneryAssets.Place("pedestrian_" + PedBodies[pedScanSeq++ % 3], pos, yaw, scale, parent);
+            int q = pedCrowdSeq++;
+            int arm = 1 + (q * 7) % 18; float ph = new[] { 0f, 0.5f, 0.03f, 0.47f }[(q / 3) % 4];
+            var g = SceneryAssets.PlaceCrowd("crowd_one_" + arm, pos, yaw, parent, 0, false, ph);
+            if (!g) return null;
+            g.name = "Passenger " + arm; g.transform.localScale = Vector3.one * scale;
+            if ((q / 18) % 2 == 1) { var sc = g.transform.localScale; g.transform.localScale = new Vector3(-sc.x, sc.y, sc.z); }
+            foreach (var r3 in g.GetComponentsInChildren<MeshRenderer>())
+            {
+                r3.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                var ms3 = r3.sharedMaterials; for (int i = 0; i < ms3.Length; i++) if (ms3[i]) ms3[i] = CrowdSkin(ms3[i]); r3.sharedMaterials = ms3;
+            }
+            return g;
+        }
         // RW1b (A089): 5 tints (warm, cool, dusty, darker, lifted) applied as cached material copies, so neighbours differ
         var pedTints = new Dictionary<(Material, int), Material>();
         Color[] pedTintCols = { new Color(1.0f, 0.93f, 0.85f), new Color(0.86f, 0.92f, 1.0f), new Color(0.9f, 0.84f, 0.74f), new Color(0.78f, 0.76f, 0.74f), new Color(1.06f, 1.02f, 0.98f) };
@@ -4083,7 +4218,8 @@ public static class BuildScene
                             if (cp.HasProperty(prop)) { var c = cp.GetColor(prop); var t = pedTintCols[ti]; cp.SetColor(prop, new Color(c.r * t.r, c.g * t.g, c.b * t.b, c.a)); }
                         if (cp.HasProperty("baseColorTexture") && cp.GetTexture("baseColorTexture") is Texture2D srcTex)
                         {
-                            var rt = PedRecolour(srcTex, src.name, ti);
+                            var pmf = r.GetComponent<MeshFilter>();   // FIX2 (A089): region mask from the body mesh, not the texel hue test
+                            var rt = pmf && pmf.sharedMesh && ms.Length == 1 ? PedRecolourMasked(srcTex, pmf.sharedMesh, r.transform.localToWorldMatrix, src.name, ti) : PedRecolour(srcTex, src.name, ti);
                             if (rt) { cp.SetTexture("baseColorTexture", rt); if (cp.HasProperty("baseColorFactor")) cp.SetColor("baseColorFactor", Color.white); }
                         }
                         cp.enableInstancing = true; EditorUtility.SetDirty(cp);
@@ -4425,18 +4561,28 @@ public static class BuildScene
         }
         // RW2a (A089): grounds a waiting passenger — soft contact blob under the feet, and (bag = true) their luggage beside them
         // (a striped woven bag bundle or a taped box on a trodden-earth patch), so they read as passengers, not props on bare earth
-        Material[] pedSacks = new[] { 0, 2 }.Select(i =>
+        // FIX2 (A089): FINAL read the striped-fabric sacks as striped pillows → plain woven bags: ONE muted colour each (hessian,
+        // faded maize-sack white, dusty olive, faded blue polypropylene, khaki) with a fine over/under weave at ~8 % contrast,
+        // a little grime toward the bottom; no stripes, no pattern. Procedural 256 px textures (project-made).
+        Material[] pedSacks = new[] { "#7E6A4E", "#9E9682", "#62614A", "#5E6E7A", "#857452" }.Select((hex, i) =>
         {
-            var src = b12Fabric[i].GetTexture("_BaseMap") as Texture2D; string path = $"Assets/Generated/Mbare/B18b/PedSackTex_{i}.png";
+            string path = $"Assets/Generated/Mbare/B18b/PedBagTex_{i}.png";
             if (!AssetDatabase.IsValidFolder("Assets/Generated/Mbare/B18b")) AssetDatabase.CreateFolder("Assets/Generated/Mbare", "B18b");
-            var rt = RenderTexture.GetTemporary(256, 256, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); Graphics.Blit(src, rt);
-            var prev = RenderTexture.active; RenderTexture.active = rt; var t = new Texture2D(256, 256, TextureFormat.RGBA32, false); t.ReadPixels(new Rect(0, 0, 256, 256), 0, 0); t.Apply();
-            RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
-            var px = t.GetPixels(); Color mean = Color.black; foreach (var q in px) mean += q; mean /= px.Length;
-            for (int k = 0; k < px.Length; k++) { var q = Color.Lerp(mean, px[k], 0.45f) * 0.9f; q.a = 1f; px[k] = q; }   // ~50 % contrast, a touch dustier
+            const int W = 256; var t = new Texture2D(W, W, TextureFormat.RGBA32, false); var px = new Color[W * W]; var bc = Palette.Hex(hex);
+            var rr = new System.Random(77 + i * 13);
+            var rowJ = Enumerable.Range(0, W / 4).Select(_ => (float)rr.NextDouble()).ToArray(); var colJ = Enumerable.Range(0, W / 4).Select(_ => (float)rr.NextDouble()).ToArray();
+            for (int y = 0; y < W; y++) for (int x = 0; x < W; x++)
+            {
+                int cx = x / 4, cy = y / 4; bool over = ((cx + cy) & 1) == 0;                     // plain weave, 4 px tapes
+                float fx = (x % 4) / 3f, fy = (y % 4) / 3f; float across = over ? fy : fx;           // each tape is rounded across its width
+                float shade = 1f + 0.06f * (over ? 1f : -1f) - 0.07f * Mathf.Pow(2f * across - 1f, 2f);
+                shade += 0.035f * ((over ? rowJ[cy] : colJ[cx]) - 0.5f);                              // slightly uneven tapes
+                shade *= 1f - 0.05f * Mathf.PerlinNoise(x / 37f + i * 3.1f, y / 37f);                 // soft mottling
+                var q = bc * shade; q.a = 1f; px[y * W + x] = q;
+            }
             t.SetPixels(px); t.Apply(); File.WriteAllBytes(path, t.EncodeToPNG()); Object.DestroyImmediate(t); AssetDatabase.ImportAsset(path);
-            var m = MbdMat("FixR12PedSack" + i, Color.white, AssetDatabase.LoadAssetAtPath<Texture2D>(path), 0.1f);
-            m.SetTextureScale("_BaseMap", new Vector2(4f, 2f)); EditorUtility.SetDirty(m); return m;   // thin stripes = a woven bag, not beach-ball gores
+            var m = MbdMat("Fix2PedBag" + i, Color.white, AssetDatabase.LoadAssetAtPath<Texture2D>(path), 0.08f);
+            m.SetTextureScale("_BaseMap", new Vector2(5f, 3f)); EditorUtility.SetDirty(m); return m;
         }).ToArray();
         void PedGround(string sector, Vector3 at, Quaternion face, bool bag)
         {
@@ -4455,9 +4601,32 @@ public static class BuildScene
                 {
                     // FIX-R12 (A089): R12 read the 2-sphere bundles as stacked striped toy balls → ONE squashed sack (wider than tall,
                     // sagging into the ground, a little lopsided) in a 50 %-contrast weave, one webbing band; same rng draws as before
-                    var bm = pedSacks[rw2rng.Next(b12Fabric.Length) % pedSacks.Length]; bool lop = rw2rng.Next(2) == 0;
-                    float sx = 0.78f, sy = 0.3f, sz = 0.52f; var c = bc + new Vector3(0, sy * 0.34f, 0);   // sunk 16 %: a flat, sagging foot
-                    P(bm, mbSph, c, new Vector3(sx, sy, sz), br * Quaternion.Euler(lop ? 4f : -3f, 0, lop ? -5f : 3f));   // no strap: it read as a dark slot
+                    int r0 = rw2rng.Next(b12Fabric.Length); bool lop = rw2rng.Next(2) == 0;   // same rw2rng draws as before (keeps every later placement)
+                    // FIX2 (A089): shape varies per bag from its own hash: a squashed bale, an upright tied sack (body + gathered neck +
+                    // knot) or a long bolster bag; one plain woven material each (5 colours)
+                    int hsh = Mathf.Abs(Mathf.RoundToInt(at.x * 7.31f) * 73856093 ^ Mathf.RoundToInt(at.z * 5.17f) * 19349663);
+                    var bm = pedSacks[(hsh / 3 + r0) % pedSacks.Length]; int shape = hsh % 3; float j = (hsh / 7 % 100) / 100f;
+                    var tilt = br * Quaternion.Euler(lop ? 4f : -3f, 0, lop ? -5f : 3f);
+                    if (shape == 0)
+                    {
+                        float sx = 0.7f + 0.16f * j, sy = 0.27f + 0.08f * j, sz = 0.46f + 0.1f * (1f - j); var c = bc + new Vector3(0, sy * 0.34f, 0);   // sunk 16 %: a flat, sagging foot
+                        P(bm, mbSph, c, new Vector3(sx, sy, sz), tilt);
+                        P(bm, mbSph, c + tilt * new Vector3(sx * 0.18f, sy * 0.3f, 0), new Vector3(sx * 0.55f, sy * 0.55f, sz * 0.75f), tilt);   // lumpy load, not a pillow
+                    }
+                    else if (shape == 1)
+                    {
+                        float sy = 0.5f + 0.12f * j, sw = 0.4f + 0.06f * j; var c = bc + new Vector3(0, sy * 0.42f, 0);
+                        P(bm, mbSph, c, new Vector3(sw, sy, sw * 0.85f), tilt);                                           // upright sack, sagging belly
+                        P(bm, mbSph, c + tilt * new Vector3(0, sy * 0.45f, 0), new Vector3(sw * 0.38f, sy * 0.3f, sw * 0.34f), tilt);   // gathered neck
+                        P(bm, mbSph, c + tilt * new Vector3(0.02f, sy * 0.6f, 0), new Vector3(0.11f, 0.09f, 0.1f), tilt);       // knot
+                    }
+                    else
+                    {
+                        float sx = 0.95f + 0.15f * j, sy = 0.3f, sz = 0.36f; var c = bc + new Vector3(0, sy * 0.4f, 0);
+                        P(bm, mbSph, c, new Vector3(sx, sy, sz), tilt);                                                   // bolster bag
+                        P(bm, mbSph, c + tilt * new Vector3(-sx * 0.3f, sy * 0.05f, 0), new Vector3(sx * 0.5f, sy * 1.02f, sz * 1.02f), tilt);
+                        P(bm, mbSph, c + tilt * new Vector3(sx * 0.3f, -sy * 0.02f, 0), new Vector3(sx * 0.48f, sy * 0.98f, sz * 1.0f), tilt);
+                    }
                 }
                 else
                 {
@@ -6018,10 +6187,11 @@ public static class BuildScene
                             // per-person tint variety (cached tinted material copies)
                             float[] cl = { -3.6f, -2.8f, 0.3f, 1.05f, 3.9f };
                             var ppos = Spot(s + cl[pp], 1, 7f + (pp % 2) * 0.8f, out var pf);
+                            ppos = PedFree(ppos, pf);
                             if (Clear(ppos) < 2.2f) continue;
-                            var pg = SceneryAssets.Place(PedBody(k, pp), ppos, pf.eulerAngles.y + Rnd(-40f, 40f) * 1.5f, Rnd(0.92f, 1.08f), models);   // A089 (B13): height variety; RW2a: pedestrian_1 (anime-style girl) dropped
-                            PedMirror(pg, k, pp);
-                            if (pg) { PedTint(pg, k * 5 + pp); modelCount++; ModelCheck(pg, 4.5f); MbCount(S, "pedestrians (model)"); PedGround(S, ppos, pf, pp % 2 == 0); }
+                            var pg = PedPlace(k, pp, ppos, pf.eulerAngles.y + Rnd(-40f, 40f) * 1.5f, Rnd(0.92f, 1.08f), models);   // A089 (B13): height variety; RW2a: pedestrian_1 (anime-style girl) dropped; FIX2: 1 scan + 4 crowd bodies
+                            if (pg && pg.name.StartsWith("pedestrian_")) { PedMirror(pg, k, pp); PedTint(pg, k * 5 + pp); }
+                            if (pg) { modelCount++; ModelCheck(pg, 4.5f); MbCount(S, "pedestrians (model)"); PedGround(S, ppos, pf, pp % 2 == 0); }
                         }
                 }
                 if (UseModel("wheelbarrow")) Place(S, "Barrows", "wheelbarrows", Spot(300f, -1, 1.0f, out var wf), wf, 1.2f, 1.8f, () => M("wheelbarrow", Vector3.zero, 90f));
@@ -6076,10 +6246,11 @@ public static class BuildScene
                     {
                         float[] cl = { 0f, 0.9f, 4.2f, 5.0f, 5.7f };   // RW1b (A089): groups, not an evenly spaced line
                         var ppos = Spot(1376f + k * 14f + cl[pp] + k * 1.3f, 1, 8.5f + (pp % 2) * 1.2f, out var pf);   // A089 (B13): further from the racing line (≥ ~20 m)
+                        ppos = PedFree(ppos, pf);
                         if (Clear(ppos) < 2.2f) continue;
-                        var pg = SceneryAssets.Place(PedBody(k + 1, pp), ppos, pf.eulerAngles.y + Rnd(-50f, 50f) * 1.3f, Rnd(0.92f, 1.08f), models);   // RW2a: no pedestrian_1 (anime-style)
-                        PedMirror(pg, k + 1, pp);
-                        if (pg) { PedTint(pg, 100 + k * 5 + pp); modelCount++; ModelCheck(pg, 4.5f); MbCount(S, "pedestrians (model)"); PedGround(S, ppos, pf, pp != 1); }
+                        var pg = PedPlace(k + 1, pp, ppos, pf.eulerAngles.y + Rnd(-50f, 50f) * 1.3f, Rnd(0.92f, 1.08f), models);   // RW2a: no pedestrian_1 (anime-style); FIX2: 1 scan + 4 crowd bodies
+                        if (pg && pg.name.StartsWith("pedestrian_")) { PedMirror(pg, k + 1, pp); PedTint(pg, 100 + k * 5 + pp); }
+                        if (pg) { modelCount++; ModelCheck(pg, 4.5f); MbCount(S, "pedestrians (model)"); PedGround(S, ppos, pf, pp != 1); }
                     }
             }
             // --- RW2a (A077): the roofscape beyond the Flats/ZESA corner — back-to-back township plot rows (same Plot recipe: house,
@@ -11941,6 +12112,10 @@ public static class SceneryAssets
             shadows = false, cull = 0.02f, credit = CrCrowd });
         l.Add(new Spec { key = "crowd_row_back", path = PCrowd, keep = Arm(13, 18), fit = Fit.Height, target = 1.75f, animated = true,
             shadows = false, cull = 0.02f, credit = CrCrowd });
+        // FIX2 (A089): single figures of the same crowd set as extra Mbare passengers (baked at a chosen clip phase = their pose)
+        for (int a = 1; a <= 18; a++)
+            l.Add(new Spec { key = "crowd_one_" + a, path = PCrowd, keep = Arm(a, a), fit = Fit.Height, target = 1.72f, animated = true,
+                shadows = false, cull = 0.03f, credit = CrCrowd });
         // Hero vendors (unlit PS2 style, 566-bone face rigs: keep to a handful). The male's jogger pants (Object_610)
         // have corrupt vertex data in the glb (spans 17 m) and are always hidden: place him behind a counter.
         l.Add(new Spec { key = "vendor_female", path = PPair, keep = T("Armature.F"), fit = Fit.Height, target = 1.7f, animated = true,
@@ -12528,12 +12703,12 @@ public static class SceneryAssets
     // Crowd row baked to ONE static mesh at a sampled pose (variant picks the time): the cheap path that matches the
     // existing merged crowd blocks (add the Crowd bob component on the returned root). animated = true keeps the
     // skinned figures and the Legacy clip instead (12 skinned renderers per block).
-    public static GameObject PlaceCrowd(string key, Vector3 pos, float yawDeg, Transform parent, int variant = 0, bool animated = false)
+    public static GameObject PlaceCrowd(string key, Vector3 pos, float yawDeg, Transform parent, int variant = 0, bool animated = false, float phase = -1f)
     {
         Spec s;
         if (!Specs.TryGetValue(key, out s)) return null;
         if (animated) return PlaceAnimated(s, pos, yawDeg, 1f, parent);
-        string bkKey = key + "_pose" + (variant % 4);
+        string bkKey = key + (phase >= 0f ? "_ph" + Mathf.RoundToInt(phase * 100f) : "_pose" + (variant % 4));
         Baked bk;
         if (!baked.TryGetValue(bkKey, out bk))
         {
@@ -12544,7 +12719,7 @@ public static class SceneryAssets
             {
                 Prune(s, go.transform);
                 var clip = AssetDatabase.LoadAllAssetsAtPath(s.path).OfType<AnimationClip>().FirstOrDefault();
-                if (clip) clip.SampleAnimation(go, clip.length * ((variant % 4) * 0.25f + 0.1f));
+                if (clip) clip.SampleAnimation(go, clip.length * (phase >= 0f ? phase : (variant % 4) * 0.25f + 0.1f));
                 Vector3 size; float f;
                 var norm = Normaliser(s, go, out size, out f);
                 bk = new Baked { size = size, factor = f };
