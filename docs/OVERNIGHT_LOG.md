@@ -1,3 +1,49 @@
+# Good morning — Dec 1
+
+**Status at 07:3x:** 124 rows DONE: 108 of 133 A-rows, plus 16 P/W rows. That leaves 25 A-rows:
+- **5 READY-FOR-REVIEW:** A036, A077, A079, A096 and A102 (Mbare, RW2b).
+- **3 being built now:** A133, A046 and A075 (RW2b, Victoria Falls and Cape Town).
+- **17 TODO:**
+  - B17 garage and menus: A120–A126.
+  - B18 sweep: A127–A131.
+  - R10 send-backs: A087 crowd, A089 pedestrians, A113 dust, A116 sparks, A117 speed lines.
+
+**The app is not in Builds/ right now.** It was deleted twice overnight to free disk; the second time follows the owner's 04:xx approval. The R11 gate rebuilds it, before 19:00.
+
+**Overnight, per area** (captures are in `Screenshots/`, .jpg):
+- **Cars, B15:**
+  - All eight cars are de-badged, with fictional names ("Nyika Chui GT3" and others). The 992 is out of the roster, and the EG6 Civic sits in the ek9 slot.
+  - Clear-coat paint.
+  - Cockpit wheel with a live display.
+  - Captures: `RV_R9_car_gt3r_side`, `RV_R9_UI_garage_roster`.
+- **Car FX, B16:**
+  - New nitro glow, tyre smoke, skids, blur and confetti.
+  - Bug fixed: podium confetti never fired.
+  - Captures: `RV_R10_A004_boost_chase`, `RV_R10_A114_drift_smoke`.
+- **Victoria Falls, RW2-VF:** gorge walls rebuilt from 429 instances of real basalt photogrammetry scans. Captures: `RV_R9_VF_S4`, `RV_R9_VF_S6`.
+- **Mbare, RW2a/RW2b:**
+  - Tarp stalls and a local cart print.
+  - Bus and kombi shadows; kiosk goods.
+  - Traffic lights fixed.
+  - A township roofscape behind the walls.
+  - Captures: `RV_R10_MB_A081_stall`, `RV_R10_MB_chase_1250`.
+- **Cape Town / Savanna:** Cape Town fynbos and quay walls are in build now (RW2b). Savanna changed only through the car FX (dust, grit).
+
+**Perf (R10 player build, Medium, on AC):** 60.0 fps on all 4 tracks, p95 16.7 ms. Victoria Falls had one frame over 25 ms; the other three had none. The 07:1x–07:2x `[PERF]` lines in perf.log come from Editor/agent runs and are not player numbers.
+
+**Disk is the main risk.** Swap grows to 4–6 GB while the Editor runs, and free space fell to 0 at 03:3x. Restarting the Editor and deleting regenerable caches keeps it at 2.3–4.7 GB. A Mac restart when convenient would release about 4 GB.
+
+**Open owner decisions:**
+1. Wildlife species blocked behind purchases.
+2. Cloud Save reset.
+3. P005 camera-lag drive test.
+4. W007 animal-call listen test.
+5. Apple Developer account, for signing and notarising.
+6. itch.io and/or Steam release plan.
+7. Car roster: the de-badged shapes still resemble real cars (M4, Chiron), and the MattDoesBlender models need a provenance check before any sale.
+
+**ETA:** RW2b → B17 → R11 (rebuild) → B18 → final pass. Done around 18:00, at the latest 23:30.
+
 # Day summary — 2026-11-29
 
 **How to play:** open `Builds/SunscarRun.app` (double-click in Finder, or `open Builds/SunscarRun.app`). 1920×1080 window; fullscreen from Settings.
@@ -438,3 +484,5 @@ Owner's ask: plan the game from docs/GDD_SunscarRun.md with agents, then build a
 - 06:5x Dec 1 — R10 done (be5d73a pushed): 9 DONE (A004 A005 A114 A115 A118 A119 A081 A097 A100), 9 back to TODO (A113 A116 A117 A102 A096 A089 A087 A079 A077); confetti-never-fires bug fixed (6cbfab6); player Medium 60 fps all 4 tracks; totals 124 DONE (108/133 A + 16 P/W). Disk 2.3G after build → deleted Builds/SunscarRun.app again (rebuilt at R11, before the owner's 19:00 return), Library/Bee, 30 reviewed PNG→JPG → 4.7Gi. Owner at work until 19:00. RW2b started (A133 A046 A075 A036 + A102 A096 A079 A077). Plan: B17 → R11 (build) → B18 (+A087 A089 A113 A116 A117, E36 plates) → final.
 - 06:50 Dec 1 — Campaign heartbeat: RW2b running. 100%; charged; disk 3.4Gi.
 - 07:2x Dec 1 — RW2b PARTIAL (Mbare part committed; ~45 min): A102 7, A096 7, A079 7, A036 7, A077 6 (self) READY-FOR-REVIEW. Robot glb lens texels → dark glass + emission off (no crescents from below), Korean pedestrian panel + street plaque boxed in by plates; kombi roof route slab + sill mud plank gone, wheels pulled inside the arches (fitted mesh copy) with dark rubber; scrub patches alpha-blended + feathered; ~2,600 light township plots (3 arc rows + an 11 m grid carpet to 265 m, merged per sector, no shadows) so the aerial reads as a township (~40–50 % roofs, not 60 %); Mbare scatter rocks → painted speckle granite. Perf A/B (PerfRace Mbare, AC): batchesMax 2138 → 2211 (+73), trisMax 6.53 M → 6.80 M (+0.26 M), p95 10.7 → 10.8 ms. STOPPED at the disk rule (2.4 GB free, swap 6 GB): Race3Laps/OutOfBounds/VerifyPhysics NOT run on this build (PerfRace ran 300 frames of a live race clean); VF A133 + CT A046/A075 code written but NOT built → saved as AgentScripts/Staging/RW2b/vf_ct_A133_A046_A075.patch (apply, build VicFalls/CapeTown, capture). Captures `Screenshots/CMP_RW2b_*.png` (drafts `CMP_RW2b_d*_*.jpg`).
+- 07:20 Dec 1 — Campaign heartbeat: RW2b running. 100%; charged; disk 2.3Gi.
+- 07:2x Dec 1 — disk 2.3Gi / swap 6.0G: RW2b told to commit + hold for an Editor restart (first commit 658dc38, Mbare items).
