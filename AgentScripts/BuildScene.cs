@@ -1324,7 +1324,7 @@ public static class BuildScene
     public static readonly Dictionary<string, CarModelProfile> Cars = new Dictionary<string, CarModelProfile>
     {
         ["gt3r"] = new CarModelProfile { id = "GT3R", display = "Porsche 911 GT3 R", glb = ArtCars + "Porsche911GT3R/player_porsche_911_gt3r.glb", configPath = CarConfigPath,
-            wheels = new[] { "mat:Porsche_911_GT3.R_2022_Wheels" }, hide = new[] { "LOD1", "CarShadowProjection", "CarTrail" },
+            wheels = new[] { "mat:Porsche_911_GT3.R_2022_Wheels" }, hide = new[] { "LOD1", "CarShadowProjection", "CarTrail", "LigthEffect", "mat:CarLigth_Floor_MAT", "mat:CarRearLigth_Floor_MAT", "mat:AO_SP_Porsche_911_GT2_RS_Clubsport_25" },
             aiHide = new[] { "Driver_LOD0" }, paintSlots = new[] { "BasicLivery_CarPaint" }, length = 4.62f,
             credit = "Porsche 911 GT3 R (Porsche Motorsport) — MattDoesBlender" },
         ["gt3r992"] = new CarModelProfile { id = "GT3R992", display = "Porsche 992 GT3 R (alt, CC BY-NC-SA)", glb = CarModel, configPath = CfgDir + "GT3R992.asset",
@@ -1410,6 +1410,45 @@ public static class BuildScene
     // Corner index from a point: 0 LF, 1 RF, 2 LR, 3 RR (x < cx → left; z > cz → front).
     static int Corner(Vector3 p, Vector3 c) => (p.z > c.z ? 0 : 2) + (p.x < c.x ? 0 : 1);
 
+    // RW1a (P012): the GT3 R's "GEN_Carbon_Glossy_Basic_NEW" slot (diffuser, undertray, wing parts) ships with its carbon-weave
+    // NORMAL map in the base-colour slot (glb image 6, mean RGB 139/78/255), so it rendered lavender. B01's per-instance property
+    // block hid it in the Editor but not in the built app. The slot is now swapped at build time for one shared URP Lit asset:
+    // near-black glossy carbon with the weave in the normal slot (Art/Vehicles/Shared/carbon_weave_normal.png = that image,
+    // re-centred). The same material sits in Resources so CarTrim swaps it at runtime in scenes built before this.
+    public const string CarCarbonPath = "Assets/SunscarRun/Resources/CarCarbon.mat";
+    const string CarCarbonNormal = "Assets/SunscarRun/Art/Vehicles/Shared/carbon_weave_normal.png";
+    public static bool IsBrokenCarbon(Material m)
+    {
+        if (!m || !m.name.StartsWith("GEN_Carbon")) return false;
+        return true;
+    }
+    public static Material EnsureCarCarbon()
+    {
+        var imp = AssetImporter.GetAtPath(CarCarbonNormal) as TextureImporter;
+        if (!imp) { AssetDatabase.ImportAsset(CarCarbonNormal); imp = AssetImporter.GetAtPath(CarCarbonNormal) as TextureImporter; }
+        if (imp && (imp.textureType != TextureImporterType.NormalMap || imp.wrapMode != TextureWrapMode.Repeat || imp.anisoLevel != 8))
+        { imp.textureType = TextureImporterType.NormalMap; imp.wrapMode = TextureWrapMode.Repeat; imp.anisoLevel = 8; imp.mipmapEnabled = true; imp.SaveAndReimport(); }
+        var nor = AssetDatabase.LoadAssetAtPath<Texture2D>(CarCarbonNormal);
+        var m = AssetDatabase.LoadAssetAtPath<Material>(CarCarbonPath);
+        if (!m) { m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "CarCarbon" }; AssetDatabase.CreateAsset(m, CarCarbonPath); }
+        m.SetColor("_BaseColor", new Color(0.028f, 0.028f, 0.032f, 1f));
+        m.SetFloat("_Metallic", 0.15f); m.SetFloat("_Smoothness", 0.86f);
+        if (nor) { m.SetTexture("_BumpMap", nor); m.SetFloat("_BumpScale", 0.55f); m.EnableKeyword("_NORMALMAP"); m.SetTextureScale("_BumpMap", Vector2.one); }
+        EditorUtility.SetDirty(m);
+        return m;
+    }
+    static int SwapCarbon(Transform model)
+    {
+        int n = 0; Material carbon = null;
+        foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+        {
+            var ms = r.sharedMaterials; bool ch = false;
+            for (int i = 0; i < ms.Length; i++) if (IsBrokenCarbon(ms[i])) { ms[i] = carbon ? carbon : (carbon = EnsureCarCarbon()); ch = true; n++; }
+            if (ch) r.sharedMaterials = ms;
+        }
+        return n;
+    }
+
     // Instantiates the profile's model under body (root at the origin, identity), hides parts, orients front to +Z,
     // scales to the real length, puts it on y = 0, and bakes the wheel parts into 4 hub pivots (children of root).
     static CarRig BuildVisual(CarModelProfile p, Transform root, Transform body, bool isPlayer)
@@ -1427,6 +1466,7 @@ public static class BuildScene
                 if (h.StartsWith("mat:")) { var r = t.GetComponent<Renderer>(); if (r && r.sharedMaterials.Any(m => m && m.name == h.Substring(4))) t.gameObject.SetActive(false); }
                 else if (t != mt && t.name.Contains(h)) t.gameObject.SetActive(false);
             }
+        SwapCarbon(mt);   // RW1a (P012)
         mt.rotation = Quaternion.Euler(0, p.importYaw, 0) * mt.rotation;
 
         Bounds B(Transform t)
@@ -5626,7 +5666,7 @@ public static class BuildScene
             void CliffGo(string name, List<Vector3> v, List<Vector2> uv, List<int>[] t, Material[] mats)
             {
                 var m = new Mesh { name = name, indexFormat = IndexFormat.UInt32 };
-                m.SetVertices(v); m.SetUVs(0, uv); m.subMeshCount = t.Length; for (int k = 0; k < t.Length; k++) m.SetTriangles(t[k], k);
+                m.SetVertices(v); m.SetUVs(0, uv); if (vfCliffWN.Count == v.Count) m.SetUVs(1, vfCliffWN); m.subMeshCount = t.Length; for (int k = 0; k < t.Length; k++) m.SetTriangles(t[k], k);
                 m.RecalculateNormals(); m.RecalculateTangents(); m.RecalculateBounds();
                 var go = new GameObject(name); go.transform.SetParent(gz);
                 go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(m, "Vf" + name.Replace(" ", ""));
@@ -6020,21 +6060,24 @@ public static class BuildScene
         var st = File.Exists(dir + "dark_rock_stats.txt") ? File.ReadAllText(dir + "dark_rock_stats.txt").Split(new[] { ' ', '\n', '\r', '\t' }, System.StringSplitOptions.RemoveEmptyEntries) : new string[0];
         if (st.Length >= 3) m.SetVector("_TexMean", new Vector4(float.Parse(st[0], System.Globalization.CultureInfo.InvariantCulture), float.Parse(st[1], System.Globalization.CultureInfo.InvariantCulture), float.Parse(st[2], System.Globalization.CultureInfo.InvariantCulture), 0f));
         // spec §3.2: sunlit #5E4A3A, shade #2A2420, wet #1E1B1A (smoothness 0.55) in the First Gorge, dry 0.15 in Legs A/B
-        m.SetColor("_Sun", Palette.Hex(wet ? "#5A4636" : "#6A5240")); m.SetColor("_Dark", Palette.Hex(wet ? "#2A2420" : "#3A2E26"));
+        m.SetColor("_Sun", Palette.Hex(wet ? "#5E4A3A" : "#665446")); m.SetColor("_Dark", Palette.Hex(wet ? "#33291F" : "#3A3029"));   // RW1a: dark end lifted (shade was near-black)
         m.SetColor("_Rust", Palette.Hex("#7A4A2C"));
-        m.SetColor("_Moss", Palette.Hex(wet ? "#4A5E24" : "#8C7E46")); m.SetColor("_MossDark", Palette.Hex(wet ? "#1F2E12" : "#5A5232"));   // dry legs: yellow grass / scrub on ledges
+        m.SetColor("_Moss", Palette.Hex(wet ? "#4A5E24" : "#77703C")); m.SetColor("_MossDark", Palette.Hex(wet ? "#1F2E12" : "#454428"));   // dry legs: yellow grass / scrub on ledges
         m.SetFloat("_MossAmt", wet ? 0.85f : 0.55f); m.SetFloat("_Fringe", wet && !falls ? 1f : falls ? 0.25f : 0.5f);
         m.SetFloat("_Wet", wet ? (falls ? 1f : 0.75f) : 0.05f); m.SetFloat("_Smooth", 0.15f); m.SetFloat("_WetSmooth", 0.55f);
-        m.SetColor("_ShadeLift", wet ? new Color(0.050f, 0.036f, 0.026f) : new Color(0.065f, 0.047f, 0.033f));
+        m.SetColor("_ShadeLift", wet ? new Color(0.074f, 0.058f, 0.046f) : new Color(0.090f, 0.068f, 0.050f));   // RW1a
+        m.SetFloat("_Ambient", 1.45f);
         m.SetFloat("_MistAmt", wet ? 0.65f : 0.15f); m.SetFloat("_MistTop", wet ? 50f : 80f);
         m.SetFloat("_Joint", falls ? 4.2f : 3.1f);
         m.enableInstancing = false;
         return Save(m, name);
     }
 
+    static readonly List<Vector3> vfCliffWN = new List<Vector3>();   // RW1a: per-vertex smooth wall normal of the last VfCliff (→ uv1)
     static Vector3[] VfCliff(List<Vector3> path, int side, float bottomY, float bench, float joint, System.Func<Vector3, float> lean, int seed,
                              List<Vector3> v, List<Vector2> uv, List<int>[] tris, System.Func<Vector3, int> sub)
     {
+        vfCliffWN.Clear();
         int n = path.Count; var nrm = new Vector3[n]; var cum = new float[n];
         for (int i = 0; i < n; i++)
         {
@@ -6063,7 +6106,7 @@ public static class BuildScene
             float[] dB = new float[3], oB = new float[3], oM = new float[4];
             float[] jA = new float[4], jB = new float[4];   // B08: per-column in/out of the face between the benches (fractured, not one plane)
             for (int k = 0; k < 4; k++) { jA[k] = (R() - 0.5f) * 1.6f * Mathf.Max(0.4f, joint); jB[k] = (R() - 0.5f) * 1.6f * Mathf.Max(0.4f, joint); }
-            for (int k = 0; k < 3; k++) { dB[k] = 25f + 30f * k + 7f * (VfN(s0 / 140f, k * 7.7f + seed) - 0.5f) + (R() - 0.5f) * 1.6f; /* near-level benches: one lava flow each */ oB[k] = bench * (2f + 3f * VfN(s0 / 60f, k * 3.1f + 9f + seed)) * (0.6f + 0.8f * R()); }
+            for (int k = 0; k < 3; k++) { dB[k] = 25f + 30f * k + 7f * (VfN(s0 / 140f, k * 7.7f + seed) - 0.5f) + (R() - 0.5f) * 0.9f; /* near-level benches: one lava flow each */ oB[k] = bench * (1.2f + 3.2f * VfN(s0 / 60f, k * 3.1f + 9f + seed)) * (0.85f + 0.3f * R()); }   // RW1a: ledge depth varies smoothly along the wall (per-column random made stair blocks)
             for (int k = 0; k < 4; k++) oM[k] = (0.2f + 0.7f * R()) * Mathf.Min(1f, joint);
             foreach (float s in new[] { Mathf.Min(s0 + 0.2f, (s0 + s1) / 2f), Mathf.Max(s1 - 0.2f, (s0 + s1) / 2f) })
             {
@@ -6079,8 +6122,9 @@ public static class BuildScene
                     float o0 = o;
                     Row(prev + (d - prev) * 0.3f, o0 + oM[k] * 0.15f + (prev > 2f ? jA[k] : 0f));
                     Row(prev + (d - prev) * 0.62f, o0 + oM[k] * 0.3f + jB[k]);
-                    o += oM[k] * 0.5f; Row(d - 0.8f, o + jA[k] * 0.3f); Row(d, o += oM[k] * 0.5f); Row(d + 0.3f, o += oB[k]);
-                    prev = d + 0.3f;
+                    float drop = 0.3f + oB[k] * (0.55f + 0.5f * VfN(s0 / 45f, k * 5.3f + 2f + seed));   // RW1a: the ledge is a sloping, broken talus shelf, not a flat tread
+                    o += oM[k] * 0.5f; Row(d - 0.8f, o + jA[k] * 0.3f); Row(d, o += oM[k] * 0.5f); Row(d + drop * 0.45f, o += oB[k] * 0.7f); Row(d + drop, o += oB[k] * 0.3f);
+                    prev = d + drop;
                 }
                 Row(prev + ((top - bottomY) - prev) * 0.3f, o + jA[3]); Row((prev + (top - bottomY)) / 2f, o += oM[3] * 0.5f); Row(top - bottomY + 1f, o + oM[3] * 0.5f);
                 profs.Add((pr.ToArray(), s, nn));
@@ -6096,6 +6140,7 @@ public static class BuildScene
                 float la = Vector3.Distance(a.p[r], a.p[r + 1]), lb = Vector3.Distance(b.p[r], b.p[r + 1]);
                 int q = v.Count;
                 v.Add(a.p[r]); v.Add(b.p[r]); v.Add(b.p[r + 1]); v.Add(a.p[r + 1]);
+                { Vector3 wa = new Vector3(a.nn.x, 0, a.nn.z).normalized, wb = new Vector3(b.nn.x, 0, b.nn.z).normalized; vfCliffWN.Add(wa); vfCliffWN.Add(wb); vfCliffWN.Add(wb); vfCliffWN.Add(wa); }
                 uv.Add(new Vector2(a.s, -va)); uv.Add(new Vector2(b.s, -vb)); uv.Add(new Vector2(b.s, -(vb + lb))); uv.Add(new Vector2(a.s, -(va + la)));
                 Vector3 fn = Vector3.Cross(b.p[r] - a.p[r], a.p[r + 1] - a.p[r]) + Vector3.Cross(a.p[r + 1] - b.p[r + 1], b.p[r] - b.p[r + 1]);
                 Vector3 outw = a.nn + b.nn + Vector3.up * 0.35f;
@@ -6388,6 +6433,7 @@ public static class BuildScene
         var mLilyY = MbdMat("VfdFlameLilyYellow", Palette.Accent, null, 0.2f);
         var mBasalt = MbdMat("VfdBasaltRock", Palette.VicFalls.Basalt, null, 0.1f);
         var mWhite = MbdMat("VfdHotelWhite", Palette.VicFalls.HotelWhite, null, 0.3f);
+        var mPost = MbdMat("VfdBoomPost", Palette.Hex("#3C3F3A"), null, 0.3f);
         var mRoof = MbdMat("VfdRoof", Palette.VicFalls.Rainforest, null, 0.3f);
         var root = new GameObject("Dressing").transform;
 
@@ -6599,28 +6645,55 @@ public static class BuildScene
         // B08 (A054): clusters of 3–6 on the rainforest floor; each bloom = 6 reflexed petals (flame red, yellow base) round green anthers
         var mLilyR = MbdMat("VfdFlameLilyRed", Palette.Hex("#C8281A"), null, 0.35f);
         var mLilyG = MbdMat("VfdFlameLilyStem", Palette.Hex("#4E6B2A"), null, 0.2f);
-        for (int k = 0; k < 40; k++)
+        // RW1a (A054): 40 sparse clusters of "tulips on sticks" -> 85 denser clusters nearer the track; each plant is a leaning,
+        // leafy scrambling stem (6 lance leaves with tendril tips), the bloom's six red petals have yellow margins and bases, and
+        // every cluster sits in 2-4 fern rosettes so it never stands on bare ground. One merged mesh per group (no new renderers).
+        var mFern = MbdMat("VfdFernFrond", Palette.Hex("#3F6A26"), null, 0.15f);
+        var mFernLt = MbdMat("VfdFernFrondLight", Palette.Hex("#5E8A30"), null, 0.15f);
+        for (int k = 0; k < 85; k++)
         {
             float s = Rnd(2068f, 2580f); int i = Idx(s); int side = rng.NextDouble() < 0.5 ? -1 : 1;
-            Vector3 c0 = center[i] + right[i] * side * (wallFace(i, side) + thick(i, side) + 2f + Rnd(0f, 20f));
-            int cnt = 3 + rng.Next(4);
+            Vector3 c0 = center[i] + right[i] * side * (wallFace(i, side) + thick(i, side) + 3.3f + Rnd(0f, 1f) * Rnd(0f, 13f));
+            int cnt = 3 + rng.Next(5);
+            int ferns = 2 + rng.Next(3);
+            string lilyGrp = "Flame Lilies " + Mathf.Clamp((int)((s - 2068f) / 128f), 0, 3);   // 4 groups along the arc, so the frustum culls most of them
+            for (int q = 0; q < ferns; q++)
+            {
+                Vector3 fp = c0 + new Vector3(Rnd(-1.1f, 1.1f), 0, Rnd(-1.1f, 1.1f)); float fs = Rnd(0.45f, 0.8f); float fy = Rnd(0f, 360f);
+                Put("Rainforest", lilyGrp, "fern rosette", fp, 0.5f, false, () =>
+                {
+                    var flatF = Quaternion.Euler(90f, 0, 0);
+                    for (int fr = 0; fr < 6; fr++)
+                    {   // each frond: a rising blade + a drooping pointed tip (flattened cones)
+                        var r0 = Quaternion.Euler(0, fy + fr * 60f + (fr % 2) * 14f, 0);
+                        P(fr % 2 == 0 ? mFern : mFernLt, mbCube, r0 * new Vector3(0, fs * 0.2f, fs * 0.26f), new Vector3(fs * 0.22f, 0.012f, fs * 0.6f), r0 * Quaternion.Euler(-36f, 0, 0));
+                        P(fr % 2 == 0 ? mFern : mFernLt, mbCone, r0 * new Vector3(0, fs * 0.37f, fs * 0.5f), new Vector3(fs * 0.22f, fs * 0.55f, 0.012f), r0 * Quaternion.Euler(14f, 0, 0) * flatF);
+                    }
+                });
+            }
             for (int q = 0; q < cnt; q++)
             {
                 Vector3 p = c0 + new Vector3(Rnd(-0.9f, 0.9f), 0, Rnd(-0.9f, 0.9f));
-                float h = Rnd(0.45f, 0.8f);
-                Put("Rainforest", "Flame Lilies", "flame lily", p, 0.4f, false, () =>
+                float h = Rnd(0.5f, 0.95f);
+                Put("Rainforest", lilyGrp, "flame lily", p, 0.4f, false, () =>
                 {
-                    var lean = Quaternion.Euler(Rnd(-12f, 12f), 0, Rnd(-12f, 12f));
-                    P(mLilyG, mbCyl, lean * new Vector3(0, h / 2f, 0), new Vector3(0.025f, h, 0.025f), lean);
-                    for (int lf = 0; lf < 3; lf++) P(mLilyG, mbSphS, lean * new Vector3(0, h * (0.3f + 0.2f * lf), 0), new Vector3(0.03f, 0.02f, 0.2f), lean * Quaternion.Euler(-25f, lf * 120f + 30f, 0));
+                    // RW1a perf: thin boxes + flattened 8-side cones (a lily is ~300 tris; the B08 one was ~580) — the group is one mesh
+                    var lean = Quaternion.Euler(Rnd(-22f, 22f), 0, Rnd(-22f, 22f));
+                    var flat = Quaternion.Euler(90f, 0, 0);   // cone axis (y) -> local +z
+                    P(mLilyG, mbCube, lean * new Vector3(0, h / 2f, 0), new Vector3(0.02f, h, 0.02f), lean);
+                    for (int lf = 0; lf < 5; lf++)
+                    {   // alternate lance leaves up the stem (pointed: the tendril tip)
+                        var lr = lean * Quaternion.Euler(0, lf * 137f + 30f, 0) * Quaternion.Euler(-18f - lf * 4f, 0, 0);
+                        P(mLilyG, mbCone, lean * new Vector3(0, h * (0.14f + 0.15f * lf), 0), new Vector3(0.075f, 0.3f, 0.012f), lr * flat);
+                    }
                     Vector3 top = lean * new Vector3(0, h, 0);
                     for (int pt = 0; pt < 6; pt++)
                     {
-                        var rot = Quaternion.Euler(0, pt * 60f + Rnd(-8f, 8f), 0) * Quaternion.Euler(-62f, 0, 0);   // reflexed: petals sweep up and back
-                        P(mLilyR, mbSphS, top + rot * new Vector3(0, 0, 0.05f), new Vector3(0.028f, 0.012f, 0.11f), rot);
-                        P(mLilyY, mbSphS, top + rot * new Vector3(0, 0, 0.012f), new Vector3(0.024f, 0.012f, 0.035f), rot);
+                        var rot = Quaternion.Euler(0, pt * 60f + Rnd(-8f, 8f), 0) * Quaternion.Euler(-58f, 0, 0);   // reflexed: petals sweep up and back
+                        P(mLilyY, mbCone, top + rot * new Vector3(0, -0.004f, 0f), new Vector3(0.062f, 0.15f, 0.012f), rot * flat);   // yellow base + margin under the red blade
+                        P(mLilyR, mbCone, top + rot * new Vector3(0, 0.003f, 0.035f), new Vector3(0.04f, 0.135f, 0.016f), rot * flat);
                     }
-                    for (int an = 0; an < 6; an++) P(mLilyG, mbCyl, top + Quaternion.Euler(0, an * 60f, 0) * new Vector3(0.035f, -0.03f, 0), new Vector3(0.006f, 0.07f, 0.006f), Quaternion.Euler(0, an * 60f, 0) * Quaternion.Euler(0, 0, -50f));
+                    P(mLilyG, mbCube, top + lean * new Vector3(0.03f, -0.05f, 0.02f), new Vector3(0.012f, 0.09f, 0.012f), lean * Quaternion.Euler(25f, 0, -40f));   // style + stamens
                 });
             }
         }
@@ -6714,7 +6787,7 @@ public static class BuildScene
             if (Fits(hp, 26f))
             {   // B08 (A055): Edwardian hotel in white stucco (HD plaster_stucco detail), terracotta hipped roof, sash windows, arcaded
                 // veranda with a balustrade, steps, a clipped lawn edge with a low stone kerb; a lodge of thatched rondavels beside it
-                var mStucco = MbdMat("VfdHotelStucco", Palette.Hex("#EDE6D6"), null, 0.2f);
+                var mStucco = MbdMat("VfdHotelStucco", Palette.Hex("#E3D7BE"), null, 0.2f);   // RW1a: warmer, was blown white
                 var mTerra = MbdMat("VfdHotelRoofTerracotta", Palette.Hex("#9A4A30"), null, 0.25f);
                 var mTrim = MbdMat("VfdHotelTrim", Palette.Hex("#F6F2E8"), null, 0.3f);
                 var mWin = MbdMat("VfdHotelWindow", Palette.Hex("#22282A"), null, 0.7f);
@@ -6754,6 +6827,82 @@ public static class BuildScene
                 for (int st = 0; st < 3; st++) P(mKerb, mbCube, new Vector3(0, 0.12f + st * 0.15f - 0.3f, -13.4f - (2 - st) * 0.4f), new Vector3(4f, 0.3f, 0.5f));
                 P(mLawn, mbCube, new Vector3(0, 0.03f, -21f), new Vector3(54f, 0.06f, 15f));                        // clipped lawn (the only lawn on the track)
                 P(mKerb, mbCube, new Vector3(0, 0.1f, -28.6f), new Vector3(54f, 0.2f, 0.4f)); P(mKerb, mbCube, new Vector3(-27.1f, 0.1f, -21f), new Vector3(0.4f, 0.2f, 15.6f)); P(mKerb, mbCube, new Vector3(27.1f, 0.1f, -21f), new Vector3(0.4f, 0.2f, 15.6f));
+                {   // RW1a (A055): it read as a flat white box close up and from the ends. Stone plinth + string course, framed and
+                    // glazed windows on all four sides (surround, mullion, glazing bars, sills), tile courses on every roof plane,
+                    // chimneys with pots, a pedimented entrance with panelled doors, lamps and planters on the veranda.
+                    var mPlinth = MbdMat("VfdHotelPlinth", Palette.Hex("#9C8F7A"), null, 0.1f);
+                    var mFrame = MbdMat("VfdHotelFrame", Palette.Hex("#FAF6EC"), null, 0.35f);
+                    var mTileDk = MbdMat("VfdHotelRoofTileDark", Palette.Hex("#7A3823"), null, 0.2f);
+                    var mTileLt = MbdMat("VfdHotelRoofTileLight", Palette.Hex("#B25C3C"), null, 0.2f);
+                    var mDoor = MbdMat("VfdHotelDoor", Palette.Hex("#4A3020"), null, 0.4f);
+                    var mBrass = MbdMat("VfdHotelLamp", Palette.Hex("#D8B26A"), null, 0.6f);
+                    P(mPlinth, mbCube, new Vector3(0, 0.45f, 0), new Vector3(50.3f, 0.9f, 14.3f));
+                    P(mPlinth, mbCube, new Vector3(0, 0.45f, -1f), new Vector3(10.3f, 0.9f, 16.3f));
+                    P(mTrim, mbCube, new Vector3(0, 4.75f, 0), new Vector3(50.35f, 0.22f, 14.35f));                // string course between the storeys
+                    foreach (float qx in new[] { -25f, 25f }) foreach (float qz in new[] { -7f, 7f })              // quoins on the four corners
+                        for (int q = 0; q < 9; q++) P(mTrim, mbCube, new Vector3(qx, 1.3f + q * 0.9f, qz), new Vector3(q % 2 == 0 ? 0.9f : 0.6f, 0.45f, q % 2 == 0 ? 0.6f : 0.9f) + new Vector3(0.12f, 0, 0.12f));
+                    void Win(Vector3 c, float w, float h, bool alongX, float outSign, bool french)
+                    {   // c = centre of the glass on the wall plane; frame stands 6 cm proud
+                        Vector3 o = alongX ? new Vector3(0, 0, outSign * 0.07f) : new Vector3(outSign * 0.07f, 0, 0);
+                        Vector3 S(float a, float b, float d) => alongX ? new Vector3(a, b, d) : new Vector3(d, b, a);
+                        Vector3 A(float a) => alongX ? new Vector3(a, 0, 0) : new Vector3(0, 0, a);
+                        P(mFrame, mbCube, c + o + new Vector3(0, h / 2f + 0.09f, 0), S(w + 0.36f, 0.18f, 0.16f));           // head
+                        P(mFrame, mbCube, c + o + A(-w / 2f - 0.09f), S(0.18f, h + 0.1f, 0.16f)); P(mFrame, mbCube, c + o + A(w / 2f + 0.09f), S(0.18f, h + 0.1f, 0.16f));
+                        P(mFrame, mbCube, c + o * 1.6f + new Vector3(0, -h / 2f - 0.07f, 0), S(w + 0.5f, 0.14f, 0.3f));     // sill
+                        P(mFrame, mbCube, c + o * 0.7f, S(0.07f, h, 0.1f));                                                 // centre mullion / meeting stile
+                        int bars = french ? 3 : 1;
+                        for (int b = 1; b <= bars; b++) P(mFrame, mbCube, c + o * 0.7f + new Vector3(0, -h / 2f + h * b / (bars + 1f), 0), S(w, 0.055f, 0.1f));
+                    }
+                    for (int k = 0; k < 11; k++)
+                    {
+                        float wx = -21f + k * 4.2f; if (Mathf.Abs(wx) < 5f) continue;
+                        foreach (float fz in new[] { -7.03f, 7.03f }) { Win(new Vector3(wx, 6.9f, fz), 1.3f, 2.1f, true, Mathf.Sign(fz), false); Win(new Vector3(wx, 2.4f, fz), 1.4f, 2.6f, true, Mathf.Sign(fz), true); }
+                    }
+                    foreach (float ex in new[] { -25.03f, 25.03f }) foreach (float ez in new[] { -3.6f, 0f, 3.6f })   // the end walls were blank
+                    {
+                        P(mWin, mbCube, new Vector3(ex, 6.9f, ez), new Vector3(0.08f, 2.1f, 1.3f)); P(mWin, mbCube, new Vector3(ex, 2.5f, ez), new Vector3(0.08f, 2.4f, 1.3f));
+                        Win(new Vector3(ex, 6.9f, ez), 1.3f, 2.1f, false, Mathf.Sign(ex), false); Win(new Vector3(ex, 2.5f, ez), 1.3f, 2.4f, false, Mathf.Sign(ex), true);
+                        P(mShut, mbCube, new Vector3(ex, 6.9f, ez - 1.0f), new Vector3(0.1f, 2.1f, 0.55f)); P(mShut, mbCube, new Vector3(ex, 6.9f, ez + 1.0f), new Vector3(0.1f, 2.1f, 0.55f));
+                    }
+                    foreach (float pz in new[] { -9.03f, 7.03f }) for (int k = -1; k <= 1; k++)                       // pavilion upper windows (front + back)
+                    { if (pz > 0 && k != 0) continue; P(mWin, mbCube, new Vector3(k * 3f, 8.2f, pz), new Vector3(1.3f, 2.2f, 0.08f)); Win(new Vector3(k * 3f, 8.2f, pz), 1.3f, 2.2f, true, Mathf.Sign(pz), false); }
+                    // entrance: panelled double doors, fanlight, surround + pediment
+                    P(mDoor, mbCube, new Vector3(-0.6f, 1.75f, -9.1f), new Vector3(1.1f, 2.5f, 0.1f)); P(mDoor, mbCube, new Vector3(0.6f, 1.75f, -9.1f), new Vector3(1.1f, 2.5f, 0.1f));
+                    P(mBrass, mbSphS, new Vector3(-0.12f, 1.7f, -9.18f), Vector3.one * 0.09f); P(mBrass, mbSphS, new Vector3(0.12f, 1.7f, -9.18f), Vector3.one * 0.09f);
+                    Win(new Vector3(0, 2.0f, -9.08f), 2.4f, 3.2f, true, -1f, false);
+                    P(mTrim, mbCube, new Vector3(0, 3.95f, -9.2f), new Vector3(3.6f, 0.3f, 0.4f));
+                    P(mTrim, mbCube, new Vector3(-0.85f, 4.35f, -9.2f), new Vector3(2.0f, 0.2f, 0.36f), Quaternion.Euler(0, 0, 24f)); P(mTrim, mbCube, new Vector3(0.85f, 4.35f, -9.2f), new Vector3(2.0f, 0.2f, 0.36f), Quaternion.Euler(0, 0, -24f));
+                    // tile courses: raised ridges across each roof plane every 0.5 m, plus hip / ridge cappings
+                    void Courses(Vector3 c, Vector3 size, Quaternion rot, bool slopeZ)
+                    {
+                        float len = slopeZ ? size.z : size.x; int nC = Mathf.Max(2, Mathf.RoundToInt(len / 0.5f));
+                        for (int q = 0; q < nC; q++)
+                        {
+                            float t = -len / 2f + (q + 0.5f) * len / nC;
+                            P(q % 3 == 0 ? mTileLt : mTileDk, mbCube, c + rot * (slopeZ ? new Vector3(0, size.y / 2f + 0.03f, t) : new Vector3(t, size.y / 2f + 0.03f, 0)), slopeZ ? new Vector3(size.x, 0.07f, 0.16f) : new Vector3(0.16f, 0.07f, size.z), rot);
+                        }
+                    }
+                    foreach (float sd in new[] { -1f, 1f })
+                    {
+                        Courses(new Vector3(0, 11.0f, sd * 3.6f), new Vector3(48f, 0.35f, 8.6f), Quaternion.Euler(sd * 30f, 0, 0), true);
+                        Courses(new Vector3(sd * 22.4f, 11.0f, 0), new Vector3(7.4f, 0.35f, 13.6f), Quaternion.Euler(0, 0, -sd * 30f), false);
+                        Courses(new Vector3(0, 13.1f, -1f + sd * 2.4f), new Vector3(10.4f, 0.3f, 6.2f), Quaternion.Euler(sd * 34f, 0, 0), true);
+                        P(mTileDk, mbCube, new Vector3(0, 9.42f, sd * 7.5f), new Vector3(49.4f, 0.16f, 0.3f));                                   // eaves gutter line
+                    }
+                    Courses(new Vector3(0, 5.9f, -10.6f), new Vector3(47f, 0.25f, 5.2f), Quaternion.Euler(-14f, 0, 0), true);
+                    P(mTileLt, mbCyl, new Vector3(0, 13.32f, 0), new Vector3(0.36f, 40f, 0.36f), Quaternion.Euler(0, 0, 90f));                 // ridge capping
+                    foreach (float cx in new[] { -18f, -8f, 8f, 18f })                                                                           // chimneys + pots
+                    {
+                        P(mStucco, mbCube, new Vector3(cx, 13.2f, 1.6f), new Vector3(1.5f, 3.4f, 0.9f)); P(mTrim, mbCube, new Vector3(cx, 14.95f, 1.6f), new Vector3(1.8f, 0.22f, 1.2f));
+                        P(mTileLt, mbCyl, new Vector3(cx - 0.4f, 15.3f, 1.6f), new Vector3(0.3f, 0.5f, 0.3f)); P(mTileLt, mbCyl, new Vector3(cx + 0.4f, 15.3f, 1.6f), new Vector3(0.3f, 0.5f, 0.3f));
+                    }
+                    for (int k = 0; k < 6; k++)                                                                                                   // veranda: hanging lamps + planters between columns
+                    {
+                        float lx = -20f + k * 8f;
+                        P(mPost, mbCyl, new Vector3(lx, 4.55f, -10.8f), new Vector3(0.03f, 0.7f, 0.03f)); P(mBrass, mbSphS, new Vector3(lx, 4.1f, -10.8f), new Vector3(0.3f, 0.36f, 0.3f));
+                        P(mTerra, mbCyl, new Vector3(lx + 2f, 0.85f, -12.0f), new Vector3(0.6f, 0.7f, 0.6f)); P(mShut, mbSph, new Vector3(lx + 2f, 1.5f, -12.0f), new Vector3(0.9f, 0.8f, 0.9f));
+                    }
+                }
                 mbM = Matrix4x4.identity; MbCount("Hotel Terrace", "hotel (stucco, terracotta hip roof, sash windows, arcaded veranda of 12, lawn)");
                 // lodge: thatched rondavels in a loose arc behind the hotel
                 if (!UsePrimitiveScenery && RealismAssets.Any("vf_lodge"))
@@ -6843,11 +6992,21 @@ public static class BuildScene
             // and a counterweight, a flag pole; a trading store (veranda, parapet front) on the Zimbabwe side
             var mBoomR = MbdMat("VfdBoomRed", Palette.Hex("#B5261E"), null, 0.35f);
             var mBoomW = MbdMat("VfdBoomWhite", Palette.Hex("#EEEEE8"), null, 0.35f);
-            var mPost = MbdMat("VfdBoomPost", Palette.Hex("#3C3F3A"), null, 0.3f);
+            // RW1a (A056) materials: stucco office, green corrugated canopy + fascia, glass, yellow bollards, galvanised fence
+            var mBpStucco = MbdMat("VfdBorderStucco", Palette.Hex("#E4D8BC"), null, 0.15f);
+            var mBpBand = MbdMat("VfdBorderBand", Palette.Hex("#2F5E46"), null, 0.3f);
+            var mBpRoof = MbdMat("VfdBorderRoof", Palette.Hex("#7C8A84"), null, 0.45f);
+            var mBpGlass = MbdMat("VfdBorderGlass", Palette.Hex("#27353C"), null, 0.85f);
+            var mBpYellow = MbdMat("VfdBorderYellow", Palette.Hex("#E2B21E"), null, 0.3f);
+            var mBpGalv = MbdMat("VfdBorderGalv", Palette.Hex("#9AA3A2"), null, 0.5f);
+            var mBpSignBlue = MbdMat("VfdBorderSign", Palette.Hex("#1F4E79"), null, 0.3f);
+            var borderSigns = new GameObject("Border Post Signs").transform; borderSigns.SetParent(root);
             foreach (float zs in new[] { -1f, 1f })
             {
                 Vector3 bp = Vector3.zero; bool okB = false;
-                foreach (var c in new[] { new Vector3(x + 15f, 0, zs * 118f), new Vector3(x + 19f, 0, zs * 118f), new Vector3(x - 15f, 0, zs * 116f), new Vector3(x - 18f, 0, zs * 126f), new Vector3(x - 22f, 0, zs * 112f), new Vector3(x - 16f, 0, zs * 140f) })
+                foreach (var c in new[] { new Vector3(x + 24f, 0, zs * 124f), new Vector3(x - 24f, 0, zs * 124f), new Vector3(x + 22f, 0, zs * 134f), new Vector3(x - 22f, 0, zs * 134f), new Vector3(x + 28f, 0, zs * 118f), new Vector3(x - 28f, 0, zs * 118f), new Vector3(x + 20f, 0, zs * 146f), new Vector3(x - 20f, 0, zs * 146f), new Vector3(x + 15f, 0, zs * 118f), new Vector3(x - 15f, 0, zs * 116f) })
+                    if (Fits(c, 8.5f) && !VfInGorge(c, 10f)) { bp = c; okB = true; break; }   // RW1a: room for the canopy lane first
+                if (!okB) foreach (var c in new[] { new Vector3(x + 15f, 0, zs * 118f), new Vector3(x + 19f, 0, zs * 118f), new Vector3(x - 15f, 0, zs * 116f), new Vector3(x - 18f, 0, zs * 126f), new Vector3(x - 22f, 0, zs * 112f), new Vector3(x - 16f, 0, zs * 140f) })
                     if (Fits(c, 2.5f) && !VfInGorge(c, 4f)) { bp = c; okB = true; break; }
                 if (!okB) { skipped++; log.AppendLine($"border post {zs}: no clear spot"); continue; }
                 bool kiosk = UseModel("kiosk_painted") && P3("kiosk_painted", bp, 1f, "Zambezi Bridge", "border booth (kiosk model)", 4.5f) != null;
@@ -6868,13 +7027,107 @@ public static class BuildScene
                 for (int sgm = 0; sgm < 8; sgm++) P(sgm % 2 == 0 ? mBoomR : mBoomW, mbCube, pivot + armRot * new Vector3(0, 0, 0.3f + sgm * 0.62f), new Vector3(0.14f, 0.14f, 0.62f), armRot);
                 P(mPost, mbCube, pivot + armRot * new Vector3(0, 0, -0.5f), new Vector3(0.4f, 0.4f, 0.6f), armRot);   // counterweight
                 P(mPost, mbCyl, new Vector3(2.2f, 3.5f, 0), new Vector3(0.08f, 7f, 0.08f));                           // flag pole (no flag: neutral)
+                {   // RW1a (A056): one kiosk + a boom on open grass did not read as a border post. Now: a roofed inspection canopy over a
+                    // lane beside the booth (steel columns, green fascia, sign), a lowered striped boom + STOP disc across that lane,
+                    // a second booth under the canopy, a stucco immigration office behind (hip roof, window band, door, veranda),
+                    // bollards, kerbs, a mesh fence run and two lamp masts. All fictional / neutral wording. Local +x·rs = toward the road.
+                    const float rs = 1f;
+                    int bci = 0; { float bd = float.MaxValue; for (int i = 0; i < n; i++) { float d = (center[i] - bp).sqrMagnitude; if (d < bd) { bd = d; bci = i; } } }
+                    Vector3 toRoad = center[bci] - bp; toRoad.y = 0f; toRoad.Normalize();
+                    var bq = Quaternion.FromToRotation(Vector3.right, toRoad);
+                    var mbM0 = mbM; mbM = Matrix4x4.TRS(bp, bq, Vector3.one);
+                    Vector3 W(Vector3 l) => bp + bq * l;
+                    float room = Mathf.Min(Clear(W(new Vector3(0, 0, -6.2f))), Mathf.Min(Clear(bp), Clear(W(new Vector3(0, 0, 6.2f))))) - 2.7f;   // metres free toward the track
+                    float cw = Mathf.Clamp(room, 0f, 6.5f);                         // canopy reach toward the road
+                    bool lane = cw >= 4.6f;
+                    if (!lane) cw = Mathf.Min(cw, 2.0f);
+                    float cx0 = rs * (cw / 2f - 1.2f);                              // canopy centre (it also covers the booth)
+                    float cW = cw + 2.4f, cL = 11f, cH = 4.6f;
+                    P(mBpRoof, mbCube, new Vector3(cx0, cH + 0.32f, 0), new Vector3(cW + 0.8f, 0.14f, cL + 0.8f), Quaternion.Euler(0, 0, rs * 3f));     // corrugated roof, slight fall
+                    P(mBpBand, mbCube, new Vector3(cx0, cH, 0), new Vector3(cW + 0.5f, 0.55f, cL + 0.5f));                                              // fascia box
+                    P(mBoomW, mbCube, new Vector3(cx0, cH - 0.16f, 0), new Vector3(cW + 0.54f, 0.1f, cL + 0.54f));                                      // white stripe under the fascia
+                    foreach (float ax in new[] { -1f, 1f }) foreach (float az in new[] { -1f, 0f, 1f })
+                    {
+                        Vector3 cp = new Vector3(cx0 + ax * (cW / 2f - 0.3f), 0, az * (cL / 2f - 0.5f));
+                        P(mBpGalv, mbCube, cp + Vector3.up * (cH / 2f), new Vector3(0.24f, cH, 0.24f)); P(mBpYellow, mbCube, cp + Vector3.up * 0.5f, new Vector3(0.34f, 1.0f, 0.34f));
+                        P(mPost, mbCube, cp + Vector3.up * 0.75f, new Vector3(0.35f, 0.16f, 0.35f));
+                    }
+                    for (int r2 = 0; r2 < 5; r2++) P(mBpGalv, mbCube, new Vector3(cx0, cH - 0.36f, -cL / 2f + 1f + r2 * (cL - 2f) / 4f), new Vector3(cW, 0.16f, 0.12f));   // purlins
+                    // fascia signs (both approach directions) + lane sign
+                    foreach (float sz in new[] { -1f, 1f })
+                    {
+                        P(mBpSignBlue, mbCube, new Vector3(cx0, cH + 0.02f, sz * (cL / 2f + 0.28f)), new Vector3(Mathf.Min(cW - 0.6f, 5.2f), 0.5f, 0.06f));
+                        MbText(borderSigns, "BORDER POST", W(new Vector3(cx0, cH + 0.02f, sz * (cL / 2f + 0.32f))), bq * Quaternion.Euler(0, sz < 0 ? 0f : 180f, 0), new Vector2(Mathf.Min(cW - 1f, 4.6f), 0.42f), Palette.Hex("#F4F1E6"), 3.2f);
+                    }
+                    // lane under the canopy: kerbs, lowered boom + STOP disc, bollards
+                    float lx = (1.7f + cw) / 2f;                                      // lane centre
+                    if (lane)
+                    {
+                        P(mBpYellow, mbCube, new Vector3(1.75f, 0.09f, 0), new Vector3(0.25f, 0.18f, cL)); P(mBpYellow, mbCube, new Vector3(cw - 0.3f, 0.09f, 0), new Vector3(0.25f, 0.18f, cL));
+                        Vector3 bpv = new Vector3(1.75f, 0, -3.2f);
+                        P(mPost, mbCube, bpv + Vector3.up * 0.55f, new Vector3(0.4f, 1.1f, 0.4f));
+                        int nseg = Mathf.Max(3, Mathf.FloorToInt((cw - 2.6f) / 0.6f));
+                        for (int sgm = 0; sgm < nseg; sgm++) P(sgm % 2 == 0 ? mBoomR : mBoomW, mbCube, bpv + new Vector3(0.35f + sgm * 0.6f, 1.0f, 0), new Vector3(0.6f, 0.12f, 0.12f));
+                        P(mBoomR, mbCyl, bpv + new Vector3(0.2f + nseg * 0.3f, 1.0f, -0.09f), new Vector3(0.55f, 0.03f, 0.55f), Quaternion.Euler(90f, 0, 0));                 // STOP disc on the arm
+                        P(mBoomW, mbCyl, bpv + new Vector3(0.2f + nseg * 0.3f, 1.0f, -0.1f), new Vector3(0.38f, 0.035f, 0.1f), Quaternion.Euler(90f, 0, 0));
+                        for (int bl = 0; bl < 5; bl++) { Vector3 q = new Vector3(1.75f, 0.45f, -cL / 2f + 0.4f + bl * (cL - 0.8f) / 4f); if (Mathf.Abs(q.z + 3.2f) < 0.6f) continue; P(mBpYellow, mbCyl, q, new Vector3(0.2f, 0.9f, 0.2f)); P(mPost, mbCyl, q + Vector3.up * 0.25f, new Vector3(0.21f, 0.12f, 0.21f)); }
+                    }
+                    {   // second booth under the canopy, behind the first
+                        Vector3 b2 = new Vector3(-0.2f, 0, 3.4f);
+                        P(mBpStucco, mbCube, b2 + Vector3.up * 1.3f, new Vector3(1.8f, 2.6f, 2.4f)); P(mBpBand, mbCube, b2 + Vector3.up * 0.45f, new Vector3(1.84f, 0.9f, 2.44f));
+                        P(mBpGlass, mbCube, b2 + Vector3.up * 1.75f, new Vector3(1.86f, 0.9f, 1.9f)); P(mBpGlass, mbCube, b2 + Vector3.up * 1.75f, new Vector3(1.3f, 0.9f, 2.46f));
+                        P(mBpRoof, mbCube, b2 + Vector3.up * 2.68f, new Vector3(2.3f, 0.14f, 2.9f));
+                    }
+                    // immigration + customs office behind the booth (away from the road)
+                    Vector3 oc = new Vector3(-rs * 7.5f, 0, 0);
+                    bool office = Fits(W(oc), 6.4f);
+                    if (office)
+                    {
+                        P(mBpBand, mbCube, oc + Vector3.up * 0.4f, new Vector3(6.1f, 0.8f, 12.1f));                                   // painted dado
+                        P(mBpStucco, mbCube, oc + Vector3.up * 2.0f, new Vector3(6f, 3.2f, 12f));
+                        foreach (float hs in new[] { -1f, 1f }) P(mBpRoof, mbCube, oc + new Vector3(hs * 1.75f, 4.25f, 0), new Vector3(4.1f, 0.14f, 13.2f), Quaternion.Euler(0, 0, -hs * 22f));   // pitched tin roof with eaves
+                        P(mBpRoof, mbCyl, oc + Vector3.up * 5.0f, new Vector3(0.22f, 13.2f, 0.22f), Quaternion.Euler(90f, 0, 0));
+                        foreach (float gz in new[] { -6.02f, 6.02f }) P(mBpStucco, mbCube, oc + new Vector3(0, 4.05f, gz), new Vector3(4.2f, 1.1f, 0.1f));   // gable infill
+                        float fx = rs * 3.03f;                                                                                           // the face toward the road
+                        for (int w = 0; w < 4; w++)
+                        {
+                            float wz = -4.5f + w * 3f; if (w == 2) continue;
+                            P(mBpGlass, mbCube, oc + new Vector3(fx, 2.2f, wz), new Vector3(0.08f, 1.3f, 1.7f));
+                            P(mBoomW, mbCube, oc + new Vector3(fx + rs * 0.04f, 2.2f, wz), new Vector3(0.1f, 1.3f, 0.07f)); P(mBoomW, mbCube, oc + new Vector3(fx + rs * 0.04f, 2.2f, wz), new Vector3(0.1f, 0.07f, 1.7f));
+                            P(mBoomW, mbCube, oc + new Vector3(fx + rs * 0.06f, 1.5f, wz), new Vector3(0.22f, 0.1f, 1.95f)); P(mBoomW, mbCube, oc + new Vector3(fx + rs * 0.04f, 2.9f, wz), new Vector3(0.14f, 0.12f, 1.95f));
+                        }
+                        P(mPost, mbCube, oc + new Vector3(fx, 1.45f, 1.5f), new Vector3(0.1f, 2.3f, 1.1f)); P(mBoomW, mbCube, oc + new Vector3(fx + rs * 0.03f, 2.72f, 1.5f), new Vector3(0.12f, 0.14f, 1.4f));   // door
+                        // veranda on the road side: lean-to roof on 5 posts, a bench, a counter hatch sign
+                        P(mBpRoof, mbCube, oc + new Vector3(rs * 4.3f, 3.25f, 0), new Vector3(2.8f, 0.1f, 12.4f), Quaternion.Euler(0, 0, -rs * 12f));
+                        for (int vp = 0; vp < 5; vp++) P(mBoomW, mbCube, oc + new Vector3(rs * 5.4f, 1.5f, -5.8f + vp * 2.9f), new Vector3(0.14f, 3.0f, 0.14f));
+                        P(mBpGalv, mbCube, oc + new Vector3(rs * 4.3f, 0.08f, 0), new Vector3(2.8f, 0.16f, 12.4f));
+                        P(mPost, mbCube, oc + new Vector3(rs * 3.5f, 0.45f, -3f), new Vector3(0.45f, 0.08f, 1.8f)); P(mPost, mbCube, oc + new Vector3(rs * 3.5f, 0.22f, -3.7f), new Vector3(0.4f, 0.44f, 0.08f)); P(mPost, mbCube, oc + new Vector3(rs * 3.5f, 0.22f, -2.3f), new Vector3(0.4f, 0.44f, 0.08f));
+                        P(mBpSignBlue, mbCube, oc + new Vector3(fx + rs * 0.05f, 3.25f, -1.5f), new Vector3(0.06f, 0.5f, 4.6f));
+                        MbText(borderSigns, "IMMIGRATION  ·  CUSTOMS", W(oc + new Vector3(fx + rs * 0.09f, 3.25f, -1.5f)), bq * Quaternion.Euler(0, -90f, 0), new Vector2(4.3f, 0.36f), Palette.Hex("#F4F1E6"), 2.6f);
+                    }
+                    // mesh fence run + gate posts along the back, lamp masts
+                    for (int fp = 0; fp < 9; fp++)
+                    {
+                        Vector3 q = new Vector3(-rs * (office ? 11.5f : 3.4f), 0, -9.6f + fp * 2.4f);
+                        if (!Fits(W(q), 0.6f) || !Fits(W(q + new Vector3(0, 0, 2.4f)), 0.6f)) continue;
+                        P(mBpGalv, mbCyl, q + Vector3.up * 1.1f, new Vector3(0.07f, 2.2f, 0.07f));
+                        if (fp < 8) { P(mBpGalv, mbCube, q + new Vector3(0, 2.1f, 1.2f), new Vector3(0.04f, 0.04f, 2.4f)); P(mBpGalv, mbCube, q + new Vector3(0, 1.1f, 1.2f), new Vector3(0.015f, 1.9f, 2.4f)); P(mBpGalv, mbCube, q + new Vector3(0, 0.15f, 1.2f), new Vector3(0.04f, 0.04f, 2.4f)); }
+                    }
+                    foreach (float lz in new[] { -7.5f, 7.5f })
+                    {
+                        Vector3 q = new Vector3(-rs * 1.6f, 0, lz);
+                        P(mBpGalv, mbCyl, q + Vector3.up * 3.2f, new Vector3(0.1f, 6.4f, 0.1f)); P(mBpGalv, mbCube, q + new Vector3(rs * 0.7f, 6.35f, 0), new Vector3(1.5f, 0.07f, 0.07f)); P(mBoomW, mbCube, q + new Vector3(rs * 1.35f, 6.27f, 0), new Vector3(0.5f, 0.1f, 0.24f));
+                    }
+                    mbM = mbM0;
+                    log.AppendLine($"border post {zs} (RW1a A056): canopy {cW:F1} x {cL:F0} m, lane, lowered boom, lane {(lane ? "yes" : "no room")}, office {(office ? "yes" : "no room")}, clear {Clear(bp):F1} m at ({bp.x:F0},{bp.z:F0})");
+                }
                 mbM = Matrix4x4.identity; MbCount("Zambezi Bridge", "border post (booth, boom gate, flag pole)");
                 if (zs > 0 && !UsePrimitiveScenery && RealismAssets.Any("vf_town_shop"))
                     for (int t = 0; t < 4; t++)
                     {
                         Vector3 sp2 = bp + new Vector3((bp.x < x ? -1f : 1f) * (16f + t * 6f), 0, zs * 8f);
                         if (!Fits(sp2, 11.5f)) continue;
-                        if (VfReal("vf_town_shop", sp2, "Zambezi Bridge", "trading store by the border post (model)", 0.006f, true, 99f, null, true) is GameObject ts) { ts.transform.rotation = Quaternion.Euler(0, 270f, 0); break; }
+                        if (VfReal("vf_town_shop", sp2, "Zambezi Bridge", "trading store by the border post (model)", 0.006f, true, 99f, null, true) is GameObject ts) { ts.transform.rotation = Quaternion.Euler(0, bp.x < x ? 270f : 90f, 0) * Quaternion.Euler(0, 180f, 0); break; }   // RW1a: shop front to the road (was its blank back wall)
                     }
             }
         }
@@ -6983,7 +7236,7 @@ public static class BuildScene
             go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, ("Vfd" + g.sector + g.name).Replace(" ", "").Replace("/", "").Replace("(", "").Replace(")", ""));
             var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterials = mats.ToArray();
             mr.shadowCastingMode = g.shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
-            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+            if (mesh.vertexCount < 64000) GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);   // RW1a: static batching wraps 16-bit indices on a > 64k-vertex mesh (the lilies became 300 m red lines in Play)
             renderers++;
         }
         foreach (var kv in mbCounts) log.AppendLine($"dressing {kv.Key}: " + string.Join(", ", kv.Value.Select(x => $"{x.Value} {x.Key}")));

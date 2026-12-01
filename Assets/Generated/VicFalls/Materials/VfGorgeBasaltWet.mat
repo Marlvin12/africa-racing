@@ -28,7 +28,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _Noise:
-        m_Texture: {fileID: 2800000, guid: 0e557b858f34f493bad8d980941906ac, type: 2}
+        m_Texture: {fileID: 2800000, guid: d170d4d92d01246a1927fd22a6b05a73, type: 2}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _Normal:
@@ -41,7 +41,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _Ambient: 1
+    - _Ambient: 1.45
     - _Fringe: 1
     - _Joint: 3.1
     - _Macro: 21
@@ -56,13 +56,13 @@ Material:
     - _Wet: 0.75
     - _WetSmooth: 0.55
     m_Colors:
-    - _Dark: {r: 0.16470589, g: 0.14117648, b: 0.1254902, a: 1}
+    - _Dark: {r: 0.2, g: 0.16078432, b: 0.12156863, a: 1}
     - _MistColor: {r: 0.78, g: 0.82, b: 0.8399999, a: 1}
     - _Moss: {r: 0.2901961, g: 0.36862746, b: 0.14117648, a: 1}
     - _MossDark: {r: 0.12156863, g: 0.18039216, b: 0.07058824, a: 1}
     - _Rust: {r: 0.47843137, g: 0.2901961, b: 0.17254902, a: 1}
-    - _ShadeLift: {r: 0.05, g: 0.036, b: 0.026, a: 1}
-    - _Sun: {r: 0.3529412, g: 0.27450982, b: 0.21176471, a: 1}
+    - _ShadeLift: {r: 0.074, g: 0.058, b: 0.046, a: 1}
+    - _Sun: {r: 0.36862746, g: 0.2901961, b: 0.22745098, a: 1}
     - _TexMean: {r: 0.015727, g: 0.012096, b: 0.009082, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
