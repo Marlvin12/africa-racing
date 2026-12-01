@@ -1,3 +1,126 @@
+# Campaign summary — Dec 1
+
+**The game is built and ready to play:** `open Builds/SunscarRun.app` (2,048.5 MB, built 12:16 CST from HEAD db915b69 plus docs; 5 scenes, 0 build errors). Window 1920×1080, fullscreen from Settings; controls as in the Day summary below. **Local progress is reset:** 0 credits, level 1, no records, no ghosts, no bought paints, default car and paint, 3 laps; settings untouched. **Cloud Save was not touched** (see owner decisions).
+
+## Final totals
+- **147 DONE = 131 of 133 A-rows + 16 P/W rows.**
+- **Two rows stay below 7 (TODO, not fixed: campaign deadline):**
+  - **A089 pedestrians, 6** (`Screenshots/FN_A089_peds_side.jpg`): the luggage sacks read as striped pillows, one pink shirt still has brown blotches, and there are only 3 scanned bodies, so poses repeat in one frame.
+  - **A133 Victoria Falls aerial (S8), 6** (`Screenshots/FN_A133_S8.jpg`): from 420 m up, the river plane ends in a straight edge, the spray plume is flat cards and the east gorge end is a hard corner. This view is never seen from the race line, where the falls pass (VF-03, VF-04).
+- Gated this pass: A127 7 and A128 7 (borderline), both DONE (`FN_A128_flats_close.jpg`, `FINAL_MB-08.jpg`).
+- §9 final checklist: **65 of 65 shots** captured (`Screenshots/FINAL_<id>.jpg`).
+  - Verdicts: 48 pass, 14 partial, 3 fail.
+  - The 3 fails are the high aerials: MB-11, SV-07 and VF-08.
+  - The per-shot table is in `docs/AUDIT_TRACKER.md`, FINAL pass.
+
+## What changed, per area (best captures in `Screenshots/`)
+- **Mbare:**
+  - Township roofscape behind the walls.
+  - Flats with cloth laundry and grained plaster.
+  - Tarp stalls and kombi/bus bays.
+  - Jacaranda avenue with a petal carpet.
+  - 3D crowd front tier, local pedestrians and fixed robots.
+  - Captures: `FINAL_MB-12.jpg`, `FINAL_MB-13.jpg`.
+- **Savanna:**
+  - Granite kopjes seated in the sand.
+  - Baobab/acacia groves and an elephant family.
+  - Dust that reads on pale ground.
+  - Captures: `FINAL_SV-04.jpg`, `FINAL_CAR-09.jpg`.
+- **Victoria Falls:**
+  - Gorge walls from 429 basalt photogrammetry scans.
+  - Segmented curtain with spray and a rainbow.
+  - Weathered bridge and textured hotel.
+  - Lip bays and river fade (S8 still weak).
+  - Captures: `FINAL_VF-03.jpg`, `FINAL_VF-04.jpg`.
+- **Cape Town:**
+  - Table Mountain cliff bands.
+  - Bo-Kaap terraces in rows.
+  - Silo, cranes, clock tower and boats.
+  - Fynbos with proteas, umbrella pines and the Chapman's cliff road.
+  - Quay without the checkerboard.
+  - Captures: `FINAL_CT-03.jpg`, `FINAL_CT-05.jpg`.
+- **Cars:**
+  - All 8 de-badged and renamed (Nyika, Matopo, Sahel, Limpopo).
+  - Clear-coat paint, carbon fixed (no purple diffuser).
+  - Cockpit wheel with a live display.
+  - The 992 is out of the roster.
+  - Captures: `FINAL_MB-02.jpg`, `FINAL_CAR-02.jpg`.
+- **FX:**
+  - Nitro flame cone, sparks, dust on pale ground, skids, speed lines and podium confetti.
+  - Captures: `FINAL_FX-01.jpg`, `FINAL_SV-06.jpg`.
+- **UI:**
+  - Garage menu and paint tab, pre-race card, glass HUD, results.
+  - Minimap and 3-letter name tags; menu previews show the current scenery.
+  - Captures: `FINAL_UI-02.jpg`, `FINAL_UI-05.jpg`.
+
+## Perf (final player build, Medium preset, AC power, `-perfTag FINAL`, 35 s per track)
+| Track | avg fps | p95 frame | p99 | hitches > 25 ms | GPU p95 |
+|---|---|---|---|---|---|
+| Victoria Falls | 60.0 | 16.7 ms | 17.5 ms | 1 (max 33.4 ms, none > 33.4) | 14.8 ms |
+| Mbare | 60.0 | 16.7 ms | 17.4 ms | 0 | 14.1 ms |
+| Cape Town | 60.0 | 16.7 ms | 17.0 ms | 0 | 14.6 ms |
+| Savanna | 60.0 | 16.7 ms | 17.4 ms | 0 | 14.6 ms |
+
+The perf run did not change PlayerPrefs (re-checked afterwards).
+
+## Tests (fresh Editor, HEAD db915b69)
+- **Race3Laps `[420,2,3]`: 4/4 PASS.**
+
+  | Track | Player finish | Time |
+  |---|---|---|
+  | Mbare | P3 | 260.0 s |
+  | Victoria Falls | P2 | 294.8 s |
+  | Savanna | P4 | 132.9 s |
+  | Cape Town | P5 | 340.1 s |
+
+  On all four tracks the AI finished all 3 laps, with 0 resets and 0 progress faults.
+- **Other checks:**
+  - OutOfBounds: PASS.
+  - Hud: PASS.
+  - Cameras: PASS.
+  - NameTags: PASS (236/236).
+  - SpeedFX: PASS (117 fast frames).
+  - MenuFlow: PASS.
+  - GarageRoster: PASS (brandHits 0).
+  - VerifyPhysics.All: 11/11 PASS on a fresh Play session.
+- **Console: 0 errors.**
+- **Physics test caveat:** a physics run straight after the screenshot session failed 4 of 11. The rerun on a fresh session passed. This points to test state; game code has not changed since R12.
+
+## Known issues
+- A089 and A133, as above.
+- High aerial views are washed out by haze (MB-11, SV-07).
+- The VF and CT sea/river planes show hard edges from altitude (VF-08, CT-07).
+- Fynbos cross-cards show their planes at 5 m (CT-10).
+- One Bo-Kaap house side has no door (CT-09).
+- The Mbare grandstand back tiers are cards.
+- Scrape sparks are faint in stills.
+- Only 3 pedestrian bodies.
+- App size is 2.0 GB (the < 600 MB goal from the B18 rider was not met).
+- The Victoria Falls perf run had one 33 ms frame in 35 s.
+
+## Open owner decisions
+1. **Wildlife species** behind purchases (W009/W010 blocked).
+2. **Cloud Save slot reset.**
+   - Only local progress was reset.
+   - `RaceRecords` merges the cloud "progress" slot by *max* credits. If that slot holds old test credits, signing in brings them back.
+   - Reset the slot, or leave it.
+3. **P005 camera-lag drive test** (needs a human drive).
+4. **W007 animal-call listen test.**
+5. **Apple Developer account,** for signing and notarising. The app is unsigned now: right-click → Open the first time.
+6. **itch.io and/or Steam release plan.**
+7. **Car roster.**
+   - The de-badged shapes still read as real cars: M4 camo, E36 kidney grille, R34, Chiron horseshoe (see `FINAL_CAR-0*.jpg`).
+   - The MattDoesBlender models need a provenance check before any sale.
+8. **Restart the Mac** to clear about 4 GB of swap (disk is tight).
+
+## Suggested next steps
+- A089: a woven-bag mesh at about 30 % contrast, 3 more bodies, and a recolour mask instead of the texel heuristic.
+- A133: a horizon water skirt with alpha, volumetric-looking plume cards with soft edges, and an end cap on the east gorge.
+- App size pass: texture max sizes, HDRI 2K → 1K, unused imports.
+- Haze tuning for high camera heights (MB-11, SV-07).
+- Settle the car roster before any public build.
+- Re-shoot MB-03, MB-05, MB-07 and VF-02 at the right arcs and speeds.
+
 # Good morning — Dec 1
 
 **Status at 07:3x:** 124 rows DONE: 108 of 133 A-rows, plus 16 P/W rows. That leaves 25 A-rows:
@@ -511,3 +634,6 @@ Owner's ask: plan the game from docs/GDD_SunscarRun.md with agents, then build a
 - 10:50 Dec 1 — Campaign heartbeat: FIX-R12 running. 100%; charged; disk 3.7Gi.
 - 11:20 Dec 1 — Campaign heartbeat: FIX-R12 running. 100%; charged; disk 2.4Gi.
 - 11:4x Dec 1 — FIX-R12 READY-FOR-REVIEW (ae76baa + this commit; ~60 min): A127 7, A128 7, A089 7, A133 7 (self). **A128 root cause:** the flag-colour laundry/boundary-wall/tarp materials clipped in direct sun, so no base map could show (proved with a flag-texture swap: UVs fine) → sun-faded ×0.78 + cloth map (weave, folds, hem/grime bands; the cube −z face maps v upside down, so both edges) + painted_concrete detail ×0.3 + normal; gallery fronts get a parapet-foot grime band; RW2a tarps a woven detail. **A089:** one squashed sack per passenger (45 % contrast, no strap, 2 materials instead of 3+strap), skin test sat > 0.2 / v > 0.3, bodies 2/3/5 cycle + mirrored second pass, wider yaw. **A133:** the S8 'far water' was the sky void past ±1000 m and the pale ribbon the Far Hills strip → Zambezi sheet splays to x ≈ 4100 into the haze (fade 900–2200 m), Far Hills + cross-river tree line dropped; curtain to z −428 with a last cataract (dark slab gone); lip bays +24/−26/+28 m. S4/S6 re-shot after the final build: walls + curtain intact. **Perf (same session, PerfRace 600, AC):** Mbare batchesMax 2207 → 2182/2197/2225 (≤ 2,233), VF 2927 → 2934/2932 (+5–7). Frame ms in this Editor session drifted up for all tracks (Savanna control 13.0 vs 12.2 logged; Mbare runtime A/B with/without the new maps 15.0 vs 15.1–15.4 ms = no cost); VF trisMax 8.0 M = the known falls-view peak (R12), A run never reached it. **Tests:** Race3Laps [420,2,3] Mbare PASS (P3 260.6 s), VF PASS (P3 296.1 s), 0 resets/permFails; OutOfBounds PASS; VerifyPhysics.All 11/11; 0 console errors since the cursor. Captures `Screenshots/CMP_FIX12_*.jpg` (14). Laps pref = index 1 (3 laps). Churn reverted (TMP fonts, QualitySettings, Lupinus/B13/SpeedBlur/35 Scenery .mat ID reorders). Disk fell to 2.4 GB (rebuilds) → Library/Bee deleted, captures as .jpg → 2.7 GB. Weak: Main Falls bay hidden under the plume from S8; ShotCam far-clip sky sliver top right of S8; only 3 ped bodies; gallery grime subtle from the track.
+- 11:3x Dec 1 — FIX-R12 done (ae76baaa, db915b69; 47 min): A127 A128 A089 A133 READY-FOR-REVIEW (self 7; A089/A133 borderline); tests pass. Editor restarted (disk 3.5Gi). FINAL pass started: gate the 4 rows, full regression, §9 capture checklist, reset local progress, final build, player perf, Campaign summary, push (cap 210 min; build done by 17:30).
+- 11:50 Dec 1 — Campaign heartbeat: FINAL running (55 captures). 100%; charged; disk 4.4Gi.
+- 12:20 Dec 1 — Campaign heartbeat: FINAL running (69 captures). 100%; charged; disk 4.4Gi.
