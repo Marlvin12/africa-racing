@@ -1886,7 +1886,7 @@ public static class BuildScene
         var prof = ScriptableObject.CreateInstance<VolumeProfile>();
         AssetDatabase.CreateAsset(prof, path);
         var tm = prof.Add<Tonemapping>(true); tm.mode.value = TonemappingMode.ACES;
-        var bloom = prof.Add<Bloom>(true); bloom.intensity.value = 0.35f; bloom.threshold.value = 1.1f; bloom.scatter.value = 0.6f;
+        var bloom = prof.Add<Bloom>(true); RW1Bloom(bloom, 0.35f);   // RW1a: was intensity 0.35 / threshold 1.1 / scatter 0.6, no clamp (huge sun disc, lamp flare)
         var vig = prof.Add<Vignette>(true); vig.intensity.value = 0.22f; vig.color.value = Palette.Shadow;
         var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 10f; ca.contrast.value = 8f; ca.postExposure.value = 0.1f;
         ca.colorFilter.overrideState = false; ca.hueShift.overrideState = false;
@@ -1987,7 +1987,7 @@ public static class BuildScene
         volume.isGlobal = true; volume.sharedProfile = PostProfile();
         {   // garage grade (plan §5.2): bloom catches the platform outline + neon, a touch more vignette
             var prof = volume.sharedProfile;
-            if (prof.TryGet<Bloom>(out var bl)) { bl.intensity.value = 0.6f; bl.threshold.value = 1.0f; }
+            if (prof.TryGet<Bloom>(out var bl)) { bl.intensity.value = 0.36f; bl.threshold.value = 1.15f; }   // RW1a: was 0.6 / 1.0 (star glints all over the paint)
             if (prof.TryGet<Vignette>(out var vg)) { vg.intensity.value = 0.28f; vg.color.value = Palette.Hex("#07080B"); }
             if (prof.TryGet<WhiteBalance>(out var wbal)) wbal.temperature.value = -4f;
             var grain = prof.Add<FilmGrain>(true); grain.intensity.value = 0.15f; AssetDatabase.AddObjectToAsset(grain, prof);
@@ -2073,6 +2073,28 @@ public static class BuildScene
         sign.color = Palette.White; sign.rectTransform.sizeDelta = new Vector2(12f, 3f);
         // flip to face the camera (TMP faces -z by default; the wall faces -z towards the car) — keep identity
         log.AppendLine("garage hall placed");
+    }
+
+    // RW1a (owner playtest: huge sun bloom disc, strong lamp flare): bloom is a soft accent only. Intensity x0.6, threshold 1.25,
+    // tighter scatter, and a CLAMP so the HDRI sun disc / emissive lamps (values in the hundreds) cannot blow a disc across the frame.
+    static void RW1Bloom(Bloom b, float oldIntensity)
+    {
+        b.intensity.value = Mathf.Round(oldIntensity * 0.6f * 100f) / 100f; b.threshold.value = 1.25f; b.scatter.value = 0.5f; b.clamp.value = 4f;
+        b.intensity.overrideState = b.threshold.overrideState = b.scatter.overrideState = b.clamp.overrideState = true;
+    }
+    // Patches the saved post profiles of scenes that are not rebuilt in this pass (same numbers as the builders above).
+    public static string RW1BloomAssets()
+    {
+        var sb = new StringBuilder();
+        foreach (var kv in new[] { ("Assets/Generated/SavannaPost.asset", 0.35f), ("Assets/Generated/Mbare/MbarePost.asset", 0.4f), ("Assets/Generated/VicFalls/VicFallsPost.asset", 0.5f), ("Assets/Generated/CapeTown/CapeTownPost.asset", 0.35f) })
+        {
+            var prof = AssetDatabase.LoadAssetAtPath<VolumeProfile>(kv.Item1);
+            if (!prof || !prof.TryGet<Bloom>(out var b)) { sb.AppendLine("missing " + kv.Item1); continue; }
+            RW1Bloom(b, kv.Item2); EditorUtility.SetDirty(b); EditorUtility.SetDirty(prof);
+            sb.AppendLine($"{kv.Item1}: bloom {b.intensity.value} / {b.threshold.value} / {b.scatter.value} clamp {b.clamp.value}");
+        }
+        AssetDatabase.SaveAssets();
+        return sb.ToString();
     }
 
     public static string OpenScene(string path)
@@ -5201,7 +5223,7 @@ public static class BuildScene
         var prof = ScriptableObject.CreateInstance<VolumeProfile>();
         AssetDatabase.CreateAsset(prof, path);
         var tm = prof.Add<Tonemapping>(true); tm.mode.value = TonemappingMode.ACES;
-        var bloom = prof.Add<Bloom>(true); bloom.intensity.value = 0.4f; bloom.threshold.value = 1.1f; bloom.scatter.value = 0.6f;
+        var bloom = prof.Add<Bloom>(true); RW1Bloom(bloom, 0.4f);   // RW1a: was intensity 0.4 / threshold 1.1 / scatter 0.6, no clamp (huge sun disc, lamp flare)
         var vig = prof.Add<Vignette>(true); vig.intensity.value = 0.24f; vig.color.value = Palette.Shadow;
         var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 12f; ca.contrast.value = 10f; ca.postExposure.value = 0.05f;
         ca.colorFilter.overrideState = false; ca.hueShift.overrideState = false;
@@ -7285,7 +7307,7 @@ public static class BuildScene
         var prof = ScriptableObject.CreateInstance<VolumeProfile>();
         AssetDatabase.CreateAsset(prof, path);
         var tm = prof.Add<Tonemapping>(true); tm.mode.value = TonemappingMode.ACES;
-        var bloom = prof.Add<Bloom>(true); bloom.intensity.value = 0.5f; bloom.threshold.value = 1.05f; bloom.scatter.value = 0.7f;
+        var bloom = prof.Add<Bloom>(true); RW1Bloom(bloom, 0.5f);   // RW1a: was intensity 0.5 / threshold 1.05 / scatter 0.7, no clamp (huge sun disc, lamp flare)
         var vig = prof.Add<Vignette>(true); vig.intensity.value = 0.2f; vig.color.value = Palette.Shadow;
         var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 8f; ca.contrast.value = 4f; ca.postExposure.value = 0.1f;
         ca.colorFilter.overrideState = false; ca.hueShift.overrideState = false;
@@ -7835,7 +7857,12 @@ public static class BuildScene
             const int R = 16;   // rock rows: strata in pairs (riser + ledge), leaning back 0.45 of the depth
             var pfl = new List<float> { 0f }; var phl = new List<float> { -0.06f };
             for (int r = 1; r <= R; r++) { float t = r / (float)R; pfl.Add(0.45f * Mathf.Pow(t, 1.25f)); phl.Add(Mathf.Pow(t, 0.95f)); }
-            pfl.AddRange(new[] { 0.57f, 0.72f, 0.86f, 1.00f }); phl.AddRange(new[] { 1.05f, 1.00f, 0.55f, -0.05f });
+            // RW1a (P011): the cap + back slope were 4 flat rows = a flat green wedge seen end-on. Now 9 noise-displaced rows that
+            // dome over the crest and fall away irregularly, with rock outcrops breaking through, scrub cover, a crest line that
+            // rises to peaks and drops to saddles, and long rounded end noses (no cut cross-section).
+            const int BK = 9;
+            for (int b = 1; b <= BK; b++) { float t = b / (float)BK; pfl.Add(0.45f + 0.55f * Mathf.Pow(t, 0.85f)); phl.Add(1.04f * (1f - Mathf.Pow(t, 1.7f)) - 0.05f * t); }
+            var hs = new System.Random(1107); var scrubPts = new List<Vector3>(); var scrubRun = new List<int>();
             float[] pf = pfl.ToArray(), ph = phl.ToArray();
             int J = pf.Length, rockRows = R, runs = 0, cliffVerts = 0, viol = 0; float cliffLen = 0f, hMax = 0f;
             var cv = new List<Vector3>(); var cuv = new List<Vector2>(); var tRock = new List<int>(); var tTop = new List<int>();
@@ -7850,9 +7877,9 @@ public static class BuildScene
                     int v0 = cv.Count;
                     for (int i = i0; i <= i1; i++)
                     {
-                        float taper = Mathf.Min(CtSS(0f, 7f, i - i0), CtSS(0f, 7f, i1 - i));
-                        float D = Mathf.Min(dep[i], 30f);
-                        float hh = (19f + 17f * Mathf.PerlinNoise(arc[i] / 95f, 3.3f)) * Mathf.Lerp(0.12f, 1f, taper) * Mathf.Clamp(D / 16f, 0.55f, 1f);
+                        float taper = Mathf.Min(CtSS(0f, 16f, i - i0), CtSS(0f, 16f, i1 - i));
+                        float D = Mathf.Min(dep[i], 30f) * Mathf.Lerp(0.4f, 1f, taper);
+                        float hh = (19f + 17f * Mathf.PerlinNoise(arc[i] / 95f, 3.3f)) * (0.62f + 0.78f * Mathf.PerlinNoise(arc[i] / 33f, 7.7f)) * Mathf.Lerp(0.02f, 1f, taper) * Mathf.Clamp(D / 16f, 0.55f, 1f);
                         hMax = Mathf.Max(hMax, hh);
                         float vlen = 0f; Vector3 prev = Vector3.zero;
                         for (int j = 0; j < J; j++)
@@ -7867,16 +7894,24 @@ public static class BuildScene
                                 y += (Mathf.PerlinNoise(arc[i] / 6f, j * 1.7f) - 0.5f) * hh * 0.07f;
                                 o = Mathf.Max(o, -0.35f);
                             }
+                            else if (j > R + 1 && j < J - 1)
+                            {   // RW1a: the back of the hill — humps, gullies and a wandering foot line
+                                float t = (j - R) / (float)BK, bump = Mathf.Sin(t * Mathf.PI);
+                                y += ((Mathf.PerlinNoise(arc[i] / 13f + 5f, j * 0.83f) - 0.45f) * 0.36f + (Mathf.PerlinNoise(arc[i] / 4.3f, j * 2.1f + 3f) - 0.5f) * 0.09f) * hh * bump;
+                                o = Mathf.Min(D, o + (Mathf.PerlinNoise(arc[i] / 17f + 9f, j * 0.7f) - 0.5f) * D * 0.16f * bump);
+                            }
                             Vector3 p = center[i] + right[i] * (offs[i] + o) + Vector3.up * y;
                             if (j > 0) vlen += Vector3.Distance(p, prev); prev = p;
                             cv.Add(p); cuv.Add(new Vector2(arc[i] / 9f, vlen / 9f));
                             if (p.y <= 4.5f && Clear(p) < 1.5f - 0.02f) viol++;
+                            if (taper > 0.15f && (j > R + 1 && j < J - 1 ? hs.NextDouble() < 0.6 : (j >= 3 && j <= R + 1 && hs.NextDouble() < 0.05))) { scrubPts.Add(p); scrubRun.Add(runs); }
                         }
                     }
                     for (int i = 0; i < i1 - i0; i++) for (int j = 0; j < J - 1; j++)
                     {
                         int a = v0 + i * J + j, b = a + J, c = a + 1, d = b + 1;
-                        (j < rockRows ? tRock : tTop).AddRange(new[] { a, b, c, b, d, c });
+                        bool outcrop = j > rockRows && j < J - 2 && Mathf.PerlinNoise(arc[i0 + i] / 12f + 3f, j * 0.9f) > 0.62f;   // RW1a: rock breaks through the fynbos
+                        (j < rockRows || outcrop ? tRock : tTop).AddRange(new[] { a, b, c, b, d, c });
                     }
                 }
                 i0 = i1 + 1;
@@ -7919,6 +7954,27 @@ public static class BuildScene
                 go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(cm, "CtChapmansCliff");
                 var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterials = new[] { mRock, mTop }; mr.shadowCastingMode = ShadowCastingMode.On;
                 GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+            }
+            {   // RW1a (P011): fynbos / renosterbos scrub on the cap, the back slope and the ledges (merged low-poly, one mesh per run)
+                var mScA = MbdMat("CtdHillScrubA", Palette.Hex("#56683A"), null, 0.05f); var mScB = MbdMat("CtdHillScrubB", Palette.Hex("#7A7F4A"), null, 0.05f);
+                var mScC = MbdMat("CtdHillScrubC", Palette.Hex("#3E4F30"), null, 0.05f); var mScD = MbdMat("CtdHillScrubSilver", Palette.Hex("#9AA08A"), null, 0.08f);
+                int nScrub = 0;
+                for (int q = 0; q < scrubPts.Count; q++)
+                {
+                    Vector3 sp = scrubPts[q] + new Vector3((float)hs.NextDouble() - 0.5f, 0f, (float)hs.NextDouble() - 0.5f) * 1.6f;
+                    if (sp.y <= 6f && Clear(sp) < 3.4f) continue;
+                    float sc = 0.8f + 1.3f * (float)hs.NextDouble(); int tone = hs.Next(8);
+                    MbBegin("Chapman's Cliff", "Hill Scrub " + scrubRun[q], false);
+                    mbM = Matrix4x4.TRS(sp - Vector3.up * 0.12f, Quaternion.Euler(0, (float)hs.NextDouble() * 360f, 0), Vector3.one);
+                    // bushy mounds (3 overlapping lobes in different greens) with two short sprigs — no tall spikes
+                    P(tone < 3 ? mScA : tone < 6 ? mScC : mScB, mbSphS, new Vector3(0, sc * 0.22f, 0), new Vector3(sc, sc * 0.6f, sc * 0.85f));
+                    P(tone == 7 ? mScD : tone % 2 == 0 ? mScC : mScB, mbSphS, new Vector3(sc * 0.38f, sc * 0.2f, sc * 0.12f), new Vector3(sc * 0.7f, sc * 0.5f, sc * 0.62f));
+                    for (int tf = 0; tf < 1; tf++)
+                        P(tone % 2 == 0 ? mScB : mScA, mbCone, Quaternion.Euler(0, tf * 170f + 20f, 0) * new Vector3(sc * 0.2f, sc * 0.32f, 0), new Vector3(sc * 0.4f, sc * 0.34f, sc * 0.4f), Quaternion.Euler(0, tf * 170f + 20f, 0) * Quaternion.Euler(0, 0, -18f));
+                    nScrub++;
+                }
+                mbM = Matrix4x4.identity;
+                log.AppendLine($"Chapman's hill (RW1a P011): 9 displaced back rows, outcrops, {nScrub} scrub clumps, crest up to {hMax:F0} m");
             }
             MbCount("Chapman's Cliff", "sculpted rock strip", runs);
             log.AppendLine($"Chapman's cliff (B03): {runs} sculpted strips, {cliffLen:F0} m of face, up to {hMax:F0} m high, {cliffVerts} verts, HD rock PBR + fynbos cap, 0 slabs");
@@ -8032,6 +8088,44 @@ public static class BuildScene
             Vector3 p = new Vector3(Rnd(-600f, 1200f), 0, Rnd(-1100f, -480f));
             if (rng.NextDouble() < 0.5) PineAt(p, false, 0.026f, "Infield", "Pines South", "cape pine (south)");
             else if (!haveFyn) { float s = Rnd(1.5f, 3f); Put("Infield", "Fynbos South", "fynbos (south)", p, s * 0.6f, false, () => Shrub(s)); }
+        }
+        {   // RW1a (A046): the model shrubs are 3-4 per 100 m; the verge between them was bare. Cheap merged fill: a clump of
+            // 3-5 low restio / renosterbos tufts every ~9 m in the 0-13 m band on both sides, one mesh per 160 m of lap (frustum-
+            // cullable, no LODGroups, no shadows). Own RNG so the placement stream of everything else is unchanged.
+            var fr = new System.Random(4607); float FR(float a, float b) => a + (float)fr.NextDouble() * (b - a);
+            var mFa = MbdMat("CtdFynFillA", Palette.Hex("#5C6E3C"), null, 0.05f); var mFb = MbdMat("CtdFynFillB", Palette.Hex("#878A52"), null, 0.05f);
+            var mFc = MbdMat("CtdFynFillC", Palette.Hex("#44563A"), null, 0.05f); var mFd = MbdMat("CtdFynFillSilver", Palette.Hex("#A3A892"), null, 0.08f);
+            var mFp = MbdMat("CtdFynFillProtea", Palette.Hex("#C9788A"), null, 0.2f);
+            int nFill = 0;
+            for (float s = 0; s < L; s += FR(6.5f, 11.5f))
+            {
+                int i = Idx(s); string sn = sectorName(i);
+                if (sn == "Bo-Kaap" || sn.StartsWith("Waterfront")) continue;
+                foreach (int side in new[] { -1, 1 })
+                {
+                    Vector3 c0 = center[i] + right[i] * side * (wallFace(i, side) + thick(i, side) + 2.4f + FR(0f, 1f) * FR(0f, 11f)) + tan[i] * FR(-3f, 3f);
+                    int cnt = 3 + fr.Next(3);
+                    for (int c = 0; c < cnt; c++)
+                    {
+                        Vector3 q = c0 + new Vector3(FR(-2.2f, 2.2f), 0, FR(-2.2f, 2.2f)); float sc = FR(0.9f, 1.9f); int tone = fr.Next(10);   // tall enough to show over the 1 m barrier from the chase camera
+                        if (!Fits(q, sc * 0.8f + 0.3f)) continue;
+                        MbBegin("Hillside", "Fynbos Fill " + (int)(s / 160f), false);
+                        mbM = Matrix4x4.TRS(q, Quaternion.Euler(0, FR(0, 360), 0), Vector3.one);
+                        P(tone < 4 ? mFa : tone < 7 ? mFc : mFb, mbSphS, new Vector3(0, sc * 0.3f, 0), new Vector3(sc * 1.1f, sc * 0.8f, sc));
+                        P(tone % 2 == 0 ? mFc : mFa, mbSphS, new Vector3(sc * 0.4f, sc * 0.26f, sc * 0.1f), new Vector3(sc * 0.75f, sc * 0.66f, sc * 0.7f));
+                        P(tone == 9 ? mFd : mFb, mbSphS, new Vector3(-sc * 0.3f, sc * 0.42f, -sc * 0.2f), new Vector3(sc * 0.65f, sc * 0.75f, sc * 0.6f));
+                        for (int tf = 0; tf < 1; tf++)
+                        {
+                            var tq = Quaternion.Euler(0, tf * 160f + FR(-20, 20), 0);
+                            P(tf == 0 ? mFb : mFa, mbCone, tq * new Vector3(sc * 0.2f, sc * 0.5f, 0), new Vector3(sc * 0.42f, sc * 0.4f, sc * 0.42f), tq * Quaternion.Euler(0, 0, -FR(8f, 22f)));
+                        }
+                        if (tone == 8) P(mFp, mbSphS, new Vector3(0, sc * 0.82f, 0), Vector3.one * sc * 0.2f);   // a pink protea head now and then
+                        nFill++;
+                    }
+                }
+            }
+            mbM = Matrix4x4.identity;
+            log.AppendLine($"RW1a fynbos fill (A046): {nFill} merged tufts in clumps every ~9 m, both sides");
         }
         log.AppendLine($"B07 vegetation: {nPine} cape pines (stone/umbrella models), {nFyn} fynbos models; {RealismAssets.Report()}");
 
@@ -8150,7 +8244,7 @@ public static class BuildScene
             go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, ("Ctd" + g.sector + g.name).Replace(" ", "").Replace("/", "").Replace("(", "").Replace(")", "").Replace("'", "").Replace("-", ""));
             var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterials = mats.ToArray();
             mr.shadowCastingMode = g.shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
-            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+            if (mesh.vertexCount < 64000) GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);   // RW1a: see the VF flush
             renderers++;
         }
         foreach (var kv in mbCounts) log.AppendLine($"dressing {kv.Key}: " + string.Join(", ", kv.Value.Select(x => $"{x.Value} {x.Key}")));
@@ -8623,7 +8717,8 @@ public static class BuildScene
     static Material B7Glass()
     {
         if (b7Mats.TryGetValue("glass", out var g) && g) return g;
-        g = MbdMat("CtdB7Glass", Palette.Hex("#2B3740"), null, 0.88f); b7Mats["glass"] = g; return g;
+        g = MbdMat("CtdB7Glass", Palette.Hex("#3C4B58"), null, 0.93f); g.SetFloat("_Metallic", 0.6f); EditorUtility.SetDirty(g);   // RW1a: panes mirror the sky (were flat black holes)
+        b7Mats["glass"] = g; return g;
     }
 
     // stucco PBR (HD white_stucco albedo x pastel, normal), cached per colour
@@ -8687,11 +8782,14 @@ public static class BuildScene
         float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
         const float D = 9f;
         Color pc = B7Pastels[((idx % B7Pastels.Length) + B7Pastels.Length) % B7Pastels.Length];
+        pc = Color.Lerp(pc, new Color(0.90f, 0.86f, 0.78f), 0.26f) * 0.95f; pc.a = 1f;   // RW1a (A047): limewash pastels, not flat poster colours
         string hex = ColorUtility.ToHtmlStringRGB(pc);
         var wall = B7Plaster("CtdB7Plaster" + hex, pc, 0.18f, 1.6f);
         var plinth = B7Plaster("CtdB7Plinth" + hex, Color.Lerp(pc, new Color(0.25f, 0.22f, 0.2f), 0.38f), 0.15f);
         var white = B7Plaster("CtdB7Trim", Palette.Hex("#F1EEE6"), 0.25f, 0.5f);
-        var roof = B7Plaster("CtdB7Roof", Palette.Hex("#8E8A84"), 0.1f, 0.6f);
+        int roofK = ((idx % 3) + 3) % 3;
+        var roof = B7Plaster(roofK == 0 ? "CtdB7Roof" : roofK == 1 ? "CtdB7RoofDark" : "CtdB7RoofOxide", Palette.Hex(roofK == 0 ? "#8E8A84" : roofK == 1 ? "#6F6660" : "#8C5646"), 0.1f, 0.6f);
+        var lampM = B7Plaster("CtdB7LampGlass", Palette.Hex("#F4E6B8"), 0.6f, 0.1f);
         var stoepM = B7Plaster("CtdB7Stoep", Palette.Hex("#8A4B3E"), 0.35f, 0.4f);   // red-oxide polished stoep
         var settsM = B7Plaster("CtdB7Setts", Palette.Hex("#6E665E"), 0.12f, 1.4f);
         var iron = B7Iron();
@@ -8708,9 +8806,12 @@ public static class BuildScene
         // white coping, cornice moulding (F4 run tiled along x), pilasters at the party walls with pedestal caps
         P(white, B7Box(new Vector3(w + 0.06f, 0.12f, 0.44f)), new Vector3(0, h + par + 0.06f, -0.12f), Vector3.one);
         int nc = Mathf.Max(1, Mathf.RoundToInt(w / 1.14f)); float cs = w / (nc * 1.14f);
-        for (int k = 0; k < nc; k++)
-            if (!B7Put("facade_cornice_straight.glb", new Vector3(-w / 2f + (k + 0.5f) * 1.14f * cs, h - 0.42f, 0.0f), new Vector3(cs, 1f, 1.4f), white))
-                P(white, B7Box(new Vector3(w, 0.4f, 0.2f)), new Vector3(0, h - 0.2f, 0.1f), Vector3.one);
+        // RW1a (A047): a stepped run moulding built in place (3 courses, real shadow lines). The tiled F4 cornice pieces showed
+        // from above as a comb of white beams behind every house.
+        P(white, B7Box(new Vector3(w, 0.13f, 0.34f)), new Vector3(0, h - 0.065f, 0.02f), Vector3.one);
+        P(white, B7Box(new Vector3(w, 0.13f, 0.24f)), new Vector3(0, h - 0.195f, -0.03f), Vector3.one);
+        P(white, B7Box(new Vector3(w, 0.12f, 0.15f)), new Vector3(0, h - 0.32f, -0.075f), Vector3.one);
+        P(plinth, B7Box(new Vector3(w - 0.62f, 0.95f, 0.05f)), new Vector3(0, 0.475f, -0.125f), Vector3.one);   // painted dado on the wall face
         P(white, B7Box(new Vector3(w, 0.1f, 0.08f)), new Vector3(0, h + 0.18f, 0.04f), Vector3.one);
         foreach (float sx in new[] { -1f, 1f })
         {
@@ -8729,7 +8830,14 @@ public static class BuildScene
             P(iron, B7Box(new Vector3(dw, dh, 0.1f)), new Vector3(dx, floorY + dh / 2f, 0f), Vector3.one);
         P(white, B7Box(new Vector3(dw + 0.36f, 0.22f, 0.1f)), new Vector3(dx, floorY + dh + 0.11f, 0.05f), Vector3.one);
         foreach (float sx in new[] { -1f, 1f }) P(white, B7Box(new Vector3(0.16f, dh, 0.08f)), new Vector3(dx + sx * (dw / 2f + 0.1f), floorY + dh / 2f, 0.04f), Vector3.one);
-        P(white, B7Box(new Vector3(dw + 0.7f, 0.5f, 0.06f)), new Vector3(dx, floorY + dh + 0.55f, 0.03f), Vector3.one);   // fanlight panel
+        {   // RW1a: a glazed fanlight in the surround (was a blank white slab floating over the door)
+            float fy = floorY + dh + 0.22f;
+            P(glassM, B7Box(new Vector3(dw, 0.46f, 0.05f)), new Vector3(dx, fy + 0.23f, -0.02f), Vector3.one);
+            foreach (float sx in new[] { -1f, 1f }) P(white, B7Box(new Vector3(0.16f, 0.5f, 0.08f)), new Vector3(dx + sx * (dw / 2f + 0.1f), fy + 0.25f, 0.04f), Vector3.one);
+            for (int fb = -1; fb <= 1; fb++) P(white, B7Box(new Vector3(0.045f, 0.46f, 0.05f)), new Vector3(dx + fb * dw * 0.26f, fy + 0.23f, 0.01f), Vector3.one, Quaternion.Euler(0, 0, -fb * 22f));
+            P(white, B7Box(new Vector3(dw + 0.6f, 0.14f, 0.16f)), new Vector3(dx, fy + 0.55f, 0.08f), Vector3.one);          // moulded door head
+            P(white, B7Box(new Vector3(dw + 0.8f, 0.06f, 0.24f)), new Vector3(dx, fy + 0.65f, 0.12f), Vector3.one);
+        }
         // sash windows: one or two beside the door below, two (or three on wide houses) above
         void Window(float x, float sill)
         {
@@ -8741,7 +8849,8 @@ public static class BuildScene
                 P(white, B7Box(new Vector3(0.05f, 1.5f, 0.05f)), new Vector3(x, sill + 0.85f, 0.065f), Vector3.one);
             }
             P(white, B7Box(new Vector3(1.3f, 0.1f, 0.2f)), new Vector3(x, sill - 0.04f, 0.08f), Vector3.one);   // sill
-            P(white, B7Box(new Vector3(1.3f, 0.16f, 0.1f)), new Vector3(x, sill + 1.85f, 0.05f), Vector3.one);  // head
+            P(white, B7Box(new Vector3(1.26f, 0.2f, 0.1f)), new Vector3(x, sill + 1.7f, 0.0f), Vector3.one);  // head (RW1a: sits on the frame, was floating above it)
+            P(white, B7Box(new Vector3(1.4f, 0.05f, 0.2f)), new Vector3(x, sill + 1.82f, 0.05f), Vector3.one);
         }
         float gx = -ds * (w / 2f - 1.35f);
         Window(gx, floorY + 0.75f);
@@ -8749,9 +8858,22 @@ public static class BuildScene
         if (dbl)
         {
             int nw = w > 6.3f ? 3 : 2;
-            for (int k = 0; k < nw; k++) Window(-w / 2f + w * (k + 0.5f) / nw, 4.25f);
+            for (int k = 0; k < nw; k++)
+            {
+                float wx = -w / 2f + w * (k + 0.5f) / nw; Window(wx, 4.25f);
+                if (((idx % 3) + 3) % 3 == 1 && !far) foreach (float sx in new[] { -1f, 1f }) P(plinth, B7Box(new Vector3(0.3f, 1.62f, 0.05f)), new Vector3(wx + sx * 0.7f, 4.25f + 0.86f, 0.03f), Vector3.one);   // RW1a: louvred shutters on one house in three
+            }
         }
-        else P(white, B7Box(new Vector3(0.5f, 0.5f, 0.08f)), new Vector3(0, h - 1.0f, 0.04f), Vector3.one);   // vent plaque on single-storey
+        else P(iron, mbCyl, new Vector3(0, h - 0.85f, 0.0f), new Vector3(0.42f, 0.06f, 0.42f), Quaternion.Euler(90f, 0, 0));   // RW1a: round gable vent (was a blank white plaque)
+        // RW1a: roof edge + roofscape — white coping on the side parapets, a chimney stack on two houses in three
+        foreach (float sx in new[] { -1f, 1f }) P(white, B7Box(new Vector3(0.3f, 0.07f, D - 0.3f)), new Vector3(sx * (w / 2f - 0.11f), h + 0.585f, -D / 2f - 0.15f), Vector3.one);
+        if (roofK != 0)
+        {
+            float cxr = -ds * (w / 2f - 0.75f);
+            P(wall, B7Box(new Vector3(0.75f, 1.5f, 0.6f)), new Vector3(cxr, h + 0.75f, -D * 0.62f), Vector3.one);
+            P(white, B7Box(new Vector3(0.9f, 0.1f, 0.75f)), new Vector3(cxr, h + 1.55f, -D * 0.62f), Vector3.one);
+            P(stoepM, mbCyl, new Vector3(cxr, h + 1.78f, -D * 0.62f), new Vector3(0.26f, 0.36f, 0.26f));
+        }
         // back facade (B07: row backs face the track on the bends): light sashes per floor, white sills, a plinth band, coping
         {
             float bz = -D - 0.04f;
@@ -8779,7 +8901,13 @@ public static class BuildScene
         }
         // downpipe at one party wall, wall lamp by the door
         P(iron, mbCyl, new Vector3(-ds * (w / 2f - 0.42f), (h + 0.2f) / 2f, 0.12f), new Vector3(0.1f, h + 0.2f, 0.1f));
-        P(iron, B7Box(new Vector3(0.18f, 0.32f, 0.18f)), new Vector3(dx - ds * (dw / 2f + 0.45f), floorY + 2.25f, 0.16f), Vector3.one);
+        {   // RW1a: a bracket lantern (was a black cube)
+            Vector3 lp = new Vector3(dx - ds * (dw / 2f + 0.45f), floorY + 2.3f, 0.0f);
+            P(iron, B7Box(new Vector3(0.04f, 0.04f, 0.34f)), lp + new Vector3(0, 0.2f, 0.17f), Vector3.one);
+            P(lampM, mbCyl, lp + new Vector3(0, 0.02f, 0.3f), new Vector3(0.15f, 0.24f, 0.15f));
+            P(iron, mbCone, lp + new Vector3(0, 0.14f, 0.3f), new Vector3(0.24f, 0.12f, 0.24f));
+            P(iron, B7Box(new Vector3(0.17f, 0.03f, 0.17f)), lp + new Vector3(0, -0.11f, 0.3f), Vector3.one);
+        }
         // stoep: raised red-oxide platform, low pastel wall with a gap at the door, two steps; setts pavement in front
         if (stoep)
         {
@@ -9291,7 +9419,7 @@ public static class BuildScene
         var prof = ScriptableObject.CreateInstance<VolumeProfile>();
         AssetDatabase.CreateAsset(prof, path);
         var tm = prof.Add<Tonemapping>(true); tm.mode.value = TonemappingMode.ACES;
-        var bloom = prof.Add<Bloom>(true); bloom.intensity.value = 0.35f; bloom.threshold.value = 1.1f; bloom.scatter.value = 0.65f;
+        var bloom = prof.Add<Bloom>(true); RW1Bloom(bloom, 0.35f);   // RW1a: was intensity 0.35 / threshold 1.1 / scatter 0.65, no clamp (huge sun disc, lamp flare)
         var vig = prof.Add<Vignette>(true); vig.intensity.value = 0.18f; vig.color.value = Palette.Shadow;
         var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 12f; ca.contrast.value = 10f; ca.postExposure.value = 0.05f;
         ca.colorFilter.overrideState = false; ca.hueShift.overrideState = false;
