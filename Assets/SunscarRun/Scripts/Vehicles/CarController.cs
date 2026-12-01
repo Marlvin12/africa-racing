@@ -121,6 +121,8 @@ public class CarController : MonoBehaviour
     readonly float[] baseSideStiffness = new float[4];
     readonly float[] baseFwdStiffness = new float[4];
     Surface lastSurface;
+    /// <summary>Surface under the car at the last ground probe (B16: dust tint).</summary>
+    public Surface LastSurface => lastSurface;
 
     void Awake()
     {

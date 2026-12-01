@@ -22,9 +22,9 @@ public static class CarTrim
     static readonly int UrpMetal = Shader.PropertyToID("_Metallic");
     static readonly int UrpSmooth = Shader.PropertyToID("_Smoothness");
 
-    struct Look { public Color color; public float smooth; public bool carbon; }
+    struct Look { public Color color; public float smooth; public bool carbon, matteCarbon; }
     static readonly Dictionary<Material, Material> swaps = new Dictionary<Material, Material>();
-    static Material carbon;
+    static Material carbon, matteCarbon;
 
     static bool Match(string n, out Look look)
     {
@@ -34,7 +34,8 @@ public static class CarTrim
         // B15 (A005): the satin dash top mirrored the sky into a pale grey slab in the cockpit cam; now a matte, darker
         // suede-black dash and trims (the carbon parts stay glossy).
         if (n.StartsWith("GEN_BlackPlastic_Mat")) { look = new Look { color = new Color(0.085f, 0.085f, 0.09f), smooth = 0.22f }; return true; }
-        if (n.StartsWith("GEN_BlackPlastic_Shiny")) { look = new Look { color = new Color(0.045f, 0.045f, 0.05f), smooth = 0.16f }; return true; }   // dash top
+        // B16 (A005): dash top → matte carbon weave (CarCarbon's weave normal, low gloss so it does not mirror the sky)
+        if (n.StartsWith("GEN_BlackPlastic_Shiny")) { look = new Look { matteCarbon = true, color = new Color(0.05f, 0.05f, 0.055f), smooth = 0.3f }; return true; }   // dash top
         return false;
     }
 
@@ -51,6 +52,15 @@ public static class CarTrim
     static Material Swap(Material src, Look look)
     {
         if (look.carbon) return Carbon();
+        if (look.matteCarbon)
+        {
+            if (matteCarbon) return matteCarbon;
+            matteCarbon = new Material(Carbon()) { name = "CarCarbon Matte (trim)" };
+            matteCarbon.SetColor(UrpBase, look.color); matteCarbon.SetFloat(UrpSmooth, look.smooth);
+            var tex = matteCarbon.GetTexture("_BumpMap");
+            if (tex) { matteCarbon.SetTextureScale("_BaseMap", new Vector2(16f, 16f)); matteCarbon.SetFloat("_BumpScale", 0.45f); }
+            return matteCarbon;
+        }
         if (swaps.TryGetValue(src, out var m) && m) return m;
         m = new Material(src) { name = src.name + " (trim)" };   // " (trim)" keeps Match from running twice (and CarPaint slot names intact)
         if (m.HasProperty(GltfBase)) m.SetColor(GltfBase, look.color);

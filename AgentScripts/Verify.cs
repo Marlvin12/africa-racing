@@ -1164,12 +1164,15 @@ public static class Verify
         while (rm.State == RaceState.Countdown) await Task.Delay(10);
         await WaitGame(warmS);
         var dts = new List<float>(); var batches = new List<int>(); var setp = new List<int>(); var tris = new List<int>();
+        var gcs = new List<long>();   // B16: "GC Allocated In Frame" (Editor: includes Editor-side allocations, compare before/after)
+        var gcRec = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Memory, "GC Allocated In Frame");
         int lastFrame = Time.frameCount;
         while (dts.Count < frames)
         {
             await Task.Delay(1);
             if (Time.frameCount == lastFrame) continue;
             lastFrame = Time.frameCount;
+            gcs.Add(gcRec.LastValue);
             dts.Add(Time.unscaledDeltaTime * 1000f);
             batches.Add(UnityEditor.UnityStats.batches); setp.Add(UnityEditor.UnityStats.setPassCalls); tris.Add(UnityEditor.UnityStats.triangles);
         }
@@ -1183,7 +1186,10 @@ public static class Verify
             .Add("batchesMean", (float)batches.Average()).Add("batchesMax", bMax).Add("setPassMean", (float)setp.Average())
             .Add("setPassMax", setp.Max()).Add("trisMean", (float)tris.Average()).Add("trisMax", tMax)
             .Add("srpBatcher", UnityEngine.Rendering.GraphicsSettings.useScriptableRenderPipelineBatching)
-            .Add("gameViewPx", $"{Screen.width}x{Screen.height}").Add("raceState", rm.State.ToString());
+            .Add("gameViewPx", $"{Screen.width}x{Screen.height}").Add("raceState", rm.State.ToString())
+            .Add("gcMeanB", (float)gcs.Average()).Add("gcMedianB", (float)gcs.OrderBy(x => x).ElementAt(gcs.Count / 2))
+            .Add("gcZeroFrames", gcs.Count(x => x == 0)).Add("scene", UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
+        gcRec.Dispose();
         return Result("PerfRace", pass, m);
     }
 

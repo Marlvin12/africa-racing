@@ -48,6 +48,12 @@ public class NitroSystem : MonoBehaviour
     Renderer[] coneRenderers;
     MaterialPropertyBlock coneMpb;
     Light popLight;
+    // B16 (A004): camera-facing additive glow per pipe (blue-white hot spot + orange halo): from the chase cam the cones
+    // point at the lens and read end-on as two small blobs; the glow is what sells it from behind.
+    Transform[] glows;
+    Renderer[] glowRenderers;
+    static Mesh quadMesh;
+    static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     float popT = -1f, flickerT, flickerLen = 1f, flickerWide = 1f;
     bool wasActive;
     static Mesh coneMesh;
@@ -229,6 +235,42 @@ public class NitroSystem : MonoBehaviour
         }
     }
 
+    static Mesh QuadMesh()
+    {
+        if (quadMesh) return quadMesh;
+        quadMesh = new Mesh
+        {
+            name = "Nitro Glow Quad",
+            vertices = new[] { new Vector3(-0.5f, -0.5f, 0f), new Vector3(0.5f, -0.5f, 0f), new Vector3(-0.5f, 0.5f, 0f), new Vector3(0.5f, 0.5f, 0f) },
+            uv = new[] { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f) },
+            triangles = new[] { 0, 2, 1, 1, 2, 3 },
+        };
+        quadMesh.bounds = new Bounds(Vector3.zero, Vector3.one);
+        return quadMesh;
+    }
+
+    void LateUpdate()
+    {
+        if (glows == null) return;
+        bool on = Boost01 > 0.01f;
+        var cam = on ? Camera.main : null;
+        for (int i = 0; i < glows.Length; i++)
+        {
+            var r = glowRenderers[i];
+            if (r.enabled != (on && cam)) r.enabled = on && cam;
+            if (!r.enabled) continue;
+            bool hot = (i & 1) == 1;
+            var t = glows[i];
+            Vector3 toCam = cam.transform.position - t.position;
+            t.rotation = Quaternion.LookRotation(-toCam, cam.transform.up);
+            // the glow is strongest seen from behind (looking down the pipe), smaller from the side
+            float behind = Mathf.Clamp01(Vector3.Dot(toCam.normalized, -transform.forward) * 0.7f + 0.45f);
+            float pop = popT >= 0f ? 1f + 0.8f * (1f - popT / PopDuration) : 1f;
+            float sz = (hot ? 0.34f : 0.66f) * Boost01 * behind * pop * (hot ? flickerWide : flickerLen);
+            t.localScale = new Vector3(sz, sz, sz);
+        }
+    }
+
     static Material ConeMaterial()
     {
         if (!coneMaterialLooked) { coneMaterial = Resources.Load<Material>("FX/NitroFlameCone"); coneMaterialLooked = true; }
@@ -296,6 +338,30 @@ public class NitroSystem : MonoBehaviour
             r.enabled = false;
             cones[i] = go.transform;
             coneRenderers[i] = r;
+        }
+        var gm = FxRes.SparkEmber;
+        if (gm)
+        {
+            glows = new Transform[tailpipes.Length * 2];
+            glowRenderers = new Renderer[glows.Length];
+            for (int i = 0; i < glows.Length; i++)
+            {
+                bool hot = (i & 1) == 1;
+                var go = new GameObject(hot ? "Nitro Glow Core " + (i / 2) : "Nitro Glow Halo " + (i / 2), typeof(MeshFilter), typeof(MeshRenderer));
+                go.transform.SetParent(transform, false);
+                go.transform.localPosition = tailpipes[i / 2] + Vector3.back * (hot ? 0.06f : 0.12f);
+                go.GetComponent<MeshFilter>().sharedMesh = QuadMesh();
+                var r = go.GetComponent<MeshRenderer>();
+                r.sharedMaterial = gm;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
+                r.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off; r.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+                r.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+                var mpb = new MaterialPropertyBlock();
+                mpb.SetColor(BaseColorId, hot ? new Color(0.7f, 1.0f, 3.2f, 1f) : new Color(2.2f, 0.75f, 0.2f, 0.7f));
+                r.SetPropertyBlock(mpb);
+                r.enabled = false;
+                glows[i] = go.transform; glowRenderers[i] = r;
+            }
         }
         // exhaust-pop flash: one small point light between the pipes, off except for 0.14 s on ignition
         var lg = new GameObject("Nitro Pop Light");

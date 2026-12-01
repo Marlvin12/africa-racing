@@ -32,6 +32,7 @@ public class CameraController : MonoBehaviour
     public CinemachineCamera ActiveCamera => cameras[(int)Current];
 
     Quaternion cockpitBase = Quaternion.identity, wheelBase = Quaternion.identity;
+    CockpitDash dash;   // B16 (A005): wheel display, shift lights, cabin fill (cockpit view only)
     float headRoll;
     Rigidbody rb;
 
@@ -62,6 +63,9 @@ public class CameraController : MonoBehaviour
         if (hoodTarget) hoodTarget.localRotation = Quaternion.Euler(hoodPitch, 0f, 0f);
         if (cockpitTarget) cockpitBase = cockpitTarget.localRotation;
         if (steeringWheel) wheelBase = steeringWheel.localRotation;
+        if (dash) Destroy(dash.gameObject);
+        dash = cockpitTarget ? CockpitDash.Build(car, cockpitTarget, steeringWheel) : null;
+        if (dash) dash.Show(Current == CameraView.Cockpit);
         var fx = cameras[0] ? cameras[0].GetComponent<ChaseCamFX>() : null;
         if (fx) fx.car = car;
     }
@@ -79,6 +83,7 @@ public class CameraController : MonoBehaviour
         Current = view;
         for (int i = 0; i < cameras.Length; i++)
             if (cameras[i]) cameras[i].gameObject.SetActive(i == (int)view);
+        if (dash) dash.Show(view == CameraView.Cockpit);
         if (save) { PlayerPrefs.SetInt(PrefKey, (int)view); PlayerPrefs.Save(); }
     }
 

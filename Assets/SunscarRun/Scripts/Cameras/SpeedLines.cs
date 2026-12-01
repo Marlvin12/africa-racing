@@ -7,6 +7,8 @@ using UnityEngine;
 // pipeline named by profile.blurOffOnPipeline (mobile). Needs an additive/alpha particle material (BuildScene passes the
 // existing smoke or flame material family; without one the system is not built).
 [AddComponentMenu("Sunscar Run/Speed Lines")]
+// B16 (A117): the lines spawn on an elliptical band at the frame edge (cone base, inner 62 % empty) so they never cross
+// the car or the screen centre, and their alpha doubles from 160 to 200 km/h (cap 0.85).
 public class SpeedLines : MonoBehaviour
 {
     public CameraFeelProfile profile;
@@ -20,6 +22,7 @@ public class SpeedLines : MonoBehaviour
 
     ParticleSystem ps;
     bool supported = true;
+    Color baseColor;
 
     void Start()
     {
@@ -44,7 +47,9 @@ public class SpeedLines : MonoBehaviour
         main.startColor = c;
         main.simulationSpace = ParticleSystemSimulationSpace.Local;
         main.maxParticles = 120;
-        var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Box; shape.scale = new Vector3(12f, 7f, 1f);
+        var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Cone; shape.angle = 0f; shape.radius = 9f;
+        shape.radiusThickness = 0.38f; shape.scale = new Vector3(1.75f, 1f, 1f); shape.length = 0.5f;
+        baseColor = c;
         var vel = ps.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.Local;
         vel.x = new ParticleSystem.MinMaxCurve(0f); vel.y = new ParticleSystem.MinMaxCurve(0f); vel.z = new ParticleSystem.MinMaxCurve(-40f);
         var col = ps.colorOverLifetime; col.enabled = true;
@@ -73,5 +78,11 @@ public class SpeedLines : MonoBehaviour
         }
         Rate = rate;
         var em = ps.emission; em.rateOverTime = rate;
+        if (car)
+        {
+            var main = ps.main;
+            Color c = baseColor; c.a = Mathf.Min(0.85f, baseColor.a * Mathf.Lerp(1f, 2f, Mathf.InverseLerp(160f, 200f, car.SpeedKmh)));
+            main.startColor = c;
+        }
     }
 }

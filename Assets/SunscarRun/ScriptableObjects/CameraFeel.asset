@@ -216,10 +216,10 @@ MonoBehaviour:
     m_Bits: 4294967295
   motionBlur: 1
   blurObjects: 1
-  blurIntensity: 0.2
-  blurClamp: 0.03
-  blurFromKmh: 140
-  blurFullKmh: 260
+  blurIntensity: 0.26
+  blurClamp: 0.035
+  blurFromKmh: 120
+  blurFullKmh: 230
   blurOffOnPipeline: Mobile
   speedLines: 1
   speedLineRate:
@@ -235,7 +235,7 @@ MonoBehaviour:
       inWeight: 0
       outWeight: 0
     - serializedVersion: 3
-      time: 0.75
+      time: 0.58
       value: 0
       inSlope: 0
       outSlope: 0
@@ -244,8 +244,17 @@ MonoBehaviour:
       inWeight: 0
       outWeight: 0
     - serializedVersion: 3
+      time: 0.75
+      value: 45
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
       time: 1
-      value: 60
+      value: 90
       inSlope: 0
       outSlope: 0
       tangentMode: 0
@@ -256,4 +265,4 @@ MonoBehaviour:
     m_PostInfinity: 2
     m_RotationOrder: 4
   speedLineNitroRate: 150
-  speedLineAlpha: 0.18
+  speedLineAlpha: 0.3

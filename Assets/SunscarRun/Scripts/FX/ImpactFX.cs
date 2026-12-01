@@ -25,7 +25,7 @@ public class ImpactFX : MonoBehaviour
 
     CarController car;
     NitroSystem nitro;
-    ParticleSystem sparks;
+    ParticleSystem sparks, embers;
     AudioSource oneShot, scrape;
     static AudioClip concreteClip, carClip, scrapeClip;
     float scrapeAcc, scrapeTarget, lastThud = -1f;
@@ -35,7 +35,9 @@ public class ImpactFX : MonoBehaviour
     {
         car = GetComponent<CarController>();
         nitro = GetComponent<NitroSystem>();
+        if (FxRes.SparkStreak) sparkMaterial = FxRes.SparkStreak;
         if (sparkMaterial) sparks = BuildSparks();
+        if (FxRes.SparkEmber) embers = BuildEmbers();
         if (impulse)
         {
             var d = impulse.ImpulseDefinition;
@@ -63,10 +65,10 @@ public class ImpactFX : MonoBehaviour
         ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         var main = ps.main;
         main.loop = true; main.playOnAwake = true;
-        main.startLifetime = new ParticleSystem.MinMaxCurve(0.25f, 0.35f);
-        main.startSpeed = new ParticleSystem.MinMaxCurve(6f, 12f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.03f, 0.06f);
-        main.startColor = Palette.SparkHot;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.25f, 0.5f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(4f, 10f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.07f, 0.12f);
+        main.startColor = new Color(1f, 0.72f, 0.38f);
         main.gravityModifier = 1f;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
         main.maxParticles = 200;
@@ -78,8 +80,45 @@ public class ImpactFX : MonoBehaviour
                   new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.6f), new GradientAlphaKey(0f, 1f) });
         col.color = g;
         var r = go.GetComponent<ParticleSystemRenderer>();
-        r.renderMode = ParticleSystemRenderMode.Stretch; r.velocityScale = 0.05f; r.lengthScale = 2f; r.maxParticleSize = 0.05f;
+        // B16 (A116): short streaks (≈0.25-0.6 m at speed) instead of long single lines
+        r.renderMode = ParticleSystemRenderMode.Stretch; r.velocityScale = 0.04f; r.lengthScale = 1.5f; r.maxParticleSize = 0.06f;
         r.sharedMaterial = sparkMaterial;
+        var shape2 = ps.shape; shape2.shapeType = ParticleSystemShapeType.Cone; shape2.angle = 55f; shape2.radius = 0.08f;
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
+        ps.Play();
+        return ps;
+    }
+
+    // B16 (A116): 3-5 glowing embers per burst that fall and bounce off the road (world collision, low quality, ≤ 24 alive).
+    ParticleSystem BuildEmbers()
+    {
+        var go = new GameObject("Embers");
+        go.transform.SetParent(transform, false);
+        var ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = ps.main;
+        main.loop = true; main.playOnAwake = true;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.7f, 1.2f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(2.5f, 5.5f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.07f, 0.12f);
+        main.startColor = Palette.SparkHot;
+        main.gravityModifier = 1.6f;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 24;
+        var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Cone; shape.angle = 40f; shape.radius = 0.05f;
+        var em = ps.emission; em.rateOverTime = 0f;
+        var col = ps.colorOverLifetime; col.enabled = true;
+        var g = new Gradient();
+        g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Palette.SparkHot, 0.3f), new GradientColorKey(Palette.SparkCool, 1f) },
+                  new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.7f), new GradientAlphaKey(0f, 1f) });
+        col.color = g;
+        var sol = ps.sizeOverLifetime; sol.enabled = true; sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.4f));
+        var c = ps.collision; c.enabled = true; c.type = ParticleSystemCollisionType.World; c.mode = ParticleSystemCollisionMode.Collision3D;
+        c.quality = ParticleSystemCollisionQuality.Low; c.bounce = new ParticleSystem.MinMaxCurve(0.35f, 0.55f); c.dampen = 0.25f;
+        c.lifetimeLoss = 0.15f; c.radiusScale = 0.5f; c.maxCollisionShapes = 8; c.enableDynamicColliders = false;
+        c.collidesWith = ~(1 << 2);
+        var r = go.GetComponent<ParticleSystemRenderer>();
+        r.sharedMaterial = FxRes.SparkEmber; r.maxParticleSize = 0.06f;
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
         ps.Play();
         return ps;
@@ -101,6 +140,11 @@ public class ImpactFX : MonoBehaviour
         t.SetPositionAndRotation(point, Quaternion.LookRotation(normal));
         sparks.Emit(count);
         SparksEmitted += count;
+        if (embers && (count >= 8 || Random.value < 0.06f))
+        {
+            embers.transform.SetPositionAndRotation(point + normal * 0.05f, Quaternion.LookRotation(normal + Vector3.up * 0.6f));
+            embers.Emit(Random.Range(3, 6));
+        }
     }
 
     void OnCollisionEnter(Collision c)
@@ -146,7 +190,7 @@ public class ImpactFX : MonoBehaviour
         float tangential = Vector3.ProjectOnPlane(rel, cp.normal).magnitude;
         if (!isCar && nitro) nitro.NotifyWallHit();
         if (tangential < scrapeMinSpeed) return;
-        scrapeAcc += 80f * (isCar ? 0.5f : 1f) * Time.fixedDeltaTime;
+        scrapeAcc += 140f * (isCar ? 0.5f : 1f) * Time.fixedDeltaTime;   // B16: 80 → 140/s, max 200 alive
         int n = (int)scrapeAcc;
         if (n > 0) { scrapeAcc -= n; Burst(cp.point, cp.normal, n); }
         scrapeTarget = Mathf.Max(scrapeTarget, Mathf.Clamp01(tangential / 30f));
