@@ -100,7 +100,7 @@ public class NameTags : MonoBehaviour
             if (ot.racer)
             {
                 Vector3 p = ot.racer.transform.position + Vector3.up * (height * 0.6f);
-                ot.occluded = Physics.Linecast(camPos, p, out var hit, ~0, QueryTriggerInteraction.Ignore) && hit.collider && !hit.collider.attachedRigidbody;
+                ot.occluded = Physics.Linecast(camPos, p, out var hit, ~(1 << 2), QueryTriggerInteraction.Ignore) && hit.collider && !hit.collider.attachedRigidbody;
             }
         }
 

@@ -421,6 +421,9 @@ public class AIDriver : MonoBehaviour
         ResetState();
     }
 
+    /// <summary>FIX-OOB: OutOfBounds put this car back on the line; clear the recovery timers.</summary>
+    public void AfterExternalReset() => ResetState();
+
     void ResetState()
     {
         hint = -1; nextCorner = -1; RolledThisCorner = false;

@@ -241,6 +241,7 @@ public class ChaseCamFeel : CinemachineExtension
         {
             var h = hits[i];
             if (!h.collider || h.collider.attachedRigidbody) continue;   // cars (and anything dynamic) never push the camera
+            if (h.collider.gameObject.layer == 2) continue;                // FIX-OOB catch fences (invisible) never push the camera
             if (h.distance <= 0f) continue;                               // sphere started inside: the pivot is in geometry
             allowed = Mathf.Min(allowed, Mathf.Max(0f, h.distance - p.guardMargin));
         }

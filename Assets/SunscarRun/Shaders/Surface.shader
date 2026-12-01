@@ -142,10 +142,15 @@ Shader "Sunscar/Surface"
                 float2 f = frac(float2(lat / 3.1 + 7.0, s / 7.3));
                 float2 ext = float2(0.15 + 0.3 * Hash2(cell + 3.1), 0.1 + 0.35 * Hash2(cell + 5.7));
                 float2 dd = abs(f - 0.5) - ext;
-                half inPatch = step(h, _Patch * 0.22) * step(max(dd.x, dd.y), 0.0);
-                half seam = step(h, _Patch * 0.22) * (1.0 - smoothstep(0.0, 0.025, abs(max(dd.x, dd.y))));
-                alb *= lerp(1.0, Hash2(cell + 9.2) > 0.5 ? 0.72 : 1.18, inPatch);
-                alb *= 1.0 - seam * 0.45;
+                // FIX-OOB (owner 18:09): patches read as subtle repairs, not black squares — soft noisy edge,
+                // ±8-10 % value (was 0.72 / 1.18 on a hard step) and a faint seam (was 45 % dark).
+                half edgeN = (SAMPLE_TEXTURE2D(_Noise, sampler_Noise, float2(lat, s) / 1.3 + 0.37).r - 0.5) * 0.05;
+                half pd = max(dd.x, dd.y) + edgeN;
+                half isPatch = step(h, _Patch * 0.22);
+                half inPatch = isPatch * (1.0 - smoothstep(-0.03, 0.0, pd));
+                half seam = isPatch * (1.0 - smoothstep(0.0, 0.03, abs(pd)));
+                alb *= lerp(1.0, Hash2(cell + 9.2) > 0.5 ? 0.9 : 1.08, inPatch);
+                alb *= 1.0 - seam * 0.12;
 
                 half cr = SAMPLE_TEXTURE2D(_Noise, sampler_Noise, float2(lat, s) / 5.7 + 0.17).g;
                 half cw = max(fwidth(cr), 1e-3);
@@ -176,7 +181,7 @@ Shader "Sunscar/Surface"
                     half3 nt = normalize(half3(nTs.xy + dN.xy, nTs.z));
                     n = normalize(t * nt.x + bt * nt.y + n0 * nt.z);
                 }
-                n = normalize(lerp(n, n0, saturate(inPatch * 0.4 + oil * 0.6)));
+                n = normalize(lerp(n, n0, saturate(inPatch * 0.12 + oil * 0.6)));
 
                 // ---- light (URP Lit-like: Lambert + Blinn spec + SH + reflection) ----
                 float4 sc = TransformWorldToShadowCoord(wp);

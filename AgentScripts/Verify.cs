@@ -504,6 +504,75 @@ public static class Verify
         return Result("Race3Laps", pass, m);
     }
 
+    // ---------------- FIX-OOB (P009): off-track auto-reset on every track ----------------
+    // Per track (loaded via MainMenu.StartQuickRace): race running, then (1) the player and (2) one AI car are put 6 m
+    // past the barrier face (the remembered "last spot on the road" re-armed at that arc). Pass: each comes back within
+    // 1.8-4.5 s, OutOfBounds reports "outside", the car is inside the drivable width, and the LapTracker's lap / next
+    // checkpoint / completed laps are unchanged. shots=1 captures Screenshots/FIX_OOB_<track>_out/_back.png (player).
+    public static async Task<string> OutOfBounds(string tracks = "savanna,mbare,vicfalls,capetown", int shots = 0)
+    {
+        RequirePlay();
+        var scenes = new Dictionary<string, string> { ["savanna"] = "SavannaCircuit", ["mbare"] = "MbareStreet", ["vicfalls"] = "VictoriaFalls", ["capetown"] = "CapeTown" };
+        var rows = new List<string>(); bool all = true;
+        foreach (var id in tracks.Split(','))
+        {
+            MainMenu.StartQuickRace(id, RaceMode.CircuitRace, "gt3r", Difficulty.Medium, 3);
+            bool loaded = await WaitScene(scenes[id]);
+            await WaitGame(1.3f);
+            var rm = Object.FindFirstObjectByType<RaceManager>();
+            var path = Object.FindFirstObjectByType<TrackPath>();
+            if (!loaded || !rm || !path) { all = false; rows.Add(new Json().Add("track", id).Add("loaded", false).ToString()); continue; }
+            rm.StartRace();
+            while (rm.State == RaceState.Countdown) await Task.Delay(10);
+            await WaitGame(3f);
+            var oob = global::OutOfBounds.Instance;
+            var ai = rm.Racers.First(r => r != rm.PlayerRacer);
+            var tj = new Json().Add("track", id).Add("guard", oob != null);
+            bool ok = oob != null;
+            foreach (var (who, frac, side) in new[] { (rm.PlayerRacer, 0.37f, 1), (ai, 0.62f, -1) })
+            {
+                if (!oob) break;
+                string tag = who == rm.PlayerRacer ? "player" : "ai";
+                float s = path.Length * frac;
+                Vector3 c = path.PointAt(s), right = path.RightAt(s) * side;
+                float face = 40f;
+                foreach (var h in Physics.RaycastAll(c + Vector3.up * 1.5f, Vector3.down, 6f, ~0, QueryTriggerInteraction.Ignore).Where(h => !h.collider.attachedRigidbody).OrderBy(h => h.distance).Take(1))
+                    c.y = h.point.y;
+                foreach (var h in Physics.RaycastAll(c + Vector3.up * 0.6f, right, 45f, ~0, QueryTriggerInteraction.Ignore).Where(h => !h.collider.attachedRigidbody && Vector3.Dot(h.normal, Vector3.up) < 0.7f).OrderBy(h => h.distance).Take(1))
+                    face = h.distance;
+                Vector3 outP = c + right * (face + 6f);
+                float gy = c.y;
+                foreach (var h in Physics.RaycastAll(outP + Vector3.up * 30f, Vector3.down, 60f, ~0, QueryTriggerInteraction.Ignore).Where(h => !h.collider.attachedRigidbody && h.collider.gameObject.layer != 2).OrderBy(h => h.distance).Take(1))
+                    gy = h.point.y;
+                outP.y = gy + 0.6f;
+                var lt = who.Laps; int lap0 = lt.Lap, next0 = lt.NextCheckpoint, done0 = lt.CompletedLaps, resets0 = oob.Resets;
+                who.Car.Teleport(outP, Quaternion.LookRotation(path.TangentAt(s)));
+                await WaitGame(0.05f);
+                oob.Rearm(who, s - 20f);
+                float t0 = Time.time; bool captured = false;
+                while (oob.Resets == resets0 && Time.time - t0 < 6f)
+                {
+                    if (shots > 0 && !captured && tag == "player" && Time.time - t0 > 0.8f) { captured = true; ScreenCapture.CaptureScreenshot($"Screenshots/FIX_OOB_{id}_out.png"); }
+                    await Task.Delay(5);
+                }
+                float took = Time.time - t0;
+                await WaitGame(0.6f);
+                if (shots > 0 && tag == "player") { ScreenCapture.CaptureScreenshot($"Screenshots/FIX_OOB_{id}_back.png"); await WaitGame(0.2f); }
+                Vector3 p = who.transform.position; float sp = path.Project(p);
+                float lat = Mathf.Abs(Vector3.Dot(p - path.PointAt(sp), path.RightAt(sp)));
+                bool back = oob.Resets == resets0 + 1 && took >= 1.8f && took <= 4.5f && oob.LastReason.EndsWith(":outside");
+                bool inside = lat <= path.halfWidth + 1.5f;
+                bool state = lt.Lap == lap0 && lt.NextCheckpoint == next0 && lt.CompletedLaps == done0;
+                ok &= back && inside && state;
+                tj.Add(tag + "Face", face).Add(tag + "ResetAfterS", took).Add(tag + "Reason", oob.LastReason).Add(tag + "LatAfter", lat)
+                  .Add(tag + "Back", back).Add(tag + "Inside", inside).Add(tag + "LapStateKept", state);
+            }
+            all &= ok;
+            rows.Add(tj.Add("pass", ok).ToString());
+        }
+        return Result("OutOfBounds", all, new Json().Raw("tracks", "[" + string.Join(",", rows) + "]"));
+    }
+
     // ---------------- T08: AI pace calibration + recovery ----------------
     static float Median(List<float> xs) { if (xs.Count == 0) return 0f; var o = xs.OrderBy(x => x).ToList(); int n = o.Count; return n % 2 == 1 ? o[n / 2] : 0.5f * (o[n / 2 - 1] + o[n / 2]); }
 

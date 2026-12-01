@@ -2334,8 +2334,35 @@ public static class BuildScene
         go.AddComponent<MeshFilter>().sharedMesh = SaveMesh(mesh, name.Replace(" ", "").Replace("/", ""));
         go.AddComponent<MeshRenderer>().sharedMaterial = mat;
         var mc = go.AddComponent<MeshCollider>(); mc.sharedMesh = mesh; mc.sharedMaterial = BarrierPhysics();
+        // FIX-OOB (P009): the walls are 0.9-1.2 m and a car hitting one at ~25 deg / 180+ km/h climbed and vaulted it.
+        // An invisible catch fence (collider only, Ignore Raycast layer so the chase camera and name tags skip it)
+        // carries the barrier up to FenceTop above the wall foot.
+        if (h < FenceTop)
+        {
+            var fv = new List<Vector3>(); var ft = new List<int>();
+            for (int f = 0; f < 3; f++)
+            {
+                int start = fv.Count;
+                for (int k = 0; k <= count; k++)
+                {
+                    int i = (i0 + k) % n;
+                    Vector3 right = Vector3.Cross(Vector3.up, tan[i]).normalized;
+                    float o = off(i), y0 = h - 0.05f;
+                    Vector2 e0 = f == 0 ? new Vector2(o - thick / 2, y0) : f == 1 ? new Vector2(o - thick / 2, FenceTop) : new Vector2(o + thick / 2, FenceTop);
+                    Vector2 e1 = f == 0 ? new Vector2(o - thick / 2, FenceTop) : f == 1 ? new Vector2(o + thick / 2, FenceTop) : new Vector2(o + thick / 2, y0);
+                    fv.Add(c[i] + right * e0.x + Vector3.up * e0.y); fv.Add(c[i] + right * e1.x + Vector3.up * e1.y);
+                    if (k < count) { int a0 = start + k * 2; ft.AddRange(new[] { a0, a0 + 2, a0 + 1, a0 + 1, a0 + 2, a0 + 3 }); }
+                }
+            }
+            var fm = new Mesh { name = name + " Fence", indexFormat = IndexFormat.UInt32 };
+            fm.SetVertices(fv); fm.SetTriangles(ft, 0); fm.RecalculateNormals(); fm.RecalculateBounds();
+            var fence = new GameObject(name + " Fence") { layer = 2 };
+            fence.transform.SetParent(go.transform, false);
+            var fc = fence.AddComponent<MeshCollider>(); fc.sharedMesh = SaveMesh(fm, (name + "Fence").Replace(" ", "").Replace("/", "")); fc.sharedMaterial = BarrierPhysics();
+        }
         return go;
     }
+    const float FenceTop = 2.6f;   // FIX-OOB: catch-fence top above the wall foot (m)
 
     static GameObject Box(string name, Transform parent, Vector3 pos, Quaternion rot, Vector3 scale, Material mat, bool shadows = true)
     {

@@ -132,6 +132,7 @@ public class RaceManager : MonoBehaviour
             paint.color = GameSession.Paint.Value; paint.solid = true; paint.Apply();
         }
         tracker = FindFirstObjectByType<PositionTracker>();
+        if (!GetComponent<OutOfBounds>()) gameObject.AddComponent<OutOfBounds>().manager = this;   // FIX-OOB: off-track auto-reset, every car
         if (car) car.InputEnabled = false;
         int n = checkpoints.Length;
         SectorGates = n >= 3 ? new[] { Mathf.RoundToInt(n / 3f), Mathf.RoundToInt(2f * n / 3f) } : new int[0];
