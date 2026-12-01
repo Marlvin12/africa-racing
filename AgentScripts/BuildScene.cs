@@ -7161,6 +7161,15 @@ public static class BuildScene
             CliffGo("Falls Wall", fv, fuv, ft, new[] { gFalls });
             VfSheet("Lip Sill", gz, fpath.Count, 3, (i, j) => { var p = fpath[i]; float lx = VfLipX(p.z); return j == 0 ? p : j == 1 ? new Vector3(lx + 2f, p.y, p.z) : new Vector3(lx + 10f, p.y - 2.6f, p.z); },
                 (i, j) => new Vector2(fpath[i].z, j * 5f), null, null, matRimRock, true);
+            // FIX2 (A133, S8): the east end of the First Gorge was a hard dark box corner from the air → a vegetated talus slope
+            // closes it: from the rim at z ≈ −452 it falls in a curve to the pool under the last cataract, ragged at the top edge
+            VfSheet("East End Talus", gz, 7, 14, (j, i) =>
+            {
+                float u = i / 13f, t = j / 6f, x = Mathf.Lerp(VfRimX(VfGorgeZ0) - 10f, VfLipX(VfGorgeZ0) + 8f, u);
+                float z = VfGorgeZ0 - 16f + 42f * Mathf.Pow(t, 0.8f) + 5f * Mathf.Sin(x / 11f) * (1f - t) + 9f * Mathf.Sin(u * Mathf.PI) * t;
+                float y = Mathf.Lerp(1.2f, -42f, Mathf.Pow(t, 1.1f)) + 2.5f * Mathf.Sin(x / 7f + t * 4f) * t;   // into the gorge mist (fog floor hides the foot)
+                return new Vector3(x, y, z);
+            }, (j, i) => new Vector2(i * 0.35f, j * 0.35f), null, null, Mat("VfEndTalus", Palette.Hex("#7A7650"), null, Vector2.one, 0.1f), true);   // sun-dried scrub, lighter than the rim rock (the dark box corner)
             VfScanSkin(gz, path, pn, grp, fpath, capY, log);
             log.AppendLine($"gorges: rim cliffs {cv.Count} verts along {path.Count} rim points, falls wall {fv.Count} verts; First Gorge z {VfGorgeZ0:F0}..{VfGorgeZ1:F0} closed at both ends, depth {VfGorgeDepth:F0} m, lip {VfLipY:F0} m; outlet x {VfOutletX0:F0}..rim |z| < {VfOutletZ:F0}");
 
@@ -7187,6 +7196,22 @@ public static class BuildScene
                 float t = i / 95f, off = offs[j], wd = 14f * VfS(2f, 20f, off), width = 904f + 0.52f * off + 2f * wd;
                 return new Vector2(Mathf.Min(off, Mathf.Max(0f, Mathf.Min(t, 1f - t) * width - wd) + 4f), 0f);
             }, null, matZam, true);
+            // FIX2 (A133, S8): past the river's horizon fade there was nothing — the sky-blue void below the horizon showed a
+            // straight edge (and, beyond the ShotCam's 4 km clip, a dark band). A haze floor in the fog colour (unlit, so it IS the
+            // fog at every distance) rings the ±1 km terrain under the terrain rim and the river, and turns up into a bowl past
+            // 3 km (the race camera's far clip is 2 km, so the race line never sees the bowl): the river now melts into haze.
+            {
+                var mHaze = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = "VfHazeFloor" };
+                mHaze.SetColor("_BaseColor", horizon); mHaze = Save(mHaze, "VfHazeFloor");
+                float[] hr = { 0f, 2000f, 3000f, 3400f, 3800f, 4400f }, hy = { -4f, -4f, -4f, 150f, 450f, 1100f };
+                var hz = VfSheet("Haze Floor", gz, 97, hr.Length, (i, j) =>
+                {
+                    float a = i / 96f * Mathf.PI * 2f, cx = Mathf.Cos(a), sz = Mathf.Sin(a);
+                    float r = j == 0 ? 985f / Mathf.Max(Mathf.Abs(cx), Mathf.Abs(sz)) : hr[j];
+                    return new Vector3(cx * r, hy[j], sz * r);
+                }, null, null, null, mHaze, true);
+                foreach (var hrr in hz.GetComponentsInChildren<Renderer>()) { hrr.shadowCastingMode = ShadowCastingMode.Off; hrr.receiveShadows = false; }
+            }
             var matGorgeW = WaterMat("VfGorgeRiver", Palette.Hex("#1F3A32"), Palette.Hex("#2F4F45"), horizon);
             matGorgeW.SetFloat("_TileA", 30f); matGorgeW.SetFloat("_TileB", 11f); matGorgeW.SetVector("_FlowA", new Vector4(6.5f, 0.6f, 0, 0)); matGorgeW.SetVector("_FlowB", new Vector4(4.5f, -0.8f, 0, 0));
             matGorgeW.SetFloat("_ShoreMode", 1f); matGorgeW.SetFloat("_DepthDist", 26f); matGorgeW.SetFloat("_FoamWidth", 9f); matGorgeW.SetFloat("_Caps", 0.55f); matGorgeW.SetFloat("_NormalStrength", 1.0f);
@@ -8177,6 +8202,31 @@ public static class BuildScene
         }
         PlumeCard("Plume Card Chasm", -30f, 0.15f, 1f, 6f, 0f, 1f, mPlumeFront);        // stands in the chasm, leans toward the rainforest rim
         PlumeCard("Plume Card River", 34f, 0.1f, 0.9f, 22f, 0.43f, 0.85f, mPlumeBack);   // behind the lip: starts above the palm-island horizon
+        // FIX2 (A133, S8): from the air the plume cards read as flat vertical sheets → they fade out when seen from high above
+        // (Falls _TopFade; the race line looks at them level or from below, unchanged) and a crown of big camera-facing soft
+        // puffs carries the smoke instead: billboards look round from every side, soft-particle depth fade where they touch the
+        // water, and they thin out as they rise (alpha over lifetime + upward drift = height fade)
+        foreach (var pm in new[] { mPlumeBack, mPlumeFront }) { pm.SetFloat("_TopFade", 0.8f); Fix(pm); }
+        {
+            var crownMat = VfFx("VfPlumeCrown", Color.white, texPuff); crownMat.renderQueue = 3012;
+            crownMat.SetFloat("_SoftParticlesEnabled", 1f); crownMat.EnableKeyword("_SOFTPARTICLES_ON");
+            crownMat.SetFloat("_SoftParticlesNearFadeDistance", 0f); crownMat.SetFloat("_SoftParticlesFarFadeDistance", 40f);
+            crownMat.SetVector("_SoftParticleFadeParams", new Vector4(0f, 1f / 40f, 0f, 0f)); Fix(crownMat);
+            var crown = Mist("Plume Crown", new Vector3(712f, 95f, 60f), new Vector3(70f, 90f, 640f), 0.9f, new Vector2(45f, 70f), new Vector2(110f, 190f), new Vector2(1.5f, 3.2f), -1.2f, 0.5f, 48, 4f);
+            Puff(crown, 0.42f); crown.GetComponent<ParticleSystemRenderer>().sharedMaterial = crownMat;
+            var cg = new Gradient();
+            cg.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                       new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.9f, 0.15f), new GradientAlphaKey(0.55f, 0.55f), new GradientAlphaKey(0f, 1f) });
+            var col2 = crown.colorOverLifetime; col2.color = cg;
+        }
+        // FIX2 (A133): spray drifting out of the Eastern Cataract over the talus at the gorge's east end (soft, round-edged sheets)
+        for (int k = 0; k < 3; k++)
+        {
+            int kk = k; float ey = 15f - 3.5f * k, x0 = VfRimX(VfGorgeZ0) - 24f, x1 = VfLipX(VfGorgeZ0) + 18f;
+            VfSheet($"East End Mist {k}", root, 7, 9, (j, i) => new Vector3(Mathf.Lerp(x0, x1, i / 8f), ey + 2.5f * Mathf.Sin(i * 0.9f + j + kk), VfGorgeZ0 - 34f + j * 11f + 4f * kk),
+                (j, i) => new Vector2(i * 0.17f + 0.3f * kk, j * 0.21f + 0.2f * kk), (j, i) => new Vector2(1f, 0f),
+                (j, i) => { var c = Color.Lerp(mistShade, Color.white, 0.6f - 0.15f * kk); float u = i / 8f * 2f - 1f, w = j / 6f * 2f - 1f; c.a = (0.62f - 0.1f * kk) * Mathf.Pow(Mathf.Clamp01(1f - (u * u + w * w) * 0.85f), 1.5f); return c; }, mFog);
+        }
         float[] crossZ = { 300f, 185f, 30f, -95f, -190f };
         for (int k = 0; k < crossZ.Length; k++)
         {

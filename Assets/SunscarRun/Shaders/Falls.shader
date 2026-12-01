@@ -25,6 +25,7 @@ Shader "Sunscar/Falls"
         _VCol ("Tint by vertex colour", Float) = 0
         _FogMul ("Scene fog amount", Range(0, 1)) = 1
         _EdgeFade ("Fade when seen edge-on (0 = off)", Range(0, 1)) = 0
+        _TopFade ("Fade when seen from high above (0 = off)", Range(0, 1)) = 0
     }
     SubShader
     {
@@ -49,15 +50,16 @@ Shader "Sunscar/Falls"
                 float4 _MainTex_ST;
                 half4 _Lit, _Shadow;
                 float _TileV, _Speed, _ScrollU, _Pow, _Lum, _Cut0, _Cut1, _Alpha, _SoftDist, _SunMix;
-                half4 _StreakCol; float _Streak, _VCol, _FogMul, _EdgeFade;
+                half4 _StreakCol; float _Streak, _VCol, _FogMul, _EdgeFade, _TopFade;
             CBUFFER_END
             struct A { float4 p : POSITION; float3 n : NORMAL; half4 c : COLOR; float2 uv : TEXCOORD0; float2 uv2 : TEXCOORD1; };
-            struct V { float4 p : SV_POSITION; half4 c : TEXCOORD0; float4 uv : TEXCOORD1; float fog : TEXCOORD2; float eye : TEXCOORD3; float nv : TEXCOORD4; };
+            struct V { float4 p : SV_POSITION; half4 c : TEXCOORD0; float4 uv : TEXCOORD1; float fog : TEXCOORD2; float eye : TEXCOORD3; float nv : TEXCOORD4; float up : TEXCOORD5; };
             V vert(A i)
             {
                 V o; float3 w = TransformObjectToWorld(i.p.xyz); o.p = TransformWorldToHClip(w);
                 o.c = i.c; o.uv = float4(i.uv, i.uv2); o.fog = ComputeFogFactor(o.p.z); o.eye = -TransformWorldToView(w).z;
                 o.nv = abs(dot(TransformObjectToWorldNormal(i.n), normalize(_WorldSpaceCameraPos - w)));
+                o.up = normalize(_WorldSpaceCameraPos - w).y;   // FIX2: > 0 when the camera looks down on this point
                 return o;
             }
             half4 frag(V i) : SV_Target
@@ -89,6 +91,7 @@ Shader "Sunscar/Falls"
                 half3 hue = L.color / max(max(L.color.r, L.color.g), max(L.color.b, 1e-3));
                 col *= lerp(half3(1, 1, 1), hue, _SunMix);
                 if (_EdgeFade > 0.0) a *= smoothstep(0.02, _EdgeFade, i.nv);   // B04b: a flat mist card must vanish before it is seen edge-on
+                if (_TopFade > 0.0) a *= 1.0 - _TopFade * smoothstep(0.12, 0.45, i.up);   // FIX2 (A133): plume cards give way to puffs from the air
                 if (_SoftDist > 0.0)
                 {
                     float2 suv = i.p.xy / _ScaledScreenParams.xy;
