@@ -523,3 +523,100 @@ in §2 and should not be quoted outside the team.
    (as §3.2), so the lap and AI lines stay validated. A second crossing is logged as a future idea for the owner.
 2. **Livingstone statue:** replaced with a plain stone viewpoint marker reading "MOSI-OA-TUNYA — THE SMOKE THAT
    THUNDERS" (the falls' Kololo/Lozi name). Keeps a strong local cue without centring a colonial monument.
+
+---
+
+## 7. Gorge rebuild with scans (A025, A028; prep run P-E, 2026-11-30)
+
+**Why.** Four reviews failed the procedural walls (stacked concrete → black slabs → checkerboard → "bark/timber planks"
+at S6; flat green rectangles and ruler-straight legs at S8). Noise on extruded strips cannot fake fractured basalt. Real
+scans carry the right silhouette (columns, blocky joints, ledges) at every distance, so the shader only has to unify colour.
+
+### 7.1 What is staged (all CC0 / CC BY 4.0, credits in each folder's `CREDITS.txt`)
+
+Models: `SketchfabStaging/campaign/vf_gorge/prepped/` (`_LOD0.glb` ≤ 150k tris + 2048 albedo, `_LOD1.glb` ≤ 20k + 1024;
++Y up, **face → +Z**, pivot bottom-centre, metres). Sources in `src/`, API metadata in `_meta/`, renders in `previews/`.
+
+| Module | Size X×Y×Z m | LOD0 / LOD1 tris | Use |
+|---|---|---|---|
+| `vfg_columnar_organs` | 52 × 30 × 13 | 150k / 20k | Main wall: tall vertical columns (Réunion basalt). Ragged left/right edges = overlap them |
+| `vfg_columnar_quarry` | 38 × 30 × 13 | 150k / 20k | Main wall: columns over a rubbly base, **mossy/green top** → top tier and benches only |
+| `vfg_blocky_face` | 24 × 25 × 9 | 122k / 20k | Blocky jointed face with moss streaks → spray zone, lower tiers, Danger Point |
+| `vfg_buttress_nose` | 53 × 30 × 28 | 119k / 20k | Promontory / buttress nose (has a small cave: face it away from the road or bury it in mist) |
+| `vfg_scree_slope_cap` | 60 × 33 × 60 | 150k / 20k | 30–35° grassy slope with rock outcrops → the dry **scree cap** on Legs A/B (§3.2 "top 20–25 m 45° scree") and gorge-edge topology from the air |
+| `vfg_column_ledge` | 10 × 4 × 11 | 100k / 20k | Hexagonal column tops → dressing on benches and the Knife-Edge; optional |
+
+Textures: `HDStaging/campaign/vf_gorge/` (2K, Color/NormalGL/Roughness/AO/**Displacement**): `acg_Rock031_2k` (dark basalt,
+the wall), `acg_Rock037_2k` (black wet rock with moss leaks, spray zone), `ph_cliff_side_2k` (red-brown blocky, dry Legs).
+Preview `_preview_vf_gorge_textures.jpg`. Grain of Rock031/037 runs ~25° diagonal: rotate the wall-plane projection so it lies horizontal.
+
+Mock (crude CPU render, no fog/lighting): `previews/mock_wall_4tiers_backing.jpg` reads as a fractured rock wall;
+`mock_wall_no_backing_FAIL.jpg` shows why the backing core below is mandatory (scan outlines are ragged, sky shows through).
+
+### 7.2 Assembly recipe (BuildScene, not hand-placed)
+
+1. **Keep the existing generated wall as a backing core** (it already follows the `VfInGorge` polygon, the rim control points,
+   the colliders and the "no wall within 2 m" check). Push it **3 m back** from the rim line, drop its noise/streak layers, give it
+   plain triplanar Rock031 at value ~`#2A2420`. It only fills gaps; it must never be the visible surface in S4/S6.
+2. **Scan skin.** Walk the rim polyline in steps of **0.7 × module width** (≈ 30–35 % overlap). At each step place a module
+   facing into the chasm (`+Z` = inward normal of the rim segment), foot on the tier height, front 0–2 m proud of the core:
+   - 100 m wall = **4 tiers** at about −104, −82, −60, −38 (relative to the lip at −2), each tier 30 m modules scaled 0.9–1.15
+     so tiers interlock ~8 m. The §3.2 benches at −25/−55/−85 fall between tiers: set the tier above **2–5 m further back**
+     so a ledge shows; put `vfg_column_ledge` + fern decals on it.
+   - Pick per tier: bottom two tiers `organs`/`blocky`/`quarry` (no mossy top); top tier `organs`/`quarry` (mossy top = rim green);
+     a `buttress_nose` every 4–6 steps and on every promontory/clump (C1, C2), Danger Point and the hairpin.
+   - Per instance: seeded yaw ±15°, mirror X 50 %, scale 0.9–1.15, small Z jitter ±1.5 m. Seed from rim arc length so rebuilds are stable.
+   - Top of the top tier sits 0.5–2 m **below** the rim ground so the terrain/verge overlaps it; never let a scan stick above the rim.
+3. **Zig-zag plan.** Do not draw Legs A/B as straight lines (R8 fail). Build each leg's rim from control points at 25–40 m spacing with
+   ±6–10 m lateral noise and 2–3 kinks of 10–25°; at each bend put a `buttress_nose` on the outside corner (the real gorges bend at
+   sharp noses). Chasm width stays 105–127 m (§3.2).
+4. **Dry legs (A/B).** Same wall recipe but only 3 tiers of cliff, then `vfg_scree_slope_cap` instances along the rim, rotated so the
+   slope falls into the gorge, overlapping the top tier by ~5 m; their top edge blends into the terrain (see 7.4).
+5. **Lip slabs in Devil's Cataract (R8):** delete the floating dark slabs; use 2–3 `blocky_face` LOD1 pieces, half-sunk, in the chute instead.
+
+### 7.3 Material (one shader, `Sunscar/Basalt` reworked or a new `Sunscar/BasaltScan`)
+
+- Base = the scan's own baked albedo (already white-balanced). **Unify** all modules: convert to luminance, then
+  `lerp(scanAlbedo, lum * tint, 0.6)`; tints: sunlit dry `#5E4A3A`, wet `#1E1B1A` (targets from §3.2).
+- Overlay triplanar **Rock031** (normal + height) at 4 m and 23 m tiling, height-blended (`Displacement`) over the scan at 50 %:
+  the scan gives the big shapes, Rock031 the 10 cm–1 m fracture. No streak noise — that is what read as bark.
+- **Wetness mask** = f(distance to falls line x≈730, height below lip, spray-side): spray zone → blend in **Rock037**, smoothness 0.55,
+  albedo × 0.55. Bottom third of the First Gorge fades to the mist colour (keep the existing vertex-colour fade, now in world Y).
+- **Dry legs** far from spray: blend `cliff_side` (red-brown) at 30–50 % on sun-facing faces, smoothness 0.15.
+- Moss/fern: world-normal-up mask (ledges, top 3 m) × wetness → green `#4F6B2E`; plus 6–10 fern/creeper **decal or card clumps**
+  per 100 m on ledges and in the overlap seams (seams are where the eye catches repetition — hide them with plants and mist).
+
+### 7.4 Aerial (S8): no flat rectangles
+
+- The plateau "flat green rectangles" are terrain patches with hard borders. Replace with: (a) terrain heights that **dip 2–6 m
+  toward the rim** over the last 15–25 m (gorge-edge topology), sampled from the rim polyline distance field; (b) a **rainforest
+  canopy band**: a strip mesh 15–40 m wide along the spray-side rim (irregular width from noise, height 12–25 m, dark green
+  billboards/canopy blobs with a soft alpha edge), so from the air the rim reads as a ragged dark-green ribbon, as in
+  `ref_aerial_zigzag_gorges.jpg`; (c) away from the spray, terrain splat fades rim green → gold/khaki woodland over 60–120 m
+  with noise, never a straight edge. No splat or patch edge may be a straight line longer than 30 m.
+- Legs A/B: the scree caps give the sloped shoulder seen in the aerial refs; terrain must meet their top edge (raise/lower terrain to the cap, not the other way).
+
+### 7.5 Budget and LOD
+
+- Spacing 0.7 × width ⇒ about **1 module per 25 m of rim per tier**. First Gorge (both walls) + gap + Legs A/B ≈ 2.2 km of wall face
+  ⇒ ~90 cols × 3.5 tiers ≈ **300 instances**. Use LOD1 (20k) as the default and LOD0 only within ~120 m of the road (S4/S6 walls,
+  Danger Point), so the typical view holds ~10 LOD0 + ~100 LOD1 ≈ 3.5M tris before culling — too much for PERF2 Low.
+  Therefore: **LODGroup per instance: LOD0 0–120 m, LOD1 120–600 m, cull beyond** (the backing core covers the far view);
+  GPU instancing on (6 meshes × 2 LODs, one material + per-instance tint/wetness via MaterialPropertyBlock); static batching off for these.
+  If p95 regresses, add a LOD2 by running `prep2.py --lod0 20000 --lod1 5000` on the LOD1 outputs (5 min, no Blender needed).
+- Low preset: LOD bias 0.6, Rock031 overlay single tiling, no Rock037 height blend.
+- Textures: 6 × 2048 + 6 × 1024 albedo (~40 MB in VRAM uncompressed; use BC7/ASTC) + 3 PBR sets.
+- Colliders: keep the existing simple wall colliders; scans get **no** mesh colliders.
+
+### 7.6 Pass check (same shots, §4)
+
+S4: warm brown-black benched basalt with a green rim, no floating slabs. S6: near wall reads as fractured columnar rock
+(not planks/bark) at 20–60 m, ledges with plants. S8: ragged dark-green rim ribbon, gorge bends at least twice with noses,
+no straight patch edges. Reviewer writes the one-sentence "would a Zimbabwean recognise it?" line per shot.
+
+### 7.7 Prep notes
+
+No Blender on this Mac; prep used Python (trimesh + fast-simplification + xatlas) in `AgentScripts/Staging/CampaignPE/prep2.py`.
+Meshes are welded by position before decimation (decimating Sketchfab's 65k-vertex parts separately tore holes), then re-unwrapped
+and the albedo re-baked from the source (texture or, for `columnar_quarry`, vertex colour). No normal maps were baked; the shader's
+triplanar Rock031 normal supplies surface detail. If Blender becomes available, baking a high→low normal map for LOD0 is a cheap upgrade.

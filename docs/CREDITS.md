@@ -5,8 +5,23 @@ https://creativecommons.org/licenses/by/4.0/). Credit is required wherever the g
 in-game main-menu footer lists the car models. No changes to the licences; the models were rescaled, re-oriented, had
 their wheels split into separate meshes and (AI cars) were repainted in Unity.
 
-Trademarks: the cars are real-brand vehicles. Brand names, badges and liveries belong to their owners. Fine for the
-prototype; de-badge/rename or license before any sale (see docs/ASSET_LIST.md).
+Trademarks (B15, owner decision 19:2x Nov 30): the roster cars are **de-badged and renamed** in the game. AgentScripts/debadge_cars.py
+(originals kept untouched in SketchfabStaging/cars_originals/) paints maker logos, model lettering, real sponsor/tyre/wheel brand text and
+a photo watermark out of the embedded textures and removes modelled badge meshes; the UI shows fictional makers and models only
+(table below). The body shapes still resemble the real cars (trade-dress risk, not a licence one). Provenance of the MattDoesBlender
+models (game-helper planes; the M4's `LOD_A_*_mm_*` node naming matches the Real Racing 3 pattern) should be checked before a
+commercial release.
+
+| Asset (internal id, unchanged) | In-game name | Modifications (CC BY 4.0 "indicate changes") |
+|---|---|---|
+| player_porsche_911_gt3r (gt3r) | Nyika Chui GT3 | maker plate + "MOTORSPORT" band, livery maker/oil-sponsor/"GT3R" lettering, team-name decal, tyre brand band removed; renamed; repainted |
+| ai_bmw_m4_gt3 (m4gt3) | Matopo Kudu GT3 | roundel + model badges, livery maker/sponsor strips, URL lettering, cockpit wheel/display logos, tyre + wheel-maker text removed; renamed |
+| ai_porsche_930_turbo (p930) | Nyika Duma 75 Turbo | maker lettering on the rear reflector, headlamp maker text removed; renamed; repainted |
+| ai_nissan_r34_gtr (r34) | Sahel Addax GT-S | maker emblem mesh + model-badge meshes/letters removed, grille badge texture blanked, tyre-wall brand text removed; renamed; repainted |
+| ai_bmw_e36_m3 (e36) | Matopo Bushbuck TC | roundels, wheel-maker and model badge decals, tyre-wall text removed; renamed; repainted |
+| ai_koenigsegg_one1 (one1) | Sahel Simoom R | no legible marks found; renamed; repainted |
+| car_bugatti_chiron (chiron) | Limpopo Mopane 16 | (earlier: logo mesh, badge/rim-cap textures blurred) rear maker badge mesh, logo mesh, dash maker logos and a website watermark removed; renamed; repainted |
+| car_civic_eg6 (ek9 slot) | Limpopo Dassie R | (F6 prep: number plate blurred, no badges) renamed; repainted. Replaces the stylized EK9 (file kept, unused) |
 
 ## In the game (cars)
 
@@ -41,8 +56,9 @@ Modified copies: jacaranda = static copy + LOD1 + purple crown (prep_jacaranda.p
 
 | Asset | Title | Author | Licence | Source | Used as |
 |---|---|---|---|---|---|
+| car_civic_eg6 | 1991 Honda Civic EG6 | [rifdanzz](https://sketchfab.com/rifdanzz) | CC BY 4.0 | https://sketchfab.com/3d-models/1991-honda-civic-eg6-f81da34570b145deb463fa091604d251 | Garage car "Limpopo Dassie R" (Art/Vehicles/CivicEG6), B15; modified: rescaled, re-oriented, wheels split, plate blurred, renamed |
 | car_bugatti_chiron | Free Bugatti Chiron | [ALIEEEN](https://sketchfab.com/ALIEEEN) | CC BY 4.0 | https://sketchfab.com/3d-models/free-bugatti-chiron-374890e62c5a44e9a739ca638b6e0a18 | Garage car (Art/Vehicles/BugattiChiron); modified: logo mesh removed, badge/rim-cap textures blurred |
-| car_honda_civic_ek9 | Honda Civic Type R (EK9) - Low Poly & Stylized | [marksform](https://sketchfab.com/marksform) | CC BY 4.0 | https://sketchfab.com/3d-models/honda-civic-type-r-ek9-low-poly-stylized-599b4155e11d41ee9ea9d8306b4b5cff | Garage car (Art/Vehicles/HondaCivicEK9); modified: tyre lettering and shields blurred |
+| car_honda_civic_ek9 | Honda Civic Type R (EK9) - Low Poly & Stylized | [marksform](https://sketchfab.com/marksform) | CC BY 4.0 | https://sketchfab.com/3d-models/honda-civic-type-r-ek9-low-poly-stylized-599b4155e11d41ee9ea9d8306b4b5cff | **Not in the game since B15** (replaced by the EG6; file kept in Art/Vehicles/HondaCivicEK9). Was: Garage car (Art/Vehicles/HondaCivicEK9); modified: tyre lettering and shields blurred |
 
 ## In the game (Phase 2/3 scenery, Assets/SunscarRun/Art/Environment/*, CREDITS.txt per folder)
 
@@ -172,7 +188,7 @@ Orchestrator decision 2026-11-29: cars that look ripped from commercial games ar
 
 | Asset | Title | Author | Licence | Notes |
 |---|---|---|---|---|
-| Assets/Models/Porsche992GT3R | Porsche 992 GT3 R | MattDoesBlender | **CC BY-NC-SA 4.0** (non-commercial) | Previous player car; profile `gt3r992` in AgentScripts/BuildScene.cs. Not commercial-safe. |
+| Assets/Models/Porsche992GT3R | Porsche 992 GT3 R | MattDoesBlender | **CC BY-NC-SA 4.0** (non-commercial) | Previous player car. **B15: out of the playable roster** — the `gt3r992` profile and the `CarModel` default were removed from AgentScripts/BuildScene.cs; no scene, config or build references it. Files kept. Not commercial-safe. |
 
 ## HD pass textures and skies (D9, CC0)
 
