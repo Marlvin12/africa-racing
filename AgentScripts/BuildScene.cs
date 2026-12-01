@@ -13242,6 +13242,10 @@ public static class HDVisuals
             DF("RW2aScrubPatch", "grass_dry", 4f, 4f, normal: 0.8f, albedo: 0.7f),
             DF("B13BowlConcrete", "concrete_precast", 4f, 2f, normal: 0.7f), DF("MbWaterTowerConcrete", "concrete_precast", 2f, 4f, normal: 0.7f),
             DF("RW1bDirtSkirt", "laterite_red", 3f, 3f, normal: 0.6f, albedo: 0.6f),
+            DF("MbdBalcony", "concrete_precast", 4f, 1f, normal: 0.6f), DF("B12Trim", "plaster_stucco", 4f, 1f, normal: 0.6f),
+            DF("MbdGateBlack", "kerb_painted_concrete", 2f, 2f, normal: 0.35f, albedo: 0.8f), DF("MbdGateGreen", "kerb_painted_concrete", 2f, 2f, normal: 0.35f, albedo: 0.8f),
+            DF("MbdGateMaroon", "kerb_painted_concrete", 2f, 2f, normal: 0.35f, albedo: 0.8f), DF("MbdGateSlate", "kerb_painted_concrete", 2f, 2f, normal: 0.35f, albedo: 0.8f),
+            DF("B13Steel", "kerb_painted_concrete", 2f, 2f, normal: 0.3f, albedo: 0.8f), DF("B13SteelDark", "kerb_painted_concrete", 2f, 2f, normal: 0.3f, albedo: 0.8f),
         }),
         ["vicfalls"] = ("Assets/Generated/VicFalls", new[]
         {
