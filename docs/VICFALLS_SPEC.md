@@ -620,3 +620,13 @@ No Blender on this Mac; prep used Python (trimesh + fast-simplification + xatlas
 Meshes are welded by position before decimation (decimating Sketchfab's 65k-vertex parts separately tore holes), then re-unwrapped
 and the albedo re-baked from the source (texture or, for `columnar_quarry`, vertex colour). No normal maps were baked; the shader's
 triplanar Rock031 normal supplies surface detail. If Blender becomes available, baking a high→low normal map for LOD0 is a cheap upgrade.
+
+### 7.8 As built (RW2-VF, 2026-12-01)
+
+Built in `BuildScene.cs` (`VfScanImport`, `VfScanSkin`, `VfScanMat`, `VfLegAN/AS/BW/BE`), shader `Sunscar/BasaltScan`, runtime `GorgeScanCuller`,
+check `Verify.VfScanSkin`. Differences from 7.2–7.5: the core steps back 8 m (3 m in the legs) below the rim edge instead of 3 m, because
+the organs scan is 13 m deep and concave; First Gorge shows 3 tiers (the bottom one is under the mist), legs 4 + scree caps scaled 0.3–0.4
+and pitched 10–17° with their top buried under the rim; LOD0 only on 34 hero instances (Leg A by the bridge, the gap, Danger Point,
+Knife-Edge), LOD1 < 110–260 m, generated LOD2 (~2k) to 700–900 m, plus facing/distance culling — the 0–120 / 120–600 scheme alone was
++1.9 M triangles at the grid; leg outline is kinked inward only; no chute rocks, column ledges, fern clumps, terrain dip or canopy band yet.
+Numbers and captures: `docs/AUDIT_TRACKER.md` "RW2-VF builder".

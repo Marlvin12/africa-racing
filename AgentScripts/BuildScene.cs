@@ -5997,12 +5997,13 @@ public static class BuildScene
             // sides wander (two noise scales, up to +-30 m, no straight run) and the gorge side follows the kinked leg rim.
             void Blob(GameObject go, string name, float x0, float x1, float z0, float z1, float ampW, float ampFar, bool gorgeSouth, Vector2 uvMax)
             {
-                float Nz(float x, float z, float amp) => amp * ((VfN(x / 55f, z / 55f) - 0.5f) * 2f + (VfN(x / 14f + 7f, z / 14f) - 0.5f) * 0.35f);
+                // three scales + a 2.5 m tooth so the edge is a fuzzy line from the air, never a ruled one
+                float Nz(float x, float z, float amp) => amp * ((VfN(x / 55f, z / 55f) - 0.5f) * 2f + (VfN(x / 23f + 3f, z / 23f + 11f) - 0.5f) * 0.8f + (VfN(x / 9f + 7f, z / 9f) - 0.5f) * 0.4f) + (VfN(x * 1.7f, z * 1.7f) - 0.5f) * 7f;
                 var bp = new List<Vector3>();
-                for (float x = x0; x < x1; x += 5f) bp.Add(new Vector3(x, 0.008f, gorgeSouth ? (x >= VfOutletX0 - 6f ? VfLegAN(x) + 1f : z0 + Nz(x, z0, ampFar) * VfS(x0, x0 + 60f, x) * (1f - VfS(VfOutletX0 - 50f, VfOutletX0 - 6f, x))) : z0 + Nz(x, z0, ampFar)));
+                for (float x = x0; x < x1; x += 2.5f) bp.Add(new Vector3(x, 0.008f, gorgeSouth ? (x >= VfOutletX0 - 6f ? VfLegAN(x) + 1f : z0 + Nz(x, z0, ampFar) * VfS(x0, x0 + 60f, x) * (1f - VfS(VfOutletX0 - 50f, VfOutletX0 - 6f, x))) : z0 + Nz(x, z0, ampFar)));
                 for (float z = gorgeSouth ? z0 : z0 + Nz(x1, z0, ampFar); z < z1; z += 5f) bp.Add(new Vector3(x1, 0.008f, z));
-                for (float x = x1; x > x0; x -= 5f) bp.Add(new Vector3(x, 0.008f, gorgeSouth ? z1 + Nz(x, z1, ampFar) * (1f - VfS(x1 - 40f, x1, x)) : VfLegAS(x) - 1f));
-                for (float z = z1; z > z0; z -= 5f) bp.Add(new Vector3(x0 + Nz(x0, z, ampW), 0.008f, z));
+                for (float x = x1; x > x0; x -= 2.5f) bp.Add(new Vector3(x, 0.008f, gorgeSouth ? z1 + Nz(x, z1, ampFar) * (1f - VfS(x1 - 40f, x1, x)) : VfLegAS(x) - 1f));
+                for (float z = z1; z > z0; z -= 2.5f) bp.Add(new Vector3(x0 + Nz(x0, z, ampW), 0.008f, z));
                 var c = new Vector3((x0 + x1) / 2f, 0.008f, (z0 + z1) / 2f);
                 var v = new List<Vector3> { c }; v.AddRange(bp); var t = new List<int>();
                 for (int k = 0; k < bp.Count; k++) { t.Add(0); t.Add(1 + (k + 1) % bp.Count); t.Add(1 + k); }
@@ -6012,7 +6013,7 @@ public static class BuildScene
                 go.GetComponent<MeshFilter>().sharedMesh = SaveMesh(m, name);
             }
             Blob(ff, "VfForestFloorN", 240f, 598f, VfOutletZ + 1f, 600f, 30f, 30f, true, new Vector2(15f, 20f));
-            Blob(ff2, "VfForestFloorS", 520f, 600f, -420f, -VfOutletZ - 1f, 18f, 20f, false, new Vector2(4f, 13f));
+            Blob(ff2, "VfForestFloorS", 520f, 600f, -420f, -VfOutletZ - 1f, 24f, 20f, false, new Vector2(4f, 13f));
         }
         {
             var gz = new GameObject("Gorges (Batoka basalt)").transform; gz.SetParent(trackRoot);
@@ -6055,10 +6056,10 @@ public static class BuildScene
             if (vfCliffWN.Count == cv.Count)
                 for (int k = 0; k < cv.Count; k++) if (cv[k].y < capY - 0.5f) cv[k] -= vfCliffWN[k] * Mathf.Lerp(3f, 8f, VfS(560f, 598f, cv[k].x));
             var gCore = VfScanMat("VfGorgeCore", null, 1f, 0.5f, false); gCore.SetFloat("_MossAmt", 0f); gCore.SetFloat("_Detail", 0.1f); gCore.SetFloat("_NormalStr", 0.25f); gCore.SetFloat("_Value", 0.6f);
-            gCore.SetColor("_DryTint", Palette.Hex("#2A2420")); gCore.SetColor("_RedTint", Palette.Hex("#2A2420"));   // spec shade value: gaps in the skin read as shadowed recesses EditorUtility.SetDirty(gCore);
+            gCore.SetColor("_DryTint", Palette.Hex("#2A2420")); gCore.SetColor("_RedTint", Palette.Hex("#2A2420")); EditorUtility.SetDirty(gCore); AssetDatabase.SaveAssetIfDirty(gCore);   // spec shade value: gaps in the skin read as shadowed recesses EditorUtility.SetDirty(gCore);
             CliffGo("Rim Cliffs", cv, cuv, ct, new[] { gCore, gCore });
             // RW2-VF: the cap wears the wall shader (wet dark basalt + moss by the spray, dry brown rock on the legs) instead of one pale green slab
-            var rimScan = VfScanMat("VfRimCapRock", null, 1f, 0.95f, false); rimScan.SetFloat("_MossAmt", 0.55f); rimScan.SetFloat("_Fringe", 0.1f); rimScan.SetFloat("_Detail", 0.6f); EditorUtility.SetDirty(rimScan);
+            var rimScan = VfScanMat("VfRimCapRock", null, 1f, 0.95f, false); rimScan.SetFloat("_MossAmt", 0.3f); rimScan.SetFloat("_Fringe", 0.05f); /* bare wet basalt with thin moss, not a lawn */ rimScan.SetFloat("_Detail", 0.6f); EditorUtility.SetDirty(rimScan); AssetDatabase.SaveAssetIfDirty(rimScan);
             // rim cap: bare wet rock from the barrier (or 9.5 m back) to the edge; flat by the barrier, then falling 1.2 m to the edge
             for (int g = 0; g <= 7; g++)
             {
@@ -6068,7 +6069,8 @@ public static class BuildScene
                 {
                     int k = a0 + i; Vector3 p = path[k], nn = pn[k];
                     if (j == 2) return p;
-                    if (j == 3) { float an = VfN(k * 0.55f, 7.3f), bn = VfN(k * 0.31f, 2.9f); return new Vector3(p.x, p.y - 2.0f - 1.6f * bn, p.z) + new Vector3(nn.x, 0f, nn.z).normalized * (2.4f + 3.2f * an); }   // RW2-VF: rock apron rolling over the edge onto the scan tops
+                    if (j == 3) { float an = VfN(k * 0.55f, 7.3f), bn = VfN(k * 0.31f, 2.9f); bool leg = p.x < 562f && p.x > 300f && p.z < 110f && p.z > VfLegBZ - 20f;   // over the scree caps: a short steep lip, not a board
+                        return new Vector3(p.x, p.y - (leg ? 3.2f : 2.0f) - 1.6f * bn, p.z) + new Vector3(nn.x, 0f, nn.z).normalized * (leg ? 1.2f + 1.0f * an : 2.4f + 3.2f * an); }   // RW2-VF: rock apron rolling over the edge onto the scan tops
                     bool rimSeg = (grp[k] == 1 || grp[k] == 5) && Mathf.Abs(p.z) > VfOutletZ + 1f;
                     if (rimSeg) { float xi = VfCapInner(p.z); return new Vector3(j == 0 ? xi : Mathf.Max(xi + 1.3f, p.x - 2.5f), -0.02f, p.z); }
                     return new Vector3(p.x, -0.02f, p.z) - nn * (j == 0 ? 9.5f : 2.5f);
@@ -6082,7 +6084,7 @@ public static class BuildScene
             VfCliff(fpath, -1, bottom, 0.25f, 0.6f, p => VfChute(p.z), 1855, fv, fuv, ft, null);
             if (vfCliffWN.Count == fv.Count)   // RW2-VF: the dry spans (island faces, buttresses) step back behind their scan skin
                 for (int k = 0; k < fv.Count; k++) if (fv[k].y < VfLipTop(fv[k].z) - 0.5f) fv[k] -= vfCliffWN[k] * (6f * (1f - VfS(0.3f, 0.6f, VfWaterBase(fv[k].z))) + 1.8f * VfWin(fv[k].z, 446f, 494f, 4f));   // + the chute: its columns poked through the water as dark slabs (R8)
-            var gFalls = VfScanMat("VfGorgeFallsCore", null, 1f, 0.85f, false); gFalls.SetFloat("_MossAmt", 0.5f); gFalls.SetFloat("_Detail", 0.45f); EditorUtility.SetDirty(gFalls);   // RW2-VF: same shader behind the water (the streak/joint paint read as bark)
+            var gFalls = VfScanMat("VfGorgeFallsCore", null, 1f, 0.85f, false); gFalls.SetFloat("_MossAmt", 0.5f); gFalls.SetFloat("_Detail", 0.45f); EditorUtility.SetDirty(gFalls); AssetDatabase.SaveAssetIfDirty(gFalls);   // RW2-VF: same shader behind the water (the streak/joint paint read as bark)
             CliffGo("Falls Wall", fv, fuv, ft, new[] { gFalls });
             VfSheet("Lip Sill", gz, fpath.Count, 3, (i, j) => { var p = fpath[i]; float lx = VfLipX(p.z); return j == 0 ? p : j == 1 ? new Vector3(lx + 2f, p.y, p.z) : new Vector3(lx + 10f, p.y - 2.6f, p.z); },
                 (i, j) => new Vector2(fpath[i].z, j * 5f), null, null, matRimRock, true);
@@ -6549,7 +6551,8 @@ public static class BuildScene
                 bool scree = k.Contains("scree");
                 mod.mat[l] = VfScanMat($"VfScan_{k.Substring(4)}_L{l}", tex, scree ? 0.25f : 0.6f, 1f, true);
                 if (scree) { mod.mat[l].SetFloat("_Detail", 0.15f); mod.mat[l].SetFloat("_MossAmt", 0f); mod.mat[l].SetFloat("_Unify", 0.15f); mod.mat[l].SetFloat("_Value", 1.5f); mod.mat[l].SetFloat("_Cull", 2f); mod.mat[l].SetFloat("_Unify", 0.5f); mod.mat[l].SetFloat("_Value", 1.0f);
-                    mod.mat[l].SetColor("_DryTint", Palette.Hex("#74683C")); mod.mat[l].SetColor("_RedTint", Palette.Hex("#74683C")); mod.mat[l].SetColor("_WetTint", Palette.Hex("#2E3A1C")); }   // grass slope keeps its own colour; one-sided (no brown awning from below)
+                    mod.mat[l].SetColor("_DryTint", Palette.Hex("#74683C")); mod.mat[l].SetColor("_RedTint", Palette.Hex("#74683C")); mod.mat[l].SetColor("_WetTint", Palette.Hex("#2E3A1C"));
+                    EditorUtility.SetDirty(mod.mat[l]); AssetDatabase.SaveAssetIfDirty(mod.mat[l]); }   // overrides set after Save(): write them out or they are lost on the next Editor start   // grass slope keeps its own colour; one-sided (no brown awning from below)
             }
             var low = SceneryAssets.AutoLod(mod.lod[1], k.Contains("ledge") ? 1000 : 2000);
             mod.lod[2] = low ? SaveMesh(low, $"VfScan_{k.Substring(4)}_L2") : mod.lod[1]; mod.mat[2] = mod.mat[1];
@@ -6678,7 +6681,7 @@ public static class BuildScene
                     {
                         var rot = Quaternion.LookRotation(nn) * Quaternion.Euler(R(10f, 17f), R(-7f, 7f), 0);
                         Vector3 top = new Vector3(m.rb.center.x, m.rb.max.y - 2.5f, m.rb.min.z + 5f) * sc;
-                        Vector3 target = new Vector3(pos.x, 0.1f, pos.z) - nn * 1.5f;
+                        Vector3 target = new Vector3(pos.x, -2.7f, pos.z) - nn * 4f;   // the top few metres are buried under the rim ground (never a berm above it)
                         Place(m, target - rot * top, rot * Quaternion.Euler(0, m.yawFix, 0), sc, 1f, false, false, 120f, 900f, false, new Vector3(pos.x, 0f, pos.z), nn, 350f);
                         cnt[3]++;
                     }

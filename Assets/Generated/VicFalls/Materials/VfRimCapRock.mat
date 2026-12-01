@@ -53,13 +53,13 @@ Material:
     - _Cull: 0
     - _Detail: 0.6
     - _FallsX: 730
-    - _Fringe: 0.1
+    - _Fringe: 0.05
     - _InstPad: 0
     - _LumMean: 0.214
     - _MistAmt: 0.7
     - _MistDepth: 40
     - _MistY: -58
-    - _MossAmt: 0.55
+    - _MossAmt: 0.3
     - _NormalStr: 0.9
     - _RimY: -1.2
     - _RockMean: 0.03508007

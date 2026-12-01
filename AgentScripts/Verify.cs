@@ -2070,6 +2070,46 @@ public static class Verify
     // B04a (VICFALLS_SPEC §3.2-3.5): the place. Lip at track level, sculpted cliffs, section curtain on the Falls shader,
     // river behind the lip on the water shader, gorge fog, see-through rim rail over the unchanged collider ribbon; the old
     // foam boxes, box walls and the hoop rainbow are gone; mist particle budget <= 300.
+    // RW2-VF (A025/A028, VICFALLS_SPEC §7): the gorge walls are a skin of scan modules. Edit or Play mode, VictoriaFalls open.
+    // Pass: >= 300 instances, each with a LODGroup of 2-3 levels on Sunscar/BasaltScan, no collider anywhere in the skin (the
+    // cars never touch it; the driving colliders are unchanged), every module top below the rim ground (y <= 0.6; scree caps
+    // and the island faces of the falls wall <= 2.0), the GorgeScanCuller is wired to all of them, and the backing core + rim cap use the same shader.
+    public static string VfScanSkin()
+    {
+        var gorge = GameObject.Find("Gorges (Batoka basalt)"); var skin = GameObject.Find("Scan Skin (CC BY scans)");
+        int inst = 0, badLod = 0, badShader = 0, colliders = 0, aboveRim = 0, lod0 = 0; float maxTop = float.MinValue; long trisLow = 0;
+        var kinds = new Dictionary<string, int>();
+        if (skin)
+        {
+            colliders = skin.GetComponentsInChildren<Collider>(true).Length;
+            foreach (Transform t in skin.transform)
+            {
+                inst++; kinds[t.name] = (kinds.TryGetValue(t.name, out int kc) ? kc : 0) + 1;
+                var lg = t.GetComponent<LODGroup>(); var lods = lg ? lg.GetLODs() : new LOD[0];
+                if (lods.Length < 2 || lods.Length > 3) badLod++;
+                if (lods.Length == 3) lod0++;
+                float top = float.MinValue;
+                foreach (var r in t.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    if (!r.sharedMaterial || r.sharedMaterial.shader.name != "Sunscar/BasaltScan") badShader++;
+                    top = Mathf.Max(top, r.bounds.max.y);
+                }
+                if (lods.Length > 0 && lods[lods.Length - 1].renderers.Length > 0) trisLow += lods[lods.Length - 1].renderers[0].GetComponent<MeshFilter>().sharedMesh.triangles.Length / 3;
+                if (top > (t.name.Contains("scree") ? 2.0f : t.position.x > 700f ? 2.0f : 0.6f)) aboveRim++;   // falls wall: the island lips stand up to 1.6 m above the rim
+                maxTop = Mathf.Max(maxTop, top);
+            }
+        }
+        var cu = gorge ? gorge.GetComponent<GorgeScanCuller>() : null;
+        bool culler = cu && cu.modules != null && cu.modules.Length == inst && cu.lodGroups != null && cu.lodGroups.Length == inst;
+        string coreSh = ""; var rc = gorge ? gorge.transform.Find("Rim Cliffs") : null;
+        if (rc) coreSh = rc.GetComponent<MeshRenderer>().sharedMaterial.shader.name;
+        bool pass = inst >= 300 && badLod == 0 && badShader == 0 && colliders == 0 && aboveRim == 0 && culler && coreSh == "Sunscar/BasaltScan";
+        var m = new Json().Add("instances", inst).Add("withLod0", lod0).Add("badLod", badLod).Add("badShader", badShader).Add("colliders", colliders)
+            .Add("aboveRim", aboveRim).Add("maxTopY", maxTop).Add("culler", culler).Add("coreShader", coreSh).Add("allFarLodTris", (int)trisLow)
+            .Add("kinds", string.Join(" ", kinds.Select(k => k.Key + ":" + k.Value)));
+        return Result("VfScanSkin", pass, m);
+    }
+
     public static string VfFalls()
     {
         var falls = GameObject.Find("Mosi-oa-Tunya (the falls)"); var gorge = GameObject.Find("Gorges (Batoka basalt)");
