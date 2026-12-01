@@ -1,0 +1,138 @@
+# Sunscar Run
+
+**An arcade racing game set in Southern Africa: market streets in Harare, the mist of Victoria Falls, the waterfront under Table Mountain, and open savanna.**
+
+Built in Unity 6 (URP) for macOS and Windows. Work in progress.
+
+![Mbare Street Circuit start gantry](docs/media/hero_mbare_start.jpg)
+
+## Tracks
+
+| Track | Setting | What you race past |
+|---|---|---|
+| **Mbare Street Circuit** | Harare, Zimbabwe: technical street circuit | Rufaro stadium and floodlights, kombi rank, Mbare Musika market, tin-roof houses on walled plots, jacaranda and flame trees, Msasa Fuels |
+| **Zambezi Circuit** | Victoria Falls: fast and scenic | The falls' curtain and spray plume, rainbow, the gorge bridge, rainforest along the rim, elephants crossing to Cataract Island, fish eagles, hippos |
+| **Atlantic Circuit** | Cape Town: waterfront street circuit | Table Mountain with its tablecloth, the Victorian clock tower, observation wheel, grain silo and cranes, Bo-Kaap terraces, stone pines and fynbos |
+| **Savanna Circuit** | Open bush: high-speed flowing laps | Acacia groves, granite kopjes, the escarpment, wildlife |
+
+<table>
+<tr>
+<td><img src="docs/media/mbare_kombi_rank.jpg" alt="Mbare kombi rank"></td>
+<td><img src="docs/media/mbare_rufaro_stadium.jpg" alt="Rufaro stadium from above"></td>
+</tr>
+<tr>
+<td><img src="docs/media/capetown_table_mountain.jpg" alt="Cape Town under Table Mountain"></td>
+<td><img src="docs/media/capetown_clock_tower.jpg" alt="V&A Waterfront clock tower"></td>
+</tr>
+<tr>
+<td><img src="docs/media/vicfalls_curtain.jpg" alt="Victoria Falls curtain and spray"></td>
+<td><img src="docs/media/vicfalls_aerial.jpg" alt="Victoria Falls from the air"></td>
+</tr>
+<tr>
+<td><img src="docs/media/vicfalls_race.jpg" alt="Racing at Victoria Falls"></td>
+<td><img src="docs/media/savanna_start.jpg" alt="Savanna Circuit start"></td>
+</tr>
+<tr>
+<td><img src="docs/media/mbare_msasa_fuels.jpg" alt="Msasa Fuels station in Mbare"></td>
+<td><img src="docs/media/garage.jpg" alt="Garage car select"></td>
+</tr>
+</table>
+
+### Garage
+
+The garage is a 3D showroom where you pick a car, paint it, tune its performance and listen to its exhaust note.
+
+<table>
+<tr>
+<td><img src="docs/media/garage_paint_jacaranda.jpg" alt="Garage paint: Jacaranda Chrome"></td>
+<td><img src="docs/media/garage_paint_green.jpg" alt="Garage paint: Sunscar Green"></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/media/garage_exhaust_sound.jpg" alt="Garage exhaust sound"></td>
+</tr>
+</table>
+
+## Features
+
+- **Circuit Race:** six cars, three laps, with AI drivers who brake, defend and make mistakes. Easy, Medium and Hard difficulty.
+- **Time Trial:** sector times, medals, records per track and car, and a ghost car.
+- **Handling:** WheelCollider physics at 100 Hz, with a six-speed gearbox, torque curves, aero, and ABS and traction control. Beginner, Standard and Pro assist presets, plus an optional braking line.
+- **Rewind:** hold Backspace (or B on a controller) to rewind 10 seconds, three times per race.
+- **Cameras:** chase, hood and cockpit. The chase camera looks into corners and widens with speed.
+- **Audio:** an engine that follows RPM, 3D engines for nearby cars, wind, surface rumble and per-track crowds.
+- **Interface:** title screen, 3D garage, quick race, grid intro, countdown, a HUD with speedometer and rev counter, minimap and positions, pause, results podium, and settings.
+- **Graphics presets:** Low, Medium and High, picked automatically for your GPU. The 3D scene renders at a capped resolution and is upscaled with FSR; menus and HUD stay at full resolution. Medium holds 60 fps on an M4 MacBook Air.
+- **Performance log:** every race writes one `[PERF]` line with p50/p95/p99 frame times and hitch counts. On macOS it's saved to `~/Library/Application Support/Sunscar Run/Sunscar Run/perf.log`.
+
+## Controls
+
+| Action | Keyboard | Controller |
+|---|---|---|
+| Throttle / brake | W / S or ↑ / ↓ | Right / left trigger |
+| Steer | A / D or ← / → | Left stick |
+| Handbrake | Space | A |
+| Boost | Left Shift | X |
+| Shift down / up | Q / E | Left / right bumper |
+| Automatic ↔ manual | M | D-pad right |
+| Rewind | Backspace (hold) | B (hold) |
+| Change camera | C | Back / View |
+| Look back | B | Right stick click |
+| Reset car | F | Y |
+| Show ghost (Time Trial) | G | D-pad left |
+| Restart race | R | – |
+| Pause | Esc | Start |
+
+Every binding can be changed in **Settings → Controls**.
+
+## Running it
+
+**Requirements:** Unity **6000.3.29f1** (Unity 6.3 LTS) with the macOS and/or Windows build modules.
+
+1. Clone the repository and open the folder in Unity Hub with that Unity version.
+2. Open `Assets/SunscarRun/Scenes/MainMenu.unity` and press Play.
+3. To make a standalone app, use **File → Build Profiles**, or the build script `AgentScripts/BuildPlayer.cs` (`BuildPlayer.Mac`). It writes `Builds/SunscarRun.app`.
+
+The track scenes are generated by `AgentScripts/BuildScene.cs` (for example `BuildScene.All`). Change the generator rather than editing a scene by hand, because a rebuild overwrites hand edits.
+
+## Project layout
+
+```
+Assets/SunscarRun/
+  Scripts/      Core, Vehicles, Racing, AI, Cameras, UI, Audio, FX
+  Scenes/       MainMenu, MbareStreet, VictoriaFalls, CapeTown, SavannaCircuit
+  Art/          vehicles, environment, wildlife (see docs/CREDITS.md)
+AgentScripts/   scene generators (BuildScene.cs), player build, test harness (Verify*.cs)
+docs/           design document, tech plan, art direction, audit tracker, credits, build log
+```
+
+Useful documents:
+- [`docs/GDD_SunscarRun.md`](docs/GDD_SunscarRun.md): game design document
+- [`docs/TECH_PLAN.md`](docs/TECH_PLAN.md): architecture
+- [`docs/AUDIT_TRACKER.md`](docs/AUDIT_TRACKER.md): the visual-quality campaign, item by item
+- [`docs/PERF2_PLAN.md`](docs/PERF2_PLAN.md): performance diagnosis and measurements
+- [`docs/OVERNIGHT_LOG.md`](docs/OVERNIGHT_LOG.md): development log
+- [`docs/CREDITS.md`](docs/CREDITS.md): every third-party asset, with its author, source and licence
+
+## Status
+
+Active development. Working now:
+- all four tracks are playable;
+- AI racing, both race modes, menus and audio;
+- the 60 fps performance pass.
+
+In progress:
+- a visual-quality campaign across all scenery;
+- a fictional car roster to replace the placeholder real-world cars;
+- car effects;
+- garage polish.
+
+Planned:
+- online races with friends (Netcode for GameObjects with Unity Relay and Lobby);
+- more vehicles, and a career mode.
+
+## Licences and credits
+
+- **Code** in this repository belongs to the author. No open-source licence has been chosen yet.
+- **Third-party assets** keep their own licences. Each one is listed in [`docs/CREDITS.md`](docs/CREDITS.md) with its author, source URL and licence. Most are CC0 or CC-BY.
+- **Placeholder cars:** the current cars are third-party models of real vehicles (Porsche, BMW, Nissan, Honda). They are placeholders for development only. One of them is CC BY-NC-SA, which means non-commercial use only. All car makes, models and logos are trademarks of their owners. This project is not affiliated with or endorsed by any of them. These cars will be replaced by fictional designs before any release.
+- **Brands in the game world** are fictional: Msasa Fuels, Kombi King Tyres, Mbare Motors and others. Any resemblance to real companies is unintended.
