@@ -13,8 +13,8 @@ using UnityEngine.InputSystem;
 public class GaragePlatform : MonoBehaviour
 {
     public Vector2 size = new Vector2(6.2f, 3.4f);
-    public float lineWidth = 0.05f;
-    [ColorUsage(false, true)] public Color glow = new Color(2.5f, 2.45f, 2.3f, 1f);   // PaletteUI.PlatformGlow x 2.5 (HDR)
+    public float lineWidth = 0.022f;   // B17 A124: was 0.05 (a thick white frame that bloomed into a halo)
+    [ColorUsage(false, true)] public Color glow = new Color(1.25f, 1.2f, 1.1f, 1f);   // B17 A124: warm white, just over the bloom threshold (was 2.5 HDR)
     Material lineMat;
 
     public static GaragePlatform Create(Transform parent, Vector3 pos, Shader lit = null)
@@ -47,16 +47,16 @@ public class GaragePlatform : MonoBehaviour
         lineMat.EnableKeyword("_EMISSION");
         lineMat.SetColor("_EmissionColor", glow);
         lineMat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
-        float hx = size.x * 0.5f, hz = size.y * 0.5f, y = 0.065f;
-        Line(new Vector3(0f, y, hz), new Vector3(size.x + lineWidth, 0.01f, lineWidth));
-        Line(new Vector3(0f, y, -hz), new Vector3(size.x + lineWidth, 0.01f, lineWidth));
-        Line(new Vector3(hx, y, 0f), new Vector3(lineWidth, 0.01f, size.y));
-        Line(new Vector3(-hx, y, 0f), new Vector3(lineWidth, 0.01f, size.y));
+        float hx = size.x * 0.5f, hz = size.y * 0.5f, y = 0.0605f;   // flush with the pad top (0.06), a hairline inlay
+        Line(new Vector3(0f, y, hz), new Vector3(size.x + lineWidth, 0.002f, lineWidth));
+        Line(new Vector3(0f, y, -hz), new Vector3(size.x + lineWidth, 0.002f, lineWidth));
+        Line(new Vector3(hx, y, 0f), new Vector3(lineWidth, 0.002f, size.y));
+        Line(new Vector3(-hx, y, 0f), new Vector3(lineWidth, 0.002f, size.y));
 
         // fill light from the outline: a soft white point light under the sills sells the "lit pad" look
         var l = new GameObject("Pad Light").AddComponent<Light>();
         l.transform.SetParent(transform, false); l.transform.localPosition = new Vector3(0f, 0.4f, 0f);
-        l.type = LightType.Point; l.range = 4.5f; l.intensity = 1.2f; l.color = PaletteUI.PlatformGlow; l.shadows = LightShadows.None;
+        l.type = LightType.Point; l.range = 4.5f; l.intensity = 0.8f; l.color = PaletteUI.PlatformGlow; l.shadows = LightShadows.None;
     }
 
     void Line(Vector3 pos, Vector3 scale)

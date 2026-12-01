@@ -2040,36 +2040,51 @@ public static class BuildScene
             go.transform.position = pos; go.transform.LookAt(at);
             return l;
         }
-        var tube = Palette.Hex("#EAF2FF");
+        var tube = Mathf.CorrelatedColorTemperatureToRGB(5200f);   // B17 A122 (5,200 K on the car keeps Kente Teal teal; the hall strips are 4,000 K): neutral-warm 4,000 K key (was cool #EAF2FF)
         Spot("Key Spot A", new Vector3(0f, 4.6f, -1.2f), new Vector3(0f, 0f, 0.2f), tube, 55f, 70f, 9f, true);
         Spot("Key Spot B", new Vector3(-2.6f, 4.6f, 1.6f), new Vector3(0f, 0.4f, 0f), tube, 30f, 65f, 9f, false);
         Spot("Key Spot C", new Vector3(2.6f, 4.6f, 1.6f), new Vector3(0f, 0.4f, 0f), tube, 30f, 65f, 9f, false);
-        var rimCol = Palette.Hex("#CFE1EA");
+        var rimCol = Mathf.CorrelatedColorTemperatureToRGB(5600f);   // B17 A122: neutral rims (was icy #CFE1EA)
         Spot("Rim Spot L", new Vector3(-3.2f, 2.6f, 5.2f), new Vector3(0f, 0.7f, 0f), rimCol, 45f, 40f, 12f, false);
         Spot("Rim Spot R", new Vector3(3.4f, 2.6f, 5.0f), new Vector3(0f, 0.7f, 0f), rimCol, 45f, 40f, 12f, false);
         var warm = new GameObject("Warm Practical").AddComponent<Light>();
-        warm.type = LightType.Point; warm.color = Palette.Accent; warm.intensity = 6f; warm.range = 9f; warm.shadows = LightShadows.None;
+        warm.type = LightType.Point; warm.color = Mathf.CorrelatedColorTemperatureToRGB(3000f); warm.intensity = 1.6f;   // B17: was 6 (burnt the now-light left wall orange) warm.range = 9f; warm.shadows = LightShadows.None;
         warm.transform.position = new Vector3(-6.2f, 2.4f, 6.5f);
         var neonLight = new GameObject("Neon Fill").AddComponent<Light>();
-        neonLight.type = LightType.Point; neonLight.color = Palette.Mbare.Jacaranda; neonLight.intensity = 8f; neonLight.range = 12f; neonLight.shadows = LightShadows.None;
+        neonLight.type = LightType.Point; neonLight.color = Palette.Mbare.Jacaranda; neonLight.intensity = 1.6f; neonLight.range = 6f;   // B17 A122: accent (was 8 / 12 m: tinted the hall purple) neonLight.shadows = LightShadows.None;
         neonLight.transform.position = new Vector3(0f, 3.2f, 16.5f);
+        // B17 A120: overhead 4,800 K strips down the hall (under the emissive tubes) so the walls and props read
+        for (int zi = 0; zi < 4; zi++) foreach (var sx in new[] { -4.6f, 4.6f })
+        {
+            var strip = new GameObject($"Hall Strip {zi}{(sx < 0 ? "L" : "R")}").AddComponent<Light>();
+            strip.type = LightType.Point; strip.color = Mathf.CorrelatedColorTemperatureToRGB(5200f); strip.intensity = 3.4f; strip.range = 9f; strip.shadows = LightShadows.None;
+            strip.transform.position = new Vector3(sx, 4.1f, -3f + zi * 5.5f);
+        }
         var probe = new GameObject("Reflection Probe").AddComponent<ReflectionProbe>();
         probe.transform.position = new Vector3(0f, 1.5f, 0f);
         probe.mode = ReflectionProbeMode.Realtime; probe.refreshMode = ReflectionProbeRefreshMode.OnAwake;
-        probe.size = new Vector3(16f, 6f, 30f); probe.boxProjection = true; probe.resolution = 128;
+        probe.size = new Vector3(16f, 6f, 30f); probe.boxProjection = true; probe.resolution = 256;
+        probe.clearFlags = ReflectionProbeClearFlags.SolidColor; probe.backgroundColor = Palette.Hex("#1C1A17");   // B17 A122/A123: the default #314D79 probe clear (no skybox) put a blue sheen on the floor and paint
         RenderSettings.skybox = null;
         RenderSettings.sun = key;
+        // B17 A122/A123: realtime probes are off in the quality tiers, so with no skybox every glossy surface (floor, paint)
+        // reflected Unity's default blue sky cubemap = the purple-blue cast + the icy floor. A small neutral-warm "hall" cubemap
+        // (dark walls, a lit ceiling band) is the environment reflection instead.
+        RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
+        RenderSettings.customReflectionTexture = GarageEnvCube();
+        RenderSettings.reflectionIntensity = 1f;
         RenderSettings.ambientMode = AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = Palette.Hex("#3A4250");
-        RenderSettings.ambientEquatorColor = Palette.Hex("#2A2F38");
-        RenderSettings.ambientGroundColor = Palette.Hex("#15171C");
+        // B17 A120/A122: lifted, neutral-warm ambient + fog (was blue-black #3A4250 / #0E1116: the purple-blue cast)
+        RenderSettings.ambientSkyColor = Palette.Hex("#646568");
+        RenderSettings.ambientEquatorColor = Palette.Hex("#525254");
+        RenderSettings.ambientGroundColor = Palette.Hex("#2C2926");
         RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared;
-        RenderSettings.fogColor = Palette.Hex("#0E1116"); RenderSettings.fogDensity = 0.012f;
+        RenderSettings.fogColor = Palette.Hex("#1C1A17"); RenderSettings.fogDensity = 0.008f;
 
         // camera: the car sits right of the menu column (MainMenu slides it to centre on the title screen)
         var camGo = new GameObject("Main Camera"); camGo.tag = "MainCamera";
         var cam = camGo.AddComponent<Camera>();
-        cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Palette.Hex("#0E1116");
+        cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Palette.Hex("#1C1A17");
         cam.fieldOfView = 38f; cam.nearClipPlane = 0.1f; cam.farClipPlane = 200f;
         camGo.AddComponent<AudioListener>();
         var camData = cam.GetUniversalAdditionalCameraData();
@@ -2084,7 +2099,8 @@ public static class BuildScene
             var prof = volume.sharedProfile;
             if (prof.TryGet<Bloom>(out var bl)) { bl.intensity.value = 0.36f; bl.threshold.value = 1.15f; }   // RW1a: was 0.6 / 1.0 (star glints all over the paint)
             if (prof.TryGet<Vignette>(out var vg)) { vg.intensity.value = 0.28f; vg.color.value = Palette.Hex("#07080B"); }
-            if (prof.TryGet<WhiteBalance>(out var wbal)) wbal.temperature.value = -4f;
+            if (prof.TryGet<WhiteBalance>(out var wbal)) wbal.temperature.value = 0f;   // B17 A122: neutral (was -4 cool; +4 turned Kente Teal green)
+            if (prof.TryGet<Vignette>(out var vg2)) vg2.color.value = Palette.Hex("#0B0A08");
             var grain = prof.Add<FilmGrain>(true); grain.intensity.value = 0.15f; AssetDatabase.AddObjectToAsset(grain, prof);
             EditorUtility.SetDirty(prof);
         }
@@ -2132,9 +2148,11 @@ public static class BuildScene
         Place("garage_prop_tire_rack", new Vector3(7.4f, 0f, 3.5f), 0f, root);
         Place("garage_prop_tire_rack", new Vector3(7.4f, 0f, 6.3f), 0f, root);
         Place("garage_prop_toolbox", new Vector3(6.6f, 0f, 9.6f), -90f, root);
+        GarageMaterials(root);   // B17 A120-A123: showroom materials (walls, tubes, floor, props)
+        GarageExtraProps(root);  // B17 A120/A121: covered second car + workbench
         // jacaranda neon strip along the back wall (emissive x4 HDR) + amber under-strip
         var neon = Mat("GarageNeon", Palette.Mbare.Jacaranda, null, Vector2.one, 0.2f, true);
-        neon.SetColor("_EmissionColor", Palette.Mbare.Jacaranda * 4f);
+        neon.SetColor("_EmissionColor", Palette.Mbare.Jacaranda * 2.2f);   // B17 A122: accent only (was x4)
         var amberNeon = Mat("GarageAmber", Palette.Accent, null, Vector2.one, 0.2f, true);
         amberNeon.SetColor("_EmissionColor", Palette.Accent * 2.5f);
         GameObject Bar(string n, Vector3 pos, Vector3 scale, Material m)
@@ -2168,6 +2186,132 @@ public static class BuildScene
         sign.color = Palette.White; sign.rectTransform.sizeDelta = new Vector2(12f, 3f);
         // flip to face the camera (TMP faces -z by default; the wall faces -z towards the car) — keep identity
         log.AppendLine("garage hall placed");
+    }
+
+
+    // B17 (A120-A123): the glTF hall + props imported as metallic 1 / rough 1 with no metal texture, so under dim lights the
+    // walls read as a black barn and the props as dark red silhouettes, and the metallic "WetConcrete" floor mirrored the
+    // blue-black probe into a cloudy snow/ice sheet. Replace them with URP Lit: light warm-grey painted cladding, warm
+    // 4,000 K emissive tubes, a sealed grey painted-concrete floor (smoothness 0.6, real probe), dielectric painted props.
+    static Color K4000 => Mathf.CorrelatedColorTemperatureToRGB(4000f);
+
+    static Cubemap GarageEnvCube()
+    {
+        const int n = 64; string path = gen + "/GarageEnv.cubemap";
+        AssetDatabase.DeleteAsset(path);
+        var cube = new Cubemap(n, TextureFormat.RGBAHalf, false) { name = "GarageEnv" };
+        Color wall = Palette.Hex("#36363A"), floorC = Palette.Hex("#19191A"), ceil = Palette.Hex("#29292B");
+        Color strip = Mathf.CorrelatedColorTemperatureToRGB(4800f) * 2.2f;
+        var faces = new[] { CubemapFace.PositiveX, CubemapFace.NegativeX, CubemapFace.PositiveY, CubemapFace.NegativeY, CubemapFace.PositiveZ, CubemapFace.NegativeZ };
+        var px = new Color[n * n];
+        foreach (var f in faces)
+        {
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+            {
+                float u = (x + 0.5f) / n * 2f - 1f, v = (y + 0.5f) / n * 2f - 1f;   // v: +1 = top row (cubemap rows run top-down)
+                Color c;
+                if (f == CubemapFace.PositiveY) c = (Mathf.Abs(u) > 0.45f && Mathf.Abs(u) < 0.62f) ? strip : ceil;   // two tube rows along z
+                else if (f == CubemapFace.NegativeY) c = floorC;
+                else
+                {
+                    float h = -v;   // side faces: row 0 is the top
+                    c = Color.Lerp(floorC, wall, Mathf.InverseLerp(-1f, 0.1f, h));
+                    if (h > 0.55f && h < 0.68f) c = Color.Lerp(c, strip * 0.6f, 0.8f);   // the window / tube band
+                    else if (h > 0.68f) c = Color.Lerp(wall, ceil, (h - 0.68f) / 0.32f);
+                }
+                px[y * n + x] = c;
+            }
+            cube.SetPixels(px, f);
+        }
+        cube.Apply(false);
+        AssetDatabase.CreateAsset(cube, path);
+        return cube;
+    }
+    static void GarageMaterials(Transform root)
+    {
+        var wall = Mat("GarageWall", Palette.Hex("#A3A7AC"), null, Vector2.one, 0.32f); wall.SetFloat("_Metallic", 0.15f);
+        var tube = Mat("GarageTube", Color.white, null, Vector2.one, 0.2f, true); tube.SetColor("_EmissionColor", Mathf.CorrelatedColorTemperatureToRGB(5200f) * 1.5f);
+        const string fd = "Assets/SunscarRun/Art/Textures/kerb_painted_concrete/painted_concrete_02_";
+        var floor = Mat("GarageFloor", Palette.Hex("#D4D4D2"), AssetDatabase.LoadAssetAtPath<Texture2D>(fd + "diff_2k.jpg"), new Vector2(4f, 11.5f), 0.7f);
+        var fn = AssetDatabase.LoadAssetAtPath<Texture2D>(fd + "nor_gl_2k.jpg");
+        if (fn) { floor.SetTexture("_BumpMap", fn); floor.SetTextureScale("_BumpMap", new Vector2(4f, 11.5f)); floor.SetFloat("_BumpScale", 0.35f); floor.EnableKeyword("_NORMALMAP"); }
+        floor.SetFloat("_Metallic", 0f);
+        var props = new Dictionary<string, Material>();
+        int swapped = 0;
+        foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+        {
+            var mats = r.sharedMaterials;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                var m = mats[i]; if (!m || !m.shader.name.Contains("glTF")) continue;
+                if (m.name == "Metal") mats[i] = wall;
+                else if (m.name == "Emissive") mats[i] = tube;
+                else if (m.name == "WetConcrete") mats[i] = floor;
+                else
+                {
+                    if (!props.TryGetValue(m.name, out var pm))
+                    {
+                        var tex = m.HasProperty("baseColorTexture") ? m.GetTexture("baseColorTexture") as Texture2D : null;
+                        pm = Mat("GarageProp_" + m.name.Replace(" ", "").Replace("#", ""), Color.white, tex, Vector2.one, 0.42f);
+                        pm.SetFloat("_Metallic", 0.2f);
+                        var nt = m.HasProperty("normalTexture") ? m.GetTexture("normalTexture") as Texture2D : null;
+                        if (nt) { pm.SetTexture("_BumpMap", nt); pm.EnableKeyword("_NORMALMAP"); }
+                        props[m.name] = pm;
+                    }
+                    mats[i] = pm;
+                }
+                swapped++;
+            }
+            r.sharedMaterials = mats;
+        }
+        log.AppendLine($"garage materials: {swapped} slots swapped ({props.Count} prop mats)");
+    }
+
+    static void GarageExtraProps(Transform root)
+    {
+        // covered second car (a roster body under a matte car cover) parked back-right
+        if (Cars.TryGetValue("r34", out var cp) && AssetDatabase.LoadAssetAtPath<GameObject>(cp.glb) is GameObject carPrefab)
+        {
+            var cover = Mat("GarageCarCover", Palette.Hex("#8C9097"), null, Vector2.one, 0.15f);
+            var holder = new GameObject("Covered Car").transform; holder.SetParent(root, false);
+            holder.localPosition = new Vector3(3.9f, 0f, 12.2f); holder.localRotation = Quaternion.Euler(0f, 205f + cp.importYaw, 0f);
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(carPrefab); go.transform.SetParent(holder, false);
+            var rs = go.GetComponentsInChildren<Renderer>(true);
+            var b = new Bounds(); bool first = true;
+            foreach (var r in rs) { var m = new Material[r.sharedMaterials.Length]; for (int i = 0; i < m.Length; i++) m[i] = cover; r.sharedMaterials = m; r.gameObject.isStatic = true; if (first) { b = r.bounds; first = false; } else b.Encapsulate(r.bounds); }
+            float len = Mathf.Max(b.size.x, b.size.z); float k = len > 0.01f ? 4.5f / len : 1f;
+            go.transform.localScale = Vector3.one * k * 1.03f;   // ~4.6 m: the cover is a touch bigger than the body
+            b = new Bounds(); first = true; foreach (var r in rs) { if (first) { b = r.bounds; first = false; } else b.Encapsulate(r.bounds); }
+            go.transform.position += Vector3.up * (0.02f - b.min.y);
+        }
+        // workbench on the left wall: steel frame, wood top, pegboard with tools, and a warm task lamp
+        var steel = Mat("GarageBenchSteel", Palette.Hex("#3C4046"), null, Vector2.one, 0.45f); steel.SetFloat("_Metallic", 0.6f);
+        var wood = Mat("GarageBenchWood", Palette.Hex("#9A6B42"), null, Vector2.one, 0.3f);
+        var board = Mat("GaragePegboard", Palette.Hex("#8E8676"), null, Vector2.one, 0.2f);
+        var red = Mat("GarageToolRed", Palette.ZimRed, null, Vector2.one, 0.5f);
+        var chrome = Mat("GarageToolChrome", Palette.Hex("#C8CCD2"), null, Vector2.one, 0.75f); chrome.SetFloat("_Metallic", 0.9f);
+        var bench = new GameObject("Workbench").transform; bench.SetParent(root, false);
+        bench.localPosition = new Vector3(-7.35f, 0f, 2.6f); bench.localRotation = Quaternion.Euler(0f, 90f, 0f);   // local +x runs along the wall (world -z..+z)
+        void Box(string n, Vector3 p, Vector3 sc, Material m, float rz = 0f)
+        {
+            var g = GameObject.CreatePrimitive(PrimitiveType.Cube); g.name = n; Object.DestroyImmediate(g.GetComponent<Collider>());
+            g.transform.SetParent(bench, false); g.transform.localPosition = p; g.transform.localScale = sc; g.transform.localRotation = Quaternion.Euler(0f, 0f, rz);
+            g.GetComponent<MeshRenderer>().sharedMaterial = m; g.isStatic = true;
+        }
+        Box("Top", new Vector3(0f, 0.9f, 0f), new Vector3(2.6f, 0.06f, 0.8f), wood);
+        Box("Shelf", new Vector3(0f, 0.25f, 0f), new Vector3(2.5f, 0.03f, 0.7f), steel);
+        foreach (var x in new[] { -1.25f, 1.25f }) foreach (var z in new[] { -0.35f, 0.35f }) Box("Leg", new Vector3(x, 0.44f, z), new Vector3(0.05f, 0.88f, 0.05f), steel);
+        Box("Pegboard", new Vector3(0f, 1.6f, 0.38f), new Vector3(2.6f, 1.2f, 0.03f), board);
+        for (int i = 0; i < 7; i++) Box("Wrench " + i, new Vector3(-1.0f + i * 0.13f, 1.55f + (i % 2) * 0.04f, 0.35f), new Vector3(0.025f, 0.3f + i * 0.03f, 0.012f), chrome);
+        Box("Hammer Head", new Vector3(0.35f, 1.86f, 0.35f), new Vector3(0.14f, 0.04f, 0.03f), steel);
+        Box("Hammer Handle", new Vector3(0.35f, 1.72f, 0.35f), new Vector3(0.03f, 0.26f, 0.02f), wood);
+        Box("Saw", new Vector3(0.8f, 1.6f, 0.35f), new Vector3(0.5f, 0.12f, 0.01f), chrome, 8f);
+        Box("Toolcase", new Vector3(-0.7f, 1.0f, 0f), new Vector3(0.5f, 0.16f, 0.26f), red);
+        Box("Parts Bin", new Vector3(0.6f, 0.98f, -0.05f), new Vector3(0.36f, 0.1f, 0.26f), steel);
+        Box("Spare Tyre", new Vector3(-0.6f, 0.4f, -0.05f), new Vector3(0.62f, 0.26f, 0.62f), Mat("GarageTyre", Palette.Hex("#1E1F21"), null, Vector2.one, 0.25f));
+        var lampGo = new GameObject("Bench Lamp"); lampGo.transform.SetParent(bench, false); lampGo.transform.localPosition = new Vector3(0f, 2.35f, 0.1f);
+        var lamp = lampGo.AddComponent<Light>(); lamp.type = LightType.Point; lamp.color = Mathf.CorrelatedColorTemperatureToRGB(4200f); lamp.intensity = 0.8f; lamp.range = 4f; lamp.shadows = LightShadows.None;
+        log.AppendLine("garage extra props: covered car + workbench");
     }
 
     // RW1a (owner playtest: huge sun bloom disc, strong lamp flare): bloom is a soft accent only. Intensity x0.6, threshold 1.25,
