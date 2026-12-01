@@ -57,6 +57,11 @@ public static class BuildScene
     // texels → a local palette colour (Zim flag / tarp / wrapper colours) keeping the folds' luminance; dark texels (hair,
     // shoes, shadow) kept. Written once per (material, tint) as a 512 px PNG under Generated/Mbare/B18b.
     static readonly int[] PedKeep = { 2, 3, 5, 3, 2 };   // B18b (A089): R10 — the hi-vis cyclist (6) and crop-top woman (4) are out
+    // FIX-R12 (A089): every group was the same 2,3,5,3,2 sequence → neighbours always differ in body, and the next time a body comes
+    // round in the group (or the next group) it is mirrored, so no two people side by side share a pose or a side
+    static readonly int[] PedBodies = { 2, 3, 5 };
+    static string PedBody(int k, int pp) => "pedestrian_" + PedBodies[(k * 2 + pp) % 3];
+    static void PedMirror(GameObject g, int k, int pp) { if (g && (pp / 3 + k) % 2 == 1) { var s = g.transform.localScale; g.transform.localScale = new Vector3(-s.x, s.y, s.z); } }
     static readonly Color[] PedSkin = { new Color(0.27f, 0.16f, 0.10f), new Color(0.33f, 0.20f, 0.13f), new Color(0.22f, 0.13f, 0.085f), new Color(0.38f, 0.24f, 0.15f), new Color(0.30f, 0.18f, 0.11f) };
     static readonly Color[] PedCloth = { Palette.Hex("#2F6FA8"), Palette.Hex("#A8362C"), Palette.Hex("#3D7A45"), Palette.Hex("#C9A233"), Palette.Hex("#7A3E6E"),
                                          Palette.Hex("#D9703A"), Palette.Hex("#E6DFCB"), Palette.Hex("#1F5C5A") };
@@ -78,7 +83,7 @@ public static class BuildScene
         {
             Color c = px[i]; float lum = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f;
             Color.RGBToHSV(c, out float h, out float sat, out float v);
-            bool isSkin = c.r >= c.g && c.g >= c.b * 0.92f && (h < 0.13f || h > 0.95f) && sat > 0.12f && sat < 0.68f && v > 0.2f;
+            bool isSkin = c.r >= c.g && c.g >= c.b * 0.92f && (h < 0.13f || h > 0.95f) && sat > 0.2f && sat < 0.68f && v > 0.3f;   // FIX-R12 (A089): was sat > 0.12, v > 0.2 (white/grey shirt shadows went brown)
             if (isSkin) { var o = skin * Mathf.Clamp(v / 0.72f, 0.45f, 1.35f); o.a = c.a; px[i] = o; continue; }
             if (skinOnly || v < 0.22f) continue;   // hair, shoes, deep folds
             int y = i / S;   // atlas halves → top / lower garment (keeps two colours per figure, not one flat suit)
@@ -3785,11 +3790,25 @@ public static class BuildScene
         var mMint  = MbdMat("MbdPlasterMint", Palette.Mbare.PlasterMint, facadeTex);
         var mGalv  = MbdMat("MbdTinGalv", Palette.Mbare.TinGalv, corrTex, 0.35f);
         var mRust  = MbdMat("MbdTinRust", Palette.Mbare.TinRust, corrTex, 0.2f);
-        var mBlue  = MbdMat("MbdTarpBlue", Palette.Mbare.TarpBlue);
-        var mRed   = MbdMat("MbdTarpRed", Palette.Mbare.TarpRed);
-        var mGreen = MbdMat("MbdTarpGreen", Palette.Mbare.TarpGreen);
-        var mYel   = MbdMat("MbdZimYellow", Palette.ZimYellow);
-        var mOrng  = MbdMat("MbdOrange", Palette.KenteOrange);
+        // FIX-R12 (A127/A128): the flag/tarp colour cards (laundry over the flats' galleries, boundary walls, kombi tarps) were flat
+        // unshaded colour → a near-white cloth/paint base map: faint weave, sun-faded mottle, and a 20 % darker grime band along
+        // the bottom edge of every face (cube faces are 0..1 in v). Same materials (no new batches); HD painted-concrete detail
+        // ×0.3 + detail normal via HDVisuals.Tracks["mbare"].
+        // The cube faces map v both ways up (the -z face is turned 180°), so the grime band sits on both edges (bottom/hem 20 %,
+        // top 12 %). Full-strength flag colours also clipped in the sun (the map was invisible: one flat card) → sun-faded ×0.78.
+        var clothTex = Tex("MbdClothTex", 64, 64, (x, y) =>
+        {
+            float u = x / 63f, v = y / 63f, weave = ((x + y) % 2 == 0 ? 1.03f : 0.97f) * (0.95f + 0.1f * Mathf.PerlinNoise(x * 0.21f, y * 0.17f));
+            float fold = 0.92f + 0.08f * Mathf.Sin(u * Mathf.PI * 6f + 1.3f * Mathf.PerlinNoise(u * 3f, v * 2f));
+            float grime = 1f - 0.2f * Mathf.Clamp01(1f - v / 0.18f) - 0.12f * Mathf.Clamp01((v - 0.86f) / 0.14f) - 0.08f * Mathf.Clamp01(1f - v / 0.45f) * Mathf.PerlinNoise(x * 0.4f + 7f, 3f);
+            float c = 0.95f * weave * fold * grime; return new Color(c, c, c * 0.97f, 1f);
+        });
+        Color Faded(Color c) { float l = c.grayscale; return Color.Lerp(new Color(l, l, l), c, 0.85f) * 0.78f; }
+        var mBlue  = MbdMat("MbdTarpBlue", Faded(Palette.Mbare.TarpBlue), clothTex);
+        var mRed   = MbdMat("MbdTarpRed", Faded(Palette.Mbare.TarpRed), clothTex);
+        var mGreen = MbdMat("MbdTarpGreen", Faded(Palette.Mbare.TarpGreen), clothTex);
+        var mYel   = MbdMat("MbdZimYellow", Faded(Palette.ZimYellow), clothTex);
+        var mOrng  = MbdMat("MbdOrange", Faded(Palette.KenteOrange), clothTex);
         var mBark  = MbdMat("MbdBark", Palette.Bark, null, 0.05f);
         var mWood  = MbdMat("MbdBalcony", Palette.Mbare.Balcony, null, 0.1f);
         var mGlass = MbdMat("MbdGlass", Palette.Mbare.Glass, null, 0.6f);
@@ -4245,8 +4264,17 @@ public static class BuildScene
         var b12FlPlTex = B12Tex("B12FlatPlasterTex", 256, 256, (x, y) => B12Plaster(x, y, 6, false, false));
         Material[] b12FlatWalls = { MbdMat("B12FlatCream", Palette.Hex("#CDBB98"), b12FlPlTex, 0.08f), MbdMat("B12FlatOchre", Palette.Hex("#C08D5A"), b12FlPlTex, 0.08f),
                                     MbdMat("B12FlatJade", Palette.Hex("#93AE9C"), b12FlPlTex, 0.08f), MbdMat("B12FlatBrick", Color.white, b12BrTex, 0.06f) };
-        Material[] b12FlatGal = { MbdMat("B12FlatGalBlue", Palette.Hex("#7E9DB2"), b12FlPlTex, 0.08f), MbdMat("B12FlatGalRose", Palette.Hex("#B98579"), b12FlPlTex, 0.08f),
-                                  MbdMat("B12FlatGalCream", Palette.Hex("#D2C29F"), b12FlPlTex, 0.08f) };
+        // FIX-R12 (A128): the pale-blue gallery fronts read flat → their own plaster map with a darker drip/grime band along the
+        // parapet foot (a 1 m parapet is v 0..0.26 at 3.8 m per tile: the bottom 18 px ≈ 0.27 m) and rain streaks under it
+        var b12FlGalTex = B12Tex("B12FlatGalTex", 256, 256, (x, y) =>
+        {
+            var c = B12Plaster(x, y, 6, false, false);
+            float band = Mathf.Clamp01(1f - y / 18f), streak = Mathf.Clamp01(1f - y / 60f) * Mathf.Clamp01(Mathf.PerlinNoise(x * 0.09f, 3.3f) * 2.2f - 1.1f);
+            float k = 1f - 0.22f * band * (0.75f + 0.25f * Mathf.PerlinNoise(x * 0.3f, y * 0.3f)) - 0.12f * streak;
+            return new Color(c.r * k, c.g * k, c.b * k * 0.97f, 1f);
+        });
+        Material[] b12FlatGal = { MbdMat("B12FlatGalBlue", Palette.Hex("#7E9DB2"), b12FlGalTex, 0.08f), MbdMat("B12FlatGalRose", Palette.Hex("#B98579"), b12FlGalTex, 0.08f),
+                                  MbdMat("B12FlatGalCream", Palette.Hex("#D2C29F"), b12FlGalTex, 0.08f) };
         // B12 (A082): striped parasol fabric (F8), (A083) fictional graffiti decals (F8), alpha-clipped, no shadows
         var b12Canopy = SaveMesh(B12Canopy(), "B12Canopy");
         string[] b12Fab = { "striped_fabric_red_white_512.png", "striped_fabric_green_yellow_512.png", "striped_fabric_blue_white_512.png" };
@@ -4383,9 +4411,33 @@ public static class BuildScene
         }), 0.25f);
         Material[] rw2Tarps = { RW2Tarp("RW2aTarpBlue", Palette.Hex("#2F6FA8"), 1), RW2Tarp("RW2aTarpRed", Palette.Hex("#A8362C"), 2),
                                 RW2Tarp("RW2aTarpGreen", Palette.Hex("#3D7A45"), 3), RW2Tarp("RW2aTarpYellow", Palette.Hex("#C9A233"), 4) };
-        foreach (var tm in rw2Tarps) { tm.SetFloat("_Cull", 0f); EditorUtility.SetDirty(tm); }
+        // FIX-R12 (A128): woven-fabric detail on the stall tarps (grey, mean 0.5, Detail Albedo ×2): over/under weave + slub threads
+        var weaveDet = Tex("MbdWeaveDetail", 64, 64, (x, y) =>
+        {
+            bool over = ((x / 4) + (y / 4)) % 2 == 0; float t = over ? (x % 4 == 0 ? 0.42f : 0.56f) : (y % 4 == 0 ? 0.42f : 0.54f);
+            float c = t + 0.06f * (Mathf.PerlinNoise(x * 0.11f, 4.7f) - 0.5f) + 0.05f * (Mathf.PerlinNoise(2.1f, y * 0.13f) - 0.5f); return new Color(c, c, c, 1f);
+        });
+        foreach (var tm in rw2Tarps)
+        {
+            tm.SetFloat("_Cull", 0f);
+            tm.SetTexture("_DetailAlbedoMap", weaveDet); tm.SetTextureScale("_DetailAlbedoMap", new Vector2(10f, 10f)); tm.SetFloat("_DetailAlbedoMapScale", 1f);
+            tm.EnableKeyword("_DETAIL_MULX2"); EditorUtility.SetDirty(tm);
+        }
         // RW2a (A089): grounds a waiting passenger — soft contact blob under the feet, and (bag = true) their luggage beside them
         // (a striped woven bag bundle or a taped box on a trodden-earth patch), so they read as passengers, not props on bare earth
+        Material[] pedSacks = new[] { 0, 2 }.Select(i =>
+        {
+            var src = b12Fabric[i].GetTexture("_BaseMap") as Texture2D; string path = $"Assets/Generated/Mbare/B18b/PedSackTex_{i}.png";
+            if (!AssetDatabase.IsValidFolder("Assets/Generated/Mbare/B18b")) AssetDatabase.CreateFolder("Assets/Generated/Mbare", "B18b");
+            var rt = RenderTexture.GetTemporary(256, 256, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB); Graphics.Blit(src, rt);
+            var prev = RenderTexture.active; RenderTexture.active = rt; var t = new Texture2D(256, 256, TextureFormat.RGBA32, false); t.ReadPixels(new Rect(0, 0, 256, 256), 0, 0); t.Apply();
+            RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
+            var px = t.GetPixels(); Color mean = Color.black; foreach (var q in px) mean += q; mean /= px.Length;
+            for (int k = 0; k < px.Length; k++) { var q = Color.Lerp(mean, px[k], 0.45f) * 0.9f; q.a = 1f; px[k] = q; }   // ~50 % contrast, a touch dustier
+            t.SetPixels(px); t.Apply(); File.WriteAllBytes(path, t.EncodeToPNG()); Object.DestroyImmediate(t); AssetDatabase.ImportAsset(path);
+            var m = MbdMat("FixR12PedSack" + i, Color.white, AssetDatabase.LoadAssetAtPath<Texture2D>(path), 0.1f);
+            m.SetTextureScale("_BaseMap", new Vector2(4f, 2f)); EditorUtility.SetDirty(m); return m;   // thin stripes = a woven bag, not beach-ball gores
+        }).ToArray();
         void PedGround(string sector, Vector3 at, Quaternion face, bool bag)
         {
             var kg = mbCur; var km = mbM;
@@ -4401,12 +4453,11 @@ public static class BuildScene
                 var bc = new Vector3(side, 0f, 0.15f);
                 if (rw2rng.Next(3) > 0)
                 {
-                    var bm = b12Fabric[rw2rng.Next(b12Fabric.Length)];
-                    float sx = 0.62f, sy = 0.4f, sz = 0.46f; var c = bc + new Vector3(0, sy * 0.5f, 0);
-                    P(bm, mbCube, c + br * new Vector3(0, -sy * 0.18f, 0), new Vector3(sx * 0.92f, sy * 0.62f, sz * 0.92f), br);
-                    P(bm, mbSph, c + br * new Vector3(0, sy * 0.05f, 0), new Vector3(sx * 1.04f, sy * 0.95f, sz * 1.02f), br);
-                    if (rw2rng.Next(2) == 0) P(bm, mbSph, c + br * new Vector3(0.06f, sy * 0.5f + 0.08f, 0), new Vector3(sx * 0.7f, 0.3f, sz * 0.76f), br * Quaternion.Euler(0, 25f, 6f));
-                    P(mStrap, mbCube, c + br * new Vector3(0, sy * 0.52f, 0.1f), new Vector3(sx * 1.0f, 0.012f, 0.045f), br);
+                    // FIX-R12 (A089): R12 read the 2-sphere bundles as stacked striped toy balls → ONE squashed sack (wider than tall,
+                    // sagging into the ground, a little lopsided) in a 50 %-contrast weave, one webbing band; same rng draws as before
+                    var bm = pedSacks[rw2rng.Next(b12Fabric.Length) % pedSacks.Length]; bool lop = rw2rng.Next(2) == 0;
+                    float sx = 0.78f, sy = 0.3f, sz = 0.52f; var c = bc + new Vector3(0, sy * 0.34f, 0);   // sunk 16 %: a flat, sagging foot
+                    P(bm, mbSph, c, new Vector3(sx, sy, sz), br * Quaternion.Euler(lop ? 4f : -3f, 0, lop ? -5f : 3f));   // no strap: it read as a dark slot
                 }
                 else
                 {
@@ -5968,7 +6019,8 @@ public static class BuildScene
                             float[] cl = { -3.6f, -2.8f, 0.3f, 1.05f, 3.9f };
                             var ppos = Spot(s + cl[pp], 1, 7f + (pp % 2) * 0.8f, out var pf);
                             if (Clear(ppos) < 2.2f) continue;
-                            var pg = SceneryAssets.Place("pedestrian_" + PedKeep[(k * 5 + pp) % PedKeep.Length], ppos, pf.eulerAngles.y + Rnd(-40f, 40f), Rnd(0.92f, 1.08f), models);   // A089 (B13): height variety; RW2a: pedestrian_1 (anime-style girl) dropped
+                            var pg = SceneryAssets.Place(PedBody(k, pp), ppos, pf.eulerAngles.y + Rnd(-40f, 40f) * 1.5f, Rnd(0.92f, 1.08f), models);   // A089 (B13): height variety; RW2a: pedestrian_1 (anime-style girl) dropped
+                            PedMirror(pg, k, pp);
                             if (pg) { PedTint(pg, k * 5 + pp); modelCount++; ModelCheck(pg, 4.5f); MbCount(S, "pedestrians (model)"); PedGround(S, ppos, pf, pp % 2 == 0); }
                         }
                 }
@@ -6025,7 +6077,8 @@ public static class BuildScene
                         float[] cl = { 0f, 0.9f, 4.2f, 5.0f, 5.7f };   // RW1b (A089): groups, not an evenly spaced line
                         var ppos = Spot(1376f + k * 14f + cl[pp] + k * 1.3f, 1, 8.5f + (pp % 2) * 1.2f, out var pf);   // A089 (B13): further from the racing line (≥ ~20 m)
                         if (Clear(ppos) < 2.2f) continue;
-                        var pg = SceneryAssets.Place("pedestrian_" + PedKeep[(k * 5 + pp) % PedKeep.Length], ppos, pf.eulerAngles.y + Rnd(-50f, 50f), Rnd(0.92f, 1.08f), models);   // RW2a: no pedestrian_1 (anime-style)
+                        var pg = SceneryAssets.Place(PedBody(k + 1, pp), ppos, pf.eulerAngles.y + Rnd(-50f, 50f) * 1.3f, Rnd(0.92f, 1.08f), models);   // RW2a: no pedestrian_1 (anime-style)
+                        PedMirror(pg, k + 1, pp);
                         if (pg) { PedTint(pg, 100 + k * 5 + pp); modelCount++; ModelCheck(pg, 4.5f); MbCount(S, "pedestrians (model)"); PedGround(S, ppos, pf, pp != 1); }
                     }
             }
@@ -6946,13 +6999,16 @@ public static class BuildScene
             var rip = WaterTex("water_normal_ripple_1k.png", true); if (rip) matZam.SetTexture("_NormalA", rip);
             matZam.SetFloat("_TileA", 18f); matZam.SetFloat("_TileB", 7f); matZam.SetVector("_FlowA", new Vector4(0.5f, 0.06f, 0, 0)); matZam.SetVector("_FlowB", new Vector4(0.32f, -0.05f, 0, 0));
             matZam.SetFloat("_NormalStrength", 0.45f); matZam.SetFloat("_ShoreMode", 1f); matZam.SetFloat("_DepthDist", 45f); matZam.SetFloat("_FoamWidth", 3.5f);
-            matZam.SetFloat("_Caps", 0f); matZam.SetFloat("_Spec", 1.6f); matZam.SetFloat("_HorizonStart", 1100f); matZam.SetFloat("_HorizonEnd", 2600f);
+            matZam.SetFloat("_Caps", 0f); matZam.SetFloat("_Spec", 1.6f); matZam.SetFloat("_HorizonStart", 900f); matZam.SetFloat("_HorizonEnd", 2200f);   // FIX-R12: was 1100/2600
             EditorUtility.SetDirty(matZam); AssetDatabase.SaveAssetIfDirty(matZam);   // set after Save(): written at once, or a later asset reload restores the shader defaults (the river went white)
-            float[] offs = { 0f, 2f, 5f, 10f, 20f, 40f, 80f, 160f, 320f, 640f, 970f };
+            // FIX-R12 (A133, S8): the sheet ended at x 1700 in a straight edge against the empty sky-blue void below the horizon
+            // (no ground past ±1000 m) → 3 more rows that splay out fast and run to x ≈ 4100, where the shader's horizon fade
+            // (raised to 900-2200 m) melts it into the haze: no edge, no void
+            float[] offs = { 0f, 2f, 5f, 10f, 20f, 40f, 80f, 160f, 320f, 640f, 970f, 1500f, 2300f, 3400f };
             Vector3 RivP(int i, int j)
             {
-                float t = i / 95f, off = offs[j], wd = 14f * VfS(2f, 20f, off);
-                float z0 = Mathf.Lerp(-412f, 492f, t), z = Mathf.Lerp(-412f - 0.25f * off - wd, 492f + 0.27f * off + wd, t);
+                float t = i / 95f, off = offs[j], wd = 14f * VfS(2f, 20f, off), far = Mathf.Max(0f, off - 970f) * 1.6f;
+                float z0 = Mathf.Lerp(-412f, 492f, t), z = Mathf.Lerp(-412f - 0.25f * off - wd - far, 492f + 0.27f * off + wd + far, t);
                 return new Vector3(VfTrenchX1 + off - 0.3f + (VfLipX(z0) - VfTrenchX1) * Mathf.Max(0f, 1f - off / 160f), VfRiverY, z);
             }
             VfSheet("Zambezi (above the falls)", gz, 96, offs.Length, RivP, null, (i, j) =>
@@ -7021,10 +7077,13 @@ public static class BuildScene
             var matTree = Unlit("VfTreeLine", Palette.Hex("#42592F")); var matHills = Unlit("VfFarHills", Palette.Hex("#8C9CA0"));
             var bank = new List<Vector3>();   // starts 110 m upstream of the lip: the near banks carry real (primitive) trees from VfDress
             for (float x = 840f; x <= 1700f; x += 3f) bank.Add(new Vector3(x, 0, 492f + 0.27f * (x - VfTrenchX1) + 6f));
-            for (float z = 492f + 0.27f * 970f; z >= -412f - 0.25f * 970f; z -= 3f) bank.Add(new Vector3(1700f, 0, z));
-            for (float x = 1700f; x >= 840f; x -= 3f) bank.Add(new Vector3(x, 0, -412f - 0.25f * (x - VfTrenchX1) - 6f));
+            // FIX-R12 (A133): no cross-river segment at x 1700 any more (the river now runs on into the haze); south bank separate
+            var bankS = new List<Vector3>();
+            for (float x = 1700f; x >= 840f; x -= 3f) bankS.Add(new Vector3(x, 0, -412f - 0.25f * (x - VfTrenchX1) - 6f));
+            VfSheet("Far Bank Tree Line S", gz, bankS.Count, 2, (i, j) => bankS[i] + Vector3.up * (j == 0 ? VfRiverY - 0.5f : 7f + 6f * VfN(i * 0.11f, 2.9f) + 3f * VfN(i * 0.47f, 5.8f)), (i, j) => new Vector2(i, j), null, null, matTree);
             VfSheet("Far Bank Tree Line", gz, bank.Count, 2, (i, j) => bank[i] + Vector3.up * (j == 0 ? VfRiverY - 0.5f : 7f + 6f * VfN(i * 0.11f, 2.2f) + 3f * VfN(i * 0.47f, 5.1f)), (i, j) => new Vector2(i, j), null, null, matTree);
-            VfSheet("Far Hills", gz, 60, 2, (i, j) => new Vector3(2150f + 120f * Mathf.Sin(i * 0.4f), j == 0 ? -4f : 18f + 20f * VfN(i * 0.21f, 7.7f), -1700f + i * 58f), (i, j) => new Vector2(i, j), null, null, matHills);
+            // FIX-R12 (A133): the pale far-hills strip at x 2150 read as a ribbon across the far water from S8 → dropped (the haze is the horizon)
+            // VfSheet("Far Hills", gz, 60, 2, (i, j) => new Vector3(2150f + 120f * Mathf.Sin(i * 0.4f), j == 0 ? -4f : 18f + 20f * VfN(i * 0.21f, 7.7f), -1700f + i * 58f), (i, j) => new Vector2(i, j), null, null, matHills);
             log.AppendLine($"river: Zambezi above the falls y {VfRiverY} from the lip to x 1700 (banks diverging), {vfIslands.Count(x => x.kind < 3)} islands + {vfIslands.Count(x => x.kind == 3)} lip islets, far-bank tree line {bank.Count} posts, Leg A + First Gorge water at y {ry:F0}");
         }
 
@@ -7135,6 +7194,7 @@ public static class BuildScene
     static float[] vfRim, vfWallX;                                   // per metre of z from VfGorgeZ0 - 10
     static readonly List<(Vector3 c, float len, float wid, float h, int kind)> vfIslands = new List<(Vector3, float, float, float, int)>();   // kind 0 river, 1 Cataract, 2 Livingstone, 3 pale islet
     static float VfS(float e0, float e1, float x) { float t = Mathf.Clamp01((x - e0) / (e1 - e0)); return t * t * (3f - 2f * t); }
+    static float VfBump(float z, float a, float b) { if (z <= a || z >= b) return 0f; float s = Mathf.Sin(Mathf.PI * (z - a) / (b - a)); return s * s; }
     static float VfWin(float z, float a, float b, float e) => VfS(a - e, a + e, z) * (1f - VfS(b - e, b + e, z));
     static float VfN(float a, float b) => Mathf.PerlinNoise(a + 1031.7f, b + 517.3f);
 
@@ -7269,6 +7329,10 @@ public static class BuildScene
         x += 6.5f * Mathf.Sin(z / 47f + 2.1f) + 3.5f * Mathf.Sin(z / 19.3f + 0.7f) * (0.5f + 0.5f * Mathf.Sin(z / 83f));
         x += 12f * VfWin(z, 452f, 488f, 6f);                                                              // Devil's Cataract: the head of the chute
         if (Mathf.Abs(z) < 62f) x += 25f * Mathf.Pow(Mathf.Max(0f, 1f - (z / 62f) * (z / 62f)), 0.6f);    // Horseshoe Falls
+        // FIX-R12 (A133, S8): still one straight white line from the air — 3 big bays/noses at the 130-210 m scale (±24-28 m):
+        // Main Falls bay (upstream), a nose under Rainbow Falls (toward the gorge), an Eastern Cataract bay. Windows stop short
+        // of Livingstone (z 44..116), Cataract Island (z 363..467), Horseshoe and Armchair.
+        x += 24f * VfBump(z, 140f, 350f) - 26f * VfBump(z, -205f, -72f) + 28f * VfBump(z, -405f, -282f);
         float az = (z + 245f) / 27f; if (Mathf.Abs(az) < 1f) x += 15f * Mathf.Pow(1f - az * az, 0.6f);    // Armchair
         return x;
     }
@@ -7283,6 +7347,7 @@ public static class BuildScene
         (-218, -64, 0.8f),                                          // Rainbow Falls
         (-268, -224, 0.5f),                                         // Armchair
         (-292, -273, 0.6f), (-323, -304, 0.5f), (-353, -336, 0.6f), (-385, -366, 0.5f), (-408, -396, 0.45f),   // Eastern Cataract ribbons
+        (-427, -410, 0.55f),   // FIX-R12 (A133): a last thin cataract to the gorge's east end — the dry wet-core + blocky scans past z -410 read as a dark slab from S8 (no scans are placed where water ≥ 0.45)
     };
     static readonly (float c, float hw, float proud)[] VfButtresses =
     {
@@ -7768,7 +7833,8 @@ public static class BuildScene
     static void VfFalls(Transform parent, Material foam)
     {
         var root = new GameObject("Mosi-oa-Tunya (the falls)").transform; root.SetParent(parent);
-        const float zA = -412f, zB = 492f; int nz = Mathf.RoundToInt((zB - zA) / 2.5f) + 1;
+        const float zA = -428f, zB = 492f;   // FIX-R12 (A133): was -412 (the dry wall past it read as a dark slab from S8); the last cataract runs to the gorge end
+        int nz = Mathf.RoundToInt((zB - zA) / 2.5f) + 1;
         float Z(int i) => Mathf.Lerp(zA, zB, i / (float)(nz - 1));
         var texBody = VfTex("waterfall_streak_body_512x1024.png", true); var texRopes = VfTex("waterfall_streak_ropes_512x1024.png", true);
         var texFoam = VfTex("river_foam_streak_512.png", false); var texFog = VfTex("fog_sheet_noise_512.png", false);
@@ -13370,7 +13436,7 @@ public static class HDVisuals
             DF("B12WallBlue", "plaster_stucco", 3f, 2f, normal: 0.7f), DF("B12WallOchre", "plaster_stucco", 3f, 2f, normal: 0.7f),
             DF("B12WallCream", "plaster_stucco", 3f, 2f, normal: 0.7f), DF("B12WallPink", "plaster_stucco", 3f, 2f, normal: 0.7f),
             DF("B12WallMint", "plaster_stucco", 3f, 2f, normal: 0.7f), DF("B12WallBrick", "plaster_stucco", 3f, 3f, normal: 0.5f),
-            DF("B12FlatJade", "plaster_stucco", 3f, 2f, normal: 0.7f), DF("B12FlatGalBlue", "plaster_stucco", 3f, 2f, normal: 0.7f),
+            DF("B12FlatJade", "plaster_stucco", 3f, 2f, normal: 0.7f), DF("B12FlatGalBlue", "plaster_stucco", 3f, 2f, normal: 0.8f),
             DF("B12FlatCream", "plaster_stucco", 3f, 2f, normal: 0.7f), DF("B12FlatGalRose", "plaster_stucco", 3f, 2f, normal: 0.7f),
             DF("B12DoorGreen", "kerb_painted_concrete", 1f, 2f, normal: 0.45f, albedo: 0.8f), DF("B12DoorMaroon", "kerb_painted_concrete", 1f, 2f, normal: 0.45f, albedo: 0.8f),
             DF("RW2aScrubPatch", "grass_dry", 4f, 4f, normal: 0.8f, albedo: 0.7f),
@@ -13380,6 +13446,11 @@ public static class HDVisuals
             DF("MbdGateBlack", "kerb_painted_concrete", 2f, 2f, normal: 0.35f, albedo: 0.8f), DF("MbdGateGreen", "kerb_painted_concrete", 2f, 2f, normal: 0.35f, albedo: 0.8f),
             DF("MbdGateMaroon", "kerb_painted_concrete", 2f, 2f, normal: 0.35f, albedo: 0.8f), DF("MbdGateSlate", "kerb_painted_concrete", 2f, 2f, normal: 0.35f, albedo: 0.8f),
             DF("B13Steel", "kerb_painted_concrete", 2f, 2f, normal: 0.3f, albedo: 0.8f), DF("B13SteelDark", "kerb_painted_concrete", 2f, 2f, normal: 0.3f, albedo: 0.8f),
+            // FIX-R12 (A127/A128): the flag/tarp colour cards (laundry boxes on the flats, boundary walls, tarps) — painted detail ×0.3 + normal
+            DF("MbdZimYellow", "kerb_painted_concrete", 1f, 1f, normal: 0.6f, albedo: 0.3f), DF("MbdOrange", "kerb_painted_concrete", 1f, 1f, normal: 0.6f, albedo: 0.3f),
+            DF("MbdTarpRed", "kerb_painted_concrete", 1f, 1f, normal: 0.6f, albedo: 0.3f), DF("MbdTarpBlue", "kerb_painted_concrete", 1f, 1f, normal: 0.6f, albedo: 0.3f),
+            DF("MbdTarpGreen", "kerb_painted_concrete", 1f, 1f, normal: 0.6f, albedo: 0.3f),
+            DF("B12FlatGalRose", "plaster_stucco", 3f, 2f, normal: 0.8f), DF("B12FlatGalCream", "plaster_stucco", 3f, 2f, normal: 0.8f),
         }),
         ["vicfalls"] = ("Assets/Generated/VicFalls", new[]
         {

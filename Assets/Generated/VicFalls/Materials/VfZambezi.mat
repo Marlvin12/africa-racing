@@ -44,8 +44,8 @@ Material:
     - _Caps: 0
     - _DepthDist: 45
     - _FoamWidth: 3.5
-    - _HorizonEnd: 2600
-    - _HorizonStart: 1100
+    - _HorizonEnd: 2200
+    - _HorizonStart: 900
     - _NormalStrength: 0.45
     - _ShoreMode: 1
     - _Spec: 1.6
