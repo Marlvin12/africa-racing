@@ -243,12 +243,16 @@ public class TyreFX : MonoBehaviour
         float s01 = car.Speed01;
         var main = d.main;
         float kmh = car.SpeedKmh;
-        // B18a (A113, R10 send-back): above 120 km/h the plume grows ×1.3 and gets denser, and it inherits less of the car's
-        // velocity so it hangs back as a rising tail 2-3 car lengths long instead of riding along with the car.
+        // B18a (A113, R10 send-back): above 120 km/h the plume grows ×1.3 and gets denser, and it inherits MORE of the car's
+        // velocity with less drag, so in world space it trails 2-3 car lengths behind the car instead of being left behind
+        // the chase camera within a tenth of a second at 50 m/s (why the 181 km/h frame showed no plume).
         float hi = Mathf.InverseLerp(120f, 180f, kmh);
         main.startSizeMultiplier = Mathf.Lerp(0.75f, 1.6f, s01) * Mathf.Lerp(1f, 1.3f, hi);
         main.startLifetimeMultiplier = Mathf.Lerp(0.8f, 1.45f, s01);
-        var inh = d.inheritVelocity; inh.curveMultiplier = Mathf.Lerp(0.55f, 0.2f, hi);
+        var inh = d.inheritVelocity; inh.curveMultiplier = Mathf.Lerp(0.55f, 0.8f, hi);
+        var lim = d.limitVelocityOverLifetime; lim.drag = 1.1f * Mathf.Pow(0.027f, hi);   // drag is ×velocity (quadratic): 1.1 at 44 m/s stopped a puff in ~0.2 s
+        float rk = Mathf.Lerp(1f, 1.8f, hi); var rise = d.velocityOverLifetime; rise.y = new ParticleSystem.MinMaxCurve(0.5f * rk, 1.4f * rk);
+        float sk = Mathf.Lerp(0.8f, 2.4f, hi); rise.x = new ParticleSystem.MinMaxCurve(-sk, sk); rise.z = new ParticleSystem.MinMaxCurve(-sk, sk);   // billows wider than the car at speed   // a rising plume, not a smear on the sand
         var surf = car.LastSurface;
         Color c = dustBase;
         if (surf && surf.grip < 0.65f) c = Color.Lerp(c, new Color(0.56f, 0.53f, 0.40f), 0.35f);   // grass / scrub verge

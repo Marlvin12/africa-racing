@@ -83,7 +83,7 @@ public class ImpactFX : MonoBehaviour
         col.color = g;
         var r = go.GetComponent<ParticleSystemRenderer>();
         // B16 (A116): short streaks (≈0.25-0.6 m at speed) instead of long single lines
-        r.renderMode = ParticleSystemRenderMode.Stretch; r.velocityScale = 0.025f; r.lengthScale = 1.5f; r.maxParticleSize = 0.04f;
+        r.renderMode = ParticleSystemRenderMode.Stretch; r.velocityScale = 0.012f; r.lengthScale = 1.5f; r.maxParticleSize = 0.035f;
         r.sharedMaterial = sparkMaterial;
         var shape2 = ps.shape; shape2.shapeType = ParticleSystemShapeType.Cone; shape2.angle = 55f; shape2.radius = 0.08f;
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
@@ -133,9 +133,9 @@ public class ImpactFX : MonoBehaviour
     }
 
     // B18a (A116, R10 send-back): the B16 cone (55°, 4-10 m/s along the contact normal) sprayed streaks 20-50 m out and up
-    // over the stands. Each spark now gets an explicit velocity: along the wall, backward relative to the car (a fraction of
-    // the car's tangential speed, capped at 14 m/s, never the full car velocity), ≤ 35° spread, ≤ 3 m/s up, a small push
-    // off the wall, gravity ×1.6 and 0.12-0.32 s life, so the spray stays a short fan on the ground and the barrier face.
+    // over the stands. Each spark now gets an explicit velocity: 80 % of the car's along-wall velocity plus a 2.5-7 m/s
+    // backward fan (≤ 35° spread), ≤ 3 m/s up, a small push off the wall, gravity ×1.6 and 0.10-0.26 s life, so the spray
+    // stays a short fan trailing from the contact along the ground and the barrier face.
     void Burst(Vector3 point, Vector3 normal, int count)
     {
         if (!sparks || count <= 0) return;
@@ -148,16 +148,17 @@ public class ImpactFX : MonoBehaviour
         float vt = along.magnitude;
         Vector3 dir = vt > 0.5f ? along / vt : Vector3.Cross(n, Vector3.up);
         Vector3 side = Vector3.Cross(Vector3.up, dir);
-        float fwd = Mathf.Min(14f, 2f + vt * 0.3f);
+        // world velocity = 80 % of the car's along-wall velocity (not the full car velocity) + a short backward fan relative
+        // to the car: on screen the streaks trail back from the contact for 2-4 m instead of racing past the chase camera
+        Vector3 carPart = dir * (vt * 0.8f);
         var ep = new ParticleSystem.EmitParams();
         for (int i = 0; i < count; i++)
         {
             float yaw = Random.Range(-35f, 35f) * Mathf.Deg2Rad;
-            Vector3 d = dir * Mathf.Cos(yaw) + side * Mathf.Sin(yaw);
-            float sp = fwd * Random.Range(0.45f, 1f);
+            Vector3 d = -dir * Mathf.Cos(yaw) + side * Mathf.Sin(yaw);
             ep.position = point + Vector3.up * Random.Range(-0.05f, 0.1f);
-            ep.velocity = d * sp + n * Random.Range(0.3f, 1.6f) + Vector3.up * Random.Range(0.2f, 3f);
-            ep.startLifetime = Random.Range(0.12f, 0.32f);
+            ep.velocity = carPart + d * Random.Range(2.5f, 7f) + n * Random.Range(0.3f, 1.4f) + Vector3.up * Random.Range(0.2f, 3f);
+            ep.startLifetime = Random.Range(0.1f, 0.26f);
             sparks.Emit(ep, 1);
         }
         SparksEmitted += count;
@@ -167,7 +168,7 @@ public class ImpactFX : MonoBehaviour
             for (int i = 0; i < k; i++)
             {
                 ep.position = point + n * 0.05f;
-                ep.velocity = dir * Mathf.Min(8f, 1.5f + vt * 0.15f) * Random.Range(0.5f, 1f) + n * Random.Range(0.5f, 1.8f) + Vector3.up * Random.Range(0.8f, 2.6f);
+                ep.velocity = carPart * Random.Range(0.6f, 0.8f) + n * Random.Range(0.5f, 1.8f) + Vector3.up * Random.Range(0.8f, 2.6f);
                 ep.startLifetime = Random.Range(0.6f, 1f);
                 embers.Emit(ep, 1);
             }
