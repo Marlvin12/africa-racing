@@ -407,3 +407,5 @@ Owner's ask: plan the game from docs/GDD_SunscarRun.md with agents, then build a
 - 23:22 — Campaign heartbeat: B15 running (~95 min). 100%; charged; Disk 5.4Gi free; swap 3401.81M.
 - 00:18 Dec 1 — Campaign heartbeat: B15 over cap (~150 min), blocked on a Unity 'scene changed on disk' dialog (requested computer-use, owner asleep). Told it to use the CLI dialog command, commit the verified work and report within 15 min. 100% charged; disk 6.4Gi; swap 2.5G.
 - 00:5x Dec 1 — B15 stopped (hung since 22:13 on a computer-use access request while the owner sleeps). Its work was already committed (c8d5bc2, 2b22266); tracker rows A003 A005 A106–A112 READY-FOR-REVIEW (self 6–7), credits table + VICFALLS_SPEC §7 committed now; font/ProjectSettings churn reverted. Next: Editor restart (SWAP rule) → RW2-VF.
+- 00:5x Dec 1 — Editor restarted (swap 2.5G, disk 6.9Gi). RW2-VF started (Fable builder, cap 150 min): Victoria Falls gorge walls A025/A028 from the P-E scans per VICFALLS_SPEC §7. Then R9 (B15 + RW2-VF).
+- 01:20 Dec 1 — Campaign heartbeat: RW2-VF running (~25 min). F5 (B16 FX textures) already staged. 100%; charged; disk 6.4Gi.

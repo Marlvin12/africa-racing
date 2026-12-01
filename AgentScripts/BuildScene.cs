@@ -5573,11 +5573,32 @@ public static class BuildScene
     // B04b zigzag (spec §3.2): at the end of Leg A the gorge turns sharply south (Leg B), narrows to a slot and ends under mist.
     const float VfLegBZ = -270f;
     static float VfLegBX1(float z) => VfOutletX0 + Mathf.Lerp(66f, 30f, Mathf.Clamp01((-VfOutletZ - z) / (-VfOutletZ - VfLegBZ)));
-    static bool VfInGorge(Vector3 p, float m)   // B04a: polygon test (ragged west rim, lip plan, closed ends) + the outlet gorge (+ B04b Leg B)
+    // RW2-VF (§7.2.3): Legs A/B are no longer ruler-straight. Each edge is the old box edge moved INTO the gorge by a kinked
+    // piecewise-linear offset (2-3 kinks of 10-25 deg per edge); inward only, so the river/fog sheets, the bridge and the
+    // ">= 70 m from any track wall" rule all still hold. Zero near the bridge (x > 548).
+    static float VfPL(float[] xs, float[] ys, float x)
+    {
+        if (x <= xs[0]) return ys[0];
+        for (int k = 0; k < xs.Length - 1; k++) if (x <= xs[k + 1]) return Mathf.Lerp(ys[k], ys[k + 1], (x - xs[k]) / (xs[k + 1] - xs[k]));
+        return ys[ys.Length - 1];
+    }
+    static readonly float[] vfANx = { 380, 400, 430, 470, 500, 525, 548 }, vfANo = { 12, 18, 6, 3, 14, 8, 0 };
+    static readonly float[] vfASx = { 452, 475, 500, 525, 548 }, vfASo = { 0, 10, 22, 9, 0 };
+    static readonly float[] vfBWz = { -270, -225, -180, -135, -85, -40, 5, 45, 85 }, vfBWo = { 2, 10, 0, 12, 2, 15, 1, 14, 4 };
+    static readonly float[] vfBEz = { -270, -240, -200, -160, -120, -85 }, vfBEo = { 0, 4, 10, 2, 9, 0 };
+    static float VfLegAN(float x) => VfOutletZ - VfPL(vfANx, vfANo, x);      // north edge of Leg A (z)
+    static float VfLegAS(float x) => -VfOutletZ + VfPL(vfASx, vfASo, x);     // south edge of Leg A (z)
+    static float VfLegBW(float z) => VfOutletX0 + VfPL(vfBWz, vfBWo, z);     // west edge of Leg A + Leg B (x)
+    static float VfLegBE(float z) => VfLegBX1(z) - VfPL(vfBEz, vfBEo, z);    // east edge of Leg B (x)
+    static bool VfInLegs(Vector3 p, float m)
+    {
+        if (p.z > VfLegBZ - m && p.z <= -VfOutletZ + m && p.x > VfLegBW(p.z) - m && p.x < VfLegBE(p.z) + m) return true;
+        return p.x > VfLegBW(p.z) - m && p.x < VfRimX(p.z) + m && p.z < VfLegAN(p.x) + m && p.z > VfLegAS(p.x) - m;
+    }
+    static bool VfInGorge(Vector3 p, float m)   // B04a: polygon test (ragged west rim, lip plan, closed ends) + the outlet gorge (+ B04b Leg B, RW2 kinked legs)
     {
         if (p.z > VfGorgeZ0 - m && p.z < VfGorgeZ1 + m && p.x > VfRimX(p.z) - m && p.x < VfLipX(p.z) + m) return true;
-        if (p.z > VfLegBZ - m && p.z <= -VfOutletZ + m && p.x > VfOutletX0 - m && p.x < VfLegBX1(p.z) + m) return true;
-        return p.x > VfOutletX0 - m && p.x < VfRimX(p.z) + m && Mathf.Abs(p.z) < VfOutletZ + m;
+        return VfInLegs(p, m);
     }
 
     static List<Vector3> VfCentreline(out List<float> arcs, out float length)
@@ -5944,10 +5965,13 @@ public static class BuildScene
                 if (!(zm > VfGorgeZ0 - E && zm < VfGorgeZ1 + E)) spans.Add((westX, BankX(zm)));
                 else
                 {
-                    if (Mathf.Abs(zm) >= VfOutletZ + E)
+                    // RW2-VF: the legs have a kinked outline, so the ground is whatever VfInLegs leaves (1 m scan along x)
+                    float xe = Mathf.Abs(zm) >= VfOutletZ + E ? VfGroundEdge(zm) : VfRimX(zm) - E, run = float.NaN;
+                    for (float x = westX; x <= xe + 0.001f; x += 1f)
                     {
-                        if (zm < 0f && zm > VfLegBZ - E) spans.Add((VfLegBX1(zm) + E, VfGroundEdge(zm)));   // B04b: Leg B
-                        else spans.Add((westX, VfGroundEdge(zm)));
+                        bool solid = !VfInLegs(new Vector3(x, 0f, zm), E), last = x + 1f > xe + 0.001f;
+                        if (solid && float.IsNaN(run)) run = x;
+                        if (!float.IsNaN(run) && (!solid || last)) { spans.Add((run, solid ? xe : x - 1f)); run = float.NaN; }
                     }
                     float bx = BankX(zm); if (bx > 0f) spans.Add((VfLipX(zm) + 1.5f, bx));
                 }
@@ -5967,9 +5991,28 @@ public static class BuildScene
             var pr = pgo.AddComponent<MeshRenderer>(); pr.sharedMaterial = matGround; pr.shadowCastingMode = ShadowCastingMode.Off;
             pgo.AddComponent<MeshCollider>().sharedMesh = pm; Surf(pgo);
             var ff = VfQuad("Rainforest Floor", gr, new Vector3(240f, 0.008f, VfOutletZ + 1f), new Vector3(598f, 0.008f, VfOutletZ + 1f), new Vector3(598f, 0.008f, 600f), new Vector3(240f, 0.008f, 600f), new Vector2(15f, 20f), matForestFloor);
-            var fm = ff.GetComponent<MeshFilter>().sharedMesh; if (fm.normals[0].y < 0) { fm.triangles = fm.triangles.Reverse().ToArray(); fm.RecalculateNormals(); }
+
             var ff2 = VfQuad("Rim Floor South", gr, new Vector3(520f, 0.008f, -420f), new Vector3(600f, 0.008f, -420f), new Vector3(600f, 0.008f, -VfOutletZ - 1f), new Vector3(520f, 0.008f, -VfOutletZ - 1f), new Vector2(4f, 13f), matForestFloor);
-            var fm2 = ff2.GetComponent<MeshFilter>().sharedMesh; if (fm2.normals[0].y < 0) { fm2.triangles = fm2.triangles.Reverse().ToArray(); fm2.RecalculateNormals(); }
+            // RW2-VF (§7.4, S8): the two forest-floor patches were hard-edged rectangles from the air. Same footprints, but the open
+            // sides wander (two noise scales, up to +-30 m, no straight run) and the gorge side follows the kinked leg rim.
+            void Blob(GameObject go, string name, float x0, float x1, float z0, float z1, float ampW, float ampFar, bool gorgeSouth, Vector2 uvMax)
+            {
+                float Nz(float x, float z, float amp) => amp * ((VfN(x / 55f, z / 55f) - 0.5f) * 2f + (VfN(x / 14f + 7f, z / 14f) - 0.5f) * 0.35f);
+                var bp = new List<Vector3>();
+                for (float x = x0; x < x1; x += 5f) bp.Add(new Vector3(x, 0.008f, gorgeSouth ? (x >= VfOutletX0 - 6f ? VfLegAN(x) + 1f : z0 + Nz(x, z0, ampFar) * VfS(x0, x0 + 60f, x) * (1f - VfS(VfOutletX0 - 50f, VfOutletX0 - 6f, x))) : z0 + Nz(x, z0, ampFar)));
+                for (float z = gorgeSouth ? z0 : z0 + Nz(x1, z0, ampFar); z < z1; z += 5f) bp.Add(new Vector3(x1, 0.008f, z));
+                for (float x = x1; x > x0; x -= 5f) bp.Add(new Vector3(x, 0.008f, gorgeSouth ? z1 + Nz(x, z1, ampFar) * (1f - VfS(x1 - 40f, x1, x)) : VfLegAS(x) - 1f));
+                for (float z = z1; z > z0; z -= 5f) bp.Add(new Vector3(x0 + Nz(x0, z, ampW), 0.008f, z));
+                var c = new Vector3((x0 + x1) / 2f, 0.008f, (z0 + z1) / 2f);
+                var v = new List<Vector3> { c }; v.AddRange(bp); var t = new List<int>();
+                for (int k = 0; k < bp.Count; k++) { t.Add(0); t.Add(1 + (k + 1) % bp.Count); t.Add(1 + k); }
+                var m = new Mesh { name = name }; m.SetVertices(v); m.SetUVs(0, v.Select(q => new Vector2((q.x - x0) / (x1 - x0) * uvMax.x, (q.z - z0) / (z1 - z0) * uvMax.y)).ToList()); m.SetTriangles(t, 0);
+                m.RecalculateNormals(); if (m.normals[0].y < 0) { m.triangles = m.triangles.Reverse().ToArray(); m.RecalculateNormals(); }
+                m.RecalculateTangents(); m.RecalculateBounds();
+                go.GetComponent<MeshFilter>().sharedMesh = SaveMesh(m, name);
+            }
+            Blob(ff, "VfForestFloorN", 240f, 598f, VfOutletZ + 1f, 600f, 30f, 30f, true, new Vector2(15f, 20f));
+            Blob(ff2, "VfForestFloorS", 520f, 600f, -420f, -VfOutletZ - 1f, 18f, 20f, false, new Vector2(4f, 13f));
         }
         {
             var gz = new GameObject("Gorges (Batoka basalt)").transform; gz.SetParent(trackRoot);
@@ -5981,21 +6024,22 @@ public static class BuildScene
             for (float x = VfLipX(VfGorgeZ1) + 6f; x > VfRimX(VfGorgeZ1) + 3f; x -= 6f) PA(x, VfGorgeZ1 + 1.5f * VfN(x / 14f, 1f), 0);
             for (float z = VfGorgeZ1; z > VfOutletZ + 1f; z -= 3f) PA(VfRimX(z), z, 1);
             PA(VfRimX(VfOutletZ), VfOutletZ, 1);                                                    // Danger Point
-            for (float x = VfRimX(VfOutletZ) - 6f; x > VfOutletX0 + 3f; x -= 6f) PA(x, VfOutletZ + 1.8f * VfN(x / 17f, 5f), 2);
-            PA(VfOutletX0, VfOutletZ, 2);
-            for (float z = VfOutletZ - 6f; z > -VfOutletZ + 3f; z -= 6f) PA(VfOutletX0 - 1.8f * VfN(z / 17f, 8f), z, 3);
+            // RW2-VF: the legs follow the kinked outline (VfLegAN / VfLegAS / VfLegBW / VfLegBE)
+            float nwX = VfLegBW(VfLegAN(VfOutletX0 + 8f)), nwZ = VfLegAN(nwX);
+            for (float x = VfRimX(VfOutletZ) - 6f; x > nwX + 3f; x -= 6f) PA(x, VfLegAN(x) + 1.8f * VfN(x / 17f, 5f), 2);
+            PA(nwX, nwZ, 2);
             // B04b: the bend. The west wall runs on south as Leg B, across its narrow end, back up its east wall to the south wall of Leg A
-            for (float z = -VfOutletZ; z > VfLegBZ + 3f; z -= 6f) PA(VfOutletX0 - 1.8f * VfN(z / 17f, 8f), z, 3);
-            PA(VfOutletX0, VfLegBZ, 7);
-            for (float x = VfOutletX0 + 6f; x < VfLegBX1(VfLegBZ) - 3f; x += 6f) PA(x, VfLegBZ - 1.5f * VfN(x / 9f, 2f), 7);
-            for (float z = VfLegBZ; z < -VfOutletZ - 3f; z += 6f) PA(VfLegBX1(z) + 1.8f * VfN(z / 17f, 13f), z, 7);
-            PA(VfLegBX1(-VfOutletZ), -VfOutletZ, 4);
-            for (float x = VfLegBX1(-VfOutletZ) + 6f; x < VfRimX(-VfOutletZ) - 3f; x += 6f) PA(x, -VfOutletZ - 1.8f * VfN(x / 17f, 11f), 4);
+            for (float z = nwZ - 6f; z > VfLegBZ + 3f; z -= 6f) PA(VfLegBW(z) - 1.8f * VfN(z / 17f, 8f), z, 3);
+            PA(VfLegBW(VfLegBZ), VfLegBZ, 7);
+            for (float x = VfLegBW(VfLegBZ) + 6f; x < VfLegBE(VfLegBZ) - 3f; x += 6f) PA(x, VfLegBZ - 1.5f * VfN(x / 9f, 2f), 7);
+            for (float z = VfLegBZ; z < -VfOutletZ - 3f; z += 6f) PA(VfLegBE(z) + 1.8f * VfN(z / 17f, 13f), z, 7);
+            PA(VfLegBE(-VfOutletZ), -VfOutletZ, 4);
+            for (float x = VfLegBE(-VfOutletZ) + 6f; x < VfRimX(-VfOutletZ) - 3f; x += 6f) PA(x, VfLegAS(x) - 1.8f * VfN(x / 17f, 11f), 4);
             PA(VfRimX(-VfOutletZ), -VfOutletZ, 5);                                                  // the Knife-Edge
             for (float z = -VfOutletZ - 3f; z > VfGorgeZ0; z -= 3f) PA(VfRimX(z), z, 5);
             for (float x = VfRimX(VfGorgeZ0); x < VfLipX(VfGorgeZ0) + 6f; x += 6f) PA(x, VfGorgeZ0 - 1.5f * VfN(x / 14f, 4f), 6);
             var cv = new List<Vector3>(); var cuv = new List<Vector2>(); var ct = new[] { new List<int>(), new List<int>() };
-            var pn = VfCliff(path, -1, bottom, 1f, 1.5f, null, 1905, cv, cuv, ct, p => p.x < 596f ? 1 : 0);   // submesh 0 wet (First Gorge), 1 dry (Leg A)
+            var pn = VfCliff(path, -1, bottom, 0.12f, 0.6f, null, 1905, cv, cuv, ct, p => p.x < 596f ? 1 : 0);   // RW2-VF: backing core only: no benches stepping out through the scans   // submesh 0 wet (First Gorge), 1 dry (Leg A)
             void CliffGo(string name, List<Vector3> v, List<Vector2> uv, List<int>[] t, Material[] mats)
             {
                 var m = new Mesh { name = name, indexFormat = IndexFormat.UInt32 };
@@ -6006,8 +6050,15 @@ public static class BuildScene
                 go.AddComponent<MeshRenderer>().sharedMaterials = mats;
                 GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic | StaticEditorFlags.ReflectionProbeStatic);
             }
-            var gWet = VfBasaltMat("VfGorgeBasaltWet", true); var gDry = VfBasaltMat("VfGorgeBasaltDry", false);
-            CliffGo("Rim Cliffs", cv, cuv, ct, new[] { gWet ?? matCliffWet, gDry ?? matCliffDry });
+            // RW2-VF (§7.2.1): the generated wall is now only the backing core behind the scan skin: below the rim edge it steps
+            // back (8 m in the First Gorge, 3 m in the legs) and carries plain dark Rock031 (no joints / streaks / benches paint).
+            if (vfCliffWN.Count == cv.Count)
+                for (int k = 0; k < cv.Count; k++) if (cv[k].y < capY - 0.5f) cv[k] -= vfCliffWN[k] * Mathf.Lerp(3f, 8f, VfS(560f, 598f, cv[k].x));
+            var gCore = VfScanMat("VfGorgeCore", null, 1f, 0.5f, false); gCore.SetFloat("_MossAmt", 0f); gCore.SetFloat("_Detail", 0.1f); gCore.SetFloat("_NormalStr", 0.25f); gCore.SetFloat("_Value", 0.6f);
+            gCore.SetColor("_DryTint", Palette.Hex("#2A2420")); gCore.SetColor("_RedTint", Palette.Hex("#2A2420"));   // spec shade value: gaps in the skin read as shadowed recesses EditorUtility.SetDirty(gCore);
+            CliffGo("Rim Cliffs", cv, cuv, ct, new[] { gCore, gCore });
+            // RW2-VF: the cap wears the wall shader (wet dark basalt + moss by the spray, dry brown rock on the legs) instead of one pale green slab
+            var rimScan = VfScanMat("VfRimCapRock", null, 1f, 0.95f, false); rimScan.SetFloat("_MossAmt", 0.55f); rimScan.SetFloat("_Fringe", 0.1f); rimScan.SetFloat("_Detail", 0.6f); EditorUtility.SetDirty(rimScan);
             // rim cap: bare wet rock from the barrier (or 9.5 m back) to the edge; flat by the barrier, then falling 1.2 m to the edge
             for (int g = 0; g <= 7; g++)
             {
@@ -6017,20 +6068,25 @@ public static class BuildScene
                 {
                     int k = a0 + i; Vector3 p = path[k], nn = pn[k];
                     if (j == 2) return p;
+                    if (j == 3) { float an = VfN(k * 0.55f, 7.3f), bn = VfN(k * 0.31f, 2.9f); return new Vector3(p.x, p.y - 2.0f - 1.6f * bn, p.z) + new Vector3(nn.x, 0f, nn.z).normalized * (2.4f + 3.2f * an); }   // RW2-VF: rock apron rolling over the edge onto the scan tops
                     bool rimSeg = (grp[k] == 1 || grp[k] == 5) && Mathf.Abs(p.z) > VfOutletZ + 1f;
                     if (rimSeg) { float xi = VfCapInner(p.z); return new Vector3(j == 0 ? xi : Mathf.Max(xi + 1.3f, p.x - 2.5f), -0.02f, p.z); }
                     return new Vector3(p.x, -0.02f, p.z) - nn * (j == 0 ? 9.5f : 2.5f);
                 }
-                VfSheet($"Rim Cap {g}", gz, cnt, 3, CapP, (i, j) => { var p = CapP(i, j); return new Vector2(p.x, p.z); }, null, null, matRimRock, true);
+                VfSheet($"Rim Cap {g}", gz, cnt, 4, CapP, (i, j) => { var p = CapP(i, j); return new Vector2(p.x, p.z); }, null, null, rimScan, true);
             }
             // --- the falls wall (wet, sheer): follows the lip plan, buttresses and island faces stand proud, Devil's Cataract leans ---
             var fpath = new List<Vector3>();
             for (float z = VfGorgeZ0 - 6f; z <= VfGorgeZ1 + 6f; z += 3f) fpath.Add(new Vector3(VfLipX(z) - VfProud(z), VfLipTop(z), z));
             var fv = new List<Vector3>(); var fuv = new List<Vector2>(); var ft = new[] { new List<int>() };
             VfCliff(fpath, -1, bottom, 0.25f, 0.6f, p => VfChute(p.z), 1855, fv, fuv, ft, null);
-            CliffGo("Falls Wall", fv, fuv, ft, new[] { VfBasaltMat("VfGorgeBasaltFalls", true, falls: true) ?? matCliffWet });
+            if (vfCliffWN.Count == fv.Count)   // RW2-VF: the dry spans (island faces, buttresses) step back behind their scan skin
+                for (int k = 0; k < fv.Count; k++) if (fv[k].y < VfLipTop(fv[k].z) - 0.5f) fv[k] -= vfCliffWN[k] * (6f * (1f - VfS(0.3f, 0.6f, VfWaterBase(fv[k].z))) + 1.8f * VfWin(fv[k].z, 446f, 494f, 4f));   // + the chute: its columns poked through the water as dark slabs (R8)
+            var gFalls = VfScanMat("VfGorgeFallsCore", null, 1f, 0.85f, false); gFalls.SetFloat("_MossAmt", 0.5f); gFalls.SetFloat("_Detail", 0.45f); EditorUtility.SetDirty(gFalls);   // RW2-VF: same shader behind the water (the streak/joint paint read as bark)
+            CliffGo("Falls Wall", fv, fuv, ft, new[] { gFalls });
             VfSheet("Lip Sill", gz, fpath.Count, 3, (i, j) => { var p = fpath[i]; float lx = VfLipX(p.z); return j == 0 ? p : j == 1 ? new Vector3(lx + 2f, p.y, p.z) : new Vector3(lx + 10f, p.y - 2.6f, p.z); },
                 (i, j) => new Vector2(fpath[i].z, j * 5f), null, null, matRimRock, true);
+            VfScanSkin(gz, path, pn, grp, fpath, capY, log);
             log.AppendLine($"gorges: rim cliffs {cv.Count} verts along {path.Count} rim points, falls wall {fv.Count} verts; First Gorge z {VfGorgeZ0:F0}..{VfGorgeZ1:F0} closed at both ends, depth {VfGorgeDepth:F0} m, lip {VfLipY:F0} m; outlet x {VfOutletX0:F0}..rim |z| < {VfOutletZ:F0}");
 
             // --- water: the Zambezi above the falls (wide, glassy, sliding to the lip), the churn under the mist, Leg A ---
@@ -6404,6 +6460,284 @@ public static class BuildScene
         m.SetFloat("_Joint", falls ? 4.2f : 3.1f);
         m.enableInstancing = false;
         return Save(m, name);
+    }
+
+    // ---------------- RW2-VF (A025/A028, VICFALLS_SPEC §7): gorge walls from photogrammetry scans ----------------
+    const string VfScanDir = "Assets/SunscarRun/Art/Environment/VicFallsGorge";
+    static readonly string[] VfScanKeys = { "vfg_columnar_organs", "vfg_columnar_quarry", "vfg_blocky_face", "vfg_buttress_nose", "vfg_scree_slope_cap", "vfg_column_ledge" };
+    static readonly (string src, string dst, bool normal)[] VfScanTex =
+    {
+        ("acg_Rock031_2k/Rock031_2K-JPG_Color.jpg", "Rock031_Color.jpg", false), ("acg_Rock031_2k/Rock031_2K-JPG_NormalGL.jpg", "Rock031_NormalGL.jpg", true),
+        ("acg_Rock031_2k/Rock031_2K-JPG_Displacement.jpg", "Rock031_Displacement.jpg", false), ("acg_Rock037_2k/Rock037_2K-JPG_Color.jpg", "Rock037_Color.jpg", false),
+        ("ph_cliff_side_2k/cliff_side_diff_2k.jpg", "cliff_side_diff.jpg", false),
+    };
+    // Copies the staged scans + PBR maps into Assets (once) and fixes the import settings. Edit mode only.
+    public static string VfScanImport()
+    {
+        Directory.CreateDirectory(VfScanDir); var sb = new StringBuilder(); bool copied = false;
+        foreach (var k in VfScanKeys) foreach (var l in new[] { "_LOD0", "_LOD1" })
+        {
+            string src = "SketchfabStaging/campaign/vf_gorge/prepped/" + k + l + ".glb", dst = VfScanDir + "/" + k + l + ".glb";
+            if (!File.Exists(dst) && File.Exists(src)) { File.Copy(src, dst); copied = true; }
+        }
+        foreach (var t in VfScanTex)
+        {
+            string src = "HDStaging/campaign/vf_gorge/" + t.src, dst = VfScanDir + "/" + t.dst;
+            if (!File.Exists(dst) && File.Exists(src)) { File.Copy(src, dst); copied = true; }
+        }
+        if (copied) AssetDatabase.Refresh();
+        foreach (var t in VfScanTex)
+        {
+            var imp = AssetImporter.GetAtPath(VfScanDir + "/" + t.dst) as TextureImporter; if (!imp) continue;
+            var want = t.normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            bool lin = t.dst.Contains("Displacement");
+            if (imp.textureType != want || imp.wrapMode != TextureWrapMode.Repeat || imp.anisoLevel != 4 || imp.sRGBTexture == lin || imp.maxTextureSize != 2048)
+            { imp.textureType = want; imp.wrapMode = TextureWrapMode.Repeat; imp.anisoLevel = 4; imp.sRGBTexture = !lin; imp.maxTextureSize = 2048; imp.mipmapEnabled = true; imp.textureCompression = TextureImporterCompression.Compressed; imp.SaveAndReimport(); }
+        }
+        foreach (var k in VfScanKeys) foreach (var l in new[] { "_LOD0", "_LOD1" })
+        {
+            string p = VfScanDir + "/" + k + l + ".glb";
+            var all = AssetDatabase.LoadAllAssetsAtPath(p);
+            var ms = all.OfType<Mesh>().ToArray(); var tx = all.OfType<Texture2D>().ToArray();
+            sb.Append($"{k}{l}: meshes {ms.Length}");
+            foreach (var m in ms) sb.Append($" [{m.name} tris {m.triangles.Length / 3} sub {m.subMeshCount} bounds c {m.bounds.center} s {m.bounds.size}]");
+            foreach (var t in tx) sb.Append($" tex {t.name} {t.width}");
+            sb.AppendLine();
+        }
+        return sb.ToString();
+    }
+
+    class VfScanMod { public string key; public Mesh[] lod = new Mesh[3]; public Material[] mat = new Material[3]; public Bounds b; public float face = 1f; public float yawFix; public Bounds rb; }
+    static float VfTexLum(Texture t)
+    {
+        if (!t) return 0.1f;
+        var rt = RenderTexture.GetTemporary(64, 64, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        Graphics.Blit(t, rt); var prev = RenderTexture.active; RenderTexture.active = rt;
+        var r = new Texture2D(64, 64, TextureFormat.RGBA32, false); r.ReadPixels(new Rect(0, 0, 64, 64), 0, 0); r.Apply();
+        RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
+        double s = 0; int n = 0;
+        foreach (var c in r.GetPixels()) { var l = c.linear; float lum = 0.3f * l.r + 0.59f * l.g + 0.11f * l.b; if (lum > 0.004f) { s += lum; n++; } }
+        Object.DestroyImmediate(r);
+        return n > 0 ? (float)(s / n) : 0.1f;
+    }
+    static Material VfScanMat(string name, Texture baseTex, float unify, float value, bool instanced)
+    {
+        var sh = Shader.Find("Sunscar/BasaltScan"); if (!sh) throw new System.Exception("Sunscar/BasaltScan shader missing");
+        var m = new Material(sh) { name = name };
+        Texture2D T(string f) => AssetDatabase.LoadAssetAtPath<Texture2D>(VfScanDir + "/" + f);
+        var rock = T("Rock031_Color.jpg");
+        if (baseTex) { m.SetTexture("_BaseMap", baseTex); m.SetFloat("_LumMean", VfTexLum(baseTex)); } else m.SetFloat("_LumMean", 0.214f);
+        m.SetTexture("_Rock", rock); m.SetTexture("_RockN", T("Rock031_NormalGL.jpg")); m.SetTexture("_RockH", T("Rock031_Displacement.jpg"));
+        m.SetTexture("_WetRock", T("Rock037_Color.jpg")); m.SetTexture("_DryRock", T("cliff_side_diff.jpg"));
+        m.SetFloat("_RockMean", VfTexLum(rock));
+        m.SetColor("_DryTint", Palette.Hex("#5E4A3A")); m.SetColor("_WetTint", Palette.Hex("#1E1B1A")); m.SetColor("_RedTint", Palette.Hex("#6B4530")); m.SetColor("_Moss", Palette.Hex("#4F6B2E"));
+        m.SetFloat("_Unify", unify); m.SetFloat("_Value", value); m.SetFloat("_RimY", -1.2f); m.SetFloat("_FallsX", VfTrenchX1);
+        m.enableInstancing = instanced;
+        return Save(m, name);
+    }
+    static Dictionary<string, VfScanMod> VfScanLoad(StringBuilder log)
+    {
+        var d = new Dictionary<string, VfScanMod>();
+        foreach (var k in VfScanKeys)
+        {
+            var mod = new VfScanMod { key = k };
+            for (int l = 0; l < 2; l++)
+            {
+                var all = AssetDatabase.LoadAllAssetsAtPath($"{VfScanDir}/{k}_LOD{l}.glb");
+                mod.lod[l] = all.OfType<Mesh>().FirstOrDefault(); var tex = all.OfType<Texture2D>().FirstOrDefault();
+                if (!mod.lod[l]) throw new System.Exception($"VicFalls: scan {k}_LOD{l}.glb not imported (run BuildScene.VfScanImport)");
+                bool scree = k.Contains("scree");
+                mod.mat[l] = VfScanMat($"VfScan_{k.Substring(4)}_L{l}", tex, scree ? 0.25f : 0.6f, 1f, true);
+                if (scree) { mod.mat[l].SetFloat("_Detail", 0.15f); mod.mat[l].SetFloat("_MossAmt", 0f); mod.mat[l].SetFloat("_Unify", 0.15f); mod.mat[l].SetFloat("_Value", 1.5f); mod.mat[l].SetFloat("_Cull", 2f); mod.mat[l].SetFloat("_Unify", 0.5f); mod.mat[l].SetFloat("_Value", 1.0f);
+                    mod.mat[l].SetColor("_DryTint", Palette.Hex("#74683C")); mod.mat[l].SetColor("_RedTint", Palette.Hex("#74683C")); mod.mat[l].SetColor("_WetTint", Palette.Hex("#2E3A1C")); }   // grass slope keeps its own colour; one-sided (no brown awning from below)
+            }
+            var low = SceneryAssets.AutoLod(mod.lod[1], k.Contains("ledge") ? 1000 : 2000);
+            mod.lod[2] = low ? SaveMesh(low, $"VfScan_{k.Substring(4)}_L2") : mod.lod[1]; mod.mat[2] = mod.mat[1];
+            mod.b = mod.lod[1].bounds;
+            var nr = mod.lod[1].normals; var vs = mod.lod[1].vertices; double nz = 0, cyz = 0;
+            for (int i = 0; i < nr.Length; i += 7) { nz += nr[i].z; cyz += (vs[i].y - mod.b.center.y) * (vs[i].z - mod.b.center.z); }
+            mod.face = nz >= 0 ? 1f : -1f; mod.rb = mod.b;
+            if (k.Contains("scree"))
+            {   // the slope patch is a diamond in plan with a diagonal fall line: turn it so downhill = +Z, then its top edge runs along X
+                double cxy = 0; for (int i = 0; i < vs.Length; i += 7) cxy += (vs[i].y - mod.b.center.y) * (vs[i].x - mod.b.center.x);
+                var down = new Vector2(-(float)cxy, -(float)cyz).normalized;
+                mod.face = 1f; mod.yawFix = -Mathf.Atan2(down.x, down.y) * Mathf.Rad2Deg;
+                var q = Quaternion.Euler(0, mod.yawFix, 0); var rb = new Bounds(q * vs[0], Vector3.zero);
+                for (int i = 0; i < vs.Length; i += 3) rb.Encapsulate(q * vs[i]);
+                mod.rb = rb;
+            }
+            log.AppendLine($"scan {k}: LOD0 {mod.lod[0].triangles.Length / 3} / LOD1 {mod.lod[1].triangles.Length / 3} / LOD2 {mod.lod[2].triangles.Length / 3} tris, size {mod.b.size}, face {(mod.face > 0 ? "+Z" : "-Z (turned)")}{(mod.yawFix != 0 ? $", fall line turned {mod.yawFix:F0} deg, plan {mod.rb.size.x:F0} x {mod.rb.size.z:F0}" : "")}, lum {mod.mat[1].GetFloat("_LumMean"):F3}");
+            d[k] = mod;
+        }
+        return d;
+    }
+
+    // The scan skin (§7.2): tiers of overlapping scan modules walked along every rim run (0.7 x width steps, seeded yaw / mirror /
+    // scale), buttress noses on convex corners, small scree caps on the dry leg rims, blocky faces on the dry spans of the falls wall.
+    // LODGroup per instance (LOD0 < 120 m, LOD1, a generated LOD2, cull) + GorgeScanCuller (camera behind the face = off).
+    static void VfScanSkin(Transform parent, List<Vector3> path, Vector3[] pn, List<int> grp, List<Vector3> fpath, float rimY, StringBuilder log)
+    {
+        var mods = VfScanLoad(log);
+        var root = new GameObject("Scan Skin (CC BY scans)").transform; root.SetParent(parent);
+        var cGo = new List<GameObject>(); var cPt = new List<Vector3>(); var cN = new List<Vector3>(); var allLg = new List<LODGroup>();
+        const float bias = 1f, tanH = 0.5774f;   // thresholds are baked for lodBias 1; GorgeScanCuller rescales them to the live bias so the distances stay in metres
+        int[] cnt = new int[8]; long trisNear = 0, trisFar = 0; int nInst = 0;
+        var cMax = new List<float>();
+        void Place(VfScanMod m, Vector3 pivot, Quaternion rot, float sc, float xs, bool mirror, bool lod0, float d1, float d2, bool cull, Vector3 cullPt, Vector3 cullN, float maxDist = 0f)
+        {
+            var go = new GameObject(m.key.Substring(4)); go.transform.SetParent(root);
+            go.transform.SetPositionAndRotation(pivot, rot * (m.face < 0 ? Quaternion.Euler(0, 180f, 0) : Quaternion.identity));
+            go.transform.localScale = new Vector3(sc * xs * (mirror ? -1f : 1f), sc, sc);
+            var rs = new Renderer[3];
+            for (int l = lod0 ? 0 : 1; l < 3; l++)
+            {
+                var c = new GameObject("L" + l); c.transform.SetParent(go.transform, false);
+                c.AddComponent<MeshFilter>().sharedMesh = m.lod[l];
+                var r = c.AddComponent<MeshRenderer>(); r.sharedMaterial = m.mat[l]; r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = true;
+                r.lightProbeUsage = LightProbeUsage.Off; r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+                rs[l] = r;
+            }
+            var lg = go.AddComponent<LODGroup>();
+            lg.SetLODs(new[] { new LOD(0.5f, new[] { rs[1] }) }); lg.RecalculateBounds();
+            float sw = lg.size * sc;
+            float T(float d) => Mathf.Clamp(sw * bias / (2f * d * tanH), 0.002f, 0.95f);
+            var lods = new List<LOD>();
+            if (lod0) lods.Add(new LOD(T(120f), new[] { rs[0] }));
+            lods.Add(new LOD(T(d1), new[] { rs[1] })); lods.Add(new LOD(T(d2), new[] { rs[2] }));
+            lg.SetLODs(lods.ToArray()); lg.fadeMode = LODFadeMode.None;
+            if (cull || maxDist > 0f) { cGo.Add(go); cPt.Add(cullPt); cN.Add(cull ? cullN : Vector3.zero); cMax.Add(maxDist); }
+            allLg.Add(lg);
+            nInst++; trisNear += m.lod[lod0 ? 0 : 1].triangles.Length / 3; trisFar += m.lod[2].triangles.Length / 3;
+        }
+        // one wall run = an open polyline; modules are laid on chords of it
+        void Wall(List<Vector3> pts, List<Vector3> nrm, int runId, System.Func<Vector3, int> style)   // style: 0 First Gorge, 1 dry leg, 2 falls wall
+        {
+            int n = pts.Count; var cum = new float[n]; for (int i = 1; i < n; i++) cum[i] = cum[i - 1] + Vector3.Distance(pts[i - 1], pts[i]);
+            float L = cum[n - 1]; if (L < 9f) return;
+            Vector3 At(float s, out Vector3 nn)
+            {
+                s = Mathf.Clamp(s, 0f, L); int k = 0; while (k < n - 2 && cum[k + 1] < s) k++;
+                float t = Mathf.Clamp01((s - cum[k]) / Mathf.Max(1e-3f, cum[k + 1] - cum[k]));
+                nn = Vector3.Lerp(nrm[k], nrm[k + 1], t); nn.y = 0; nn.Normalize(); return Vector3.Lerp(pts[k], pts[k + 1], t);
+            }
+            for (int tier = 0; tier < 4; tier++)
+            {
+                var rng = new System.Random(7919 * tier + 131 * runId + 17);
+                float R(float a, float b) => a + (b - a) * (float)rng.NextDouble();
+                float s = -2f - R(0f, 6f) * (tier % 2); int idx = 0; bool last = false;
+                while (!last && idx++ < 400)
+                {
+                    float sc = R(0.9f, 1.15f); float yaw = R(-12f, 12f); bool mirror = rng.NextDouble() < 0.5; float pick = (float)rng.NextDouble(), jz = R(-1.2f, 1.2f);
+                    var mid0 = At(Mathf.Clamp(s + 18f, 0f, L), out _); int st = style(mid0);
+                    string key;
+                    if (st == 2) key = L > 60f && pick < 0.4f ? "vfg_columnar_organs" : "vfg_blocky_face";
+                    else if (st == 1) key = tier == 3 ? (pick < 0.6f ? "vfg_columnar_quarry" : "vfg_blocky_face") : pick < 0.55f ? "vfg_columnar_organs" : "vfg_blocky_face";   // under the scree: modules with a full top edge
+                    else if (tier == 3) key = pick < 0.4f ? "vfg_columnar_organs" : pick < 0.85f ? "vfg_columnar_quarry" : "vfg_buttress_nose";   // quarry (mossy top) only where its top sits under the rim
+                    else if (tier == 2) key = pick < 0.5f ? "vfg_columnar_organs" : pick < 0.88f ? "vfg_blocky_face" : "vfg_buttress_nose";
+                    else key = pick < 0.55f ? "vfg_columnar_organs" : "vfg_blocky_face";
+                    var m = mods[key]; bool nose = key.Contains("nose");
+                    if (key.Contains("blocky")) sc *= 1.2f; if (nose) sc *= 0.8f;
+                    float w = m.b.size.x * sc, xs = 1f;
+                    if (s + w > L + 3f) { if (L + 5f >= w) s = L + 3f - w; else { xs = Mathf.Clamp((L + 5f) / w, 0.5f, 1f); w *= xs; s = (L - w) / 2f; } last = true; }   // the last module closes the run end
+                    float a = Mathf.Max(0f, s), b = Mathf.Min(L, s + w), c = (a + b) / 2f;
+                    Vector3 pa = At(a, out _), pb = At(b, out _), pc = At(c, out var nc);
+                    Vector3 tan = pb - pa; tan.y = 0; Vector3 nn = Vector3.Cross(Vector3.up, tan).normalized; if (Vector3.Dot(nn, nc) < 0f) nn = -nn;
+                    if (tan.magnitude < 3f) nn = nc;
+                    Vector3 pos = Vector3.Lerp((pa + pb) / 2f, pc, 0.5f);
+                    st = style(pos);
+                    bool skip = st != 1 && tier == 0;   // First Gorge: the bottom 30 m is under the mist. Legs: 4 tiers (the top one 4.5 m under the rim) + scree
+                    if (!skip)
+                    {
+                        float h = m.b.size.y * sc, foot, setback, protrude = st == 2 ? 1.5f : 4f;
+                        if (st == 1) { foot = tier == 3 ? rimY - 4.5f - h : tier == 2 ? -60f : tier == 1 ? -84f : -107f; setback = tier == 3 ? 6f : tier == 2 ? 6.8f : tier == 1 ? 7.8f : 9f; }
+                        else { foot = tier == 3 ? (st == 2 ? VfLipTop(pos.z) - 0.6f : rimY - 1.3f) - h : tier == 2 ? -56f : -80f; /* tiers interlock >= 6 m at the smallest scale */ setback = tier == 3 ? 0f : tier == 2 ? 1.8f : 3.6f; if (st == 2) setback *= 0.5f;
+                               if (st == 0 && Mathf.Abs(pos.z) < 110f && pos.x < 603f) setback += 6f * (1f - VfS(562f, 600f, pos.x)); }   // gap walls: ease out to the leg tiers (no 6 m step at x 562)
+                        if (nose) protrude += 2f;
+                        float off = protrude + setback + jz - m.b.max.z * sc;
+                        var rot = Quaternion.LookRotation(nn) * Quaternion.Euler(0, st == 2 ? yaw * 0.4f : yaw, 0);
+                        // perf (+300k tris budget): the 100-150k LOD0 only on the walls a camera can come close to in front of (Leg A by the
+                        // bridge, the gap); everywhere else LOD1 up close and the 1.8k LOD2 from the rim (the far wall is >= 105 m away)
+                        bool hero = (st == 1 && pos.x > 420f && pos.z > -110f && tier >= 2) || (st == 0 && Mathf.Abs(pos.z) < 110f && pos.x < 601f && tier >= 2);
+                        float d1 = hero ? 260f : st == 1 ? 200f : tier == 3 ? 140f : 110f;
+                        float md = st == 1 ? 350f : tier == 3 ? 0f : tier == 2 ? 450f : 160f;   // rim-level cameras: the deep First Gorge tiers are in the mist
+                        Place(m, new Vector3(pos.x, foot, pos.z) + nn * off, rot, sc, xs, mirror, hero, d1, 700f, true, new Vector3(pos.x, 0f, pos.z), nn, md);
+                        cnt[st]++;
+                    }
+                    s += (key.Contains("organs") ? 0.58f : 0.7f) * w;   // the organs scan has a ragged outline: more overlap
+                    if (s >= L + 1f) last = true;
+                }
+            }
+            // dry legs: small steep scree caps along the rim (slope falls into the gorge), top edge on the rim line
+            {
+                var m = mods["vfg_scree_slope_cap"]; var rng = new System.Random(4421 + 53 * runId);
+                float R(float a, float b) => a + (b - a) * (float)rng.NextDouble();
+                for (float s = 4f; s < L - 2f; )
+                {
+                    float sc = R(0.3f, 0.4f), w = m.rb.size.x * sc; var pos = At(s, out var nn);
+                    if (style(pos) == 1)
+                    {
+                        var rot = Quaternion.LookRotation(nn) * Quaternion.Euler(R(10f, 17f), R(-7f, 7f), 0);
+                        Vector3 top = new Vector3(m.rb.center.x, m.rb.max.y - 2.5f, m.rb.min.z + 5f) * sc;
+                        Vector3 target = new Vector3(pos.x, 0.1f, pos.z) - nn * 1.5f;
+                        Place(m, target - rot * top, rot * Quaternion.Euler(0, m.yawFix, 0), sc, 1f, false, false, 120f, 900f, false, new Vector3(pos.x, 0f, pos.z), nn, 350f);
+                        cnt[3]++;
+                    }
+                    s += 0.46f * w;
+                }
+            }
+        }
+        // split the rim path into runs at sharp corners; convex corners get a buttress nose
+        var corners = new List<int> { 0 };
+        for (int i = 3; i < path.Count - 3; i++)
+        {
+            Vector3 t0 = path[i] - path[i - 3], t1 = path[i + 3] - path[i]; t0.y = 0; t1.y = 0;
+            if (Vector3.Angle(t0, t1) > 42f && i - corners[corners.Count - 1] >= 3)
+            {   // the window sees the bend a few points early: take the sharpest vertex (1-point turn) nearby
+                int best = i; float ba = 0f;
+                for (int j = i - 1; j <= Mathf.Min(path.Count - 2, i + 4); j++) { Vector3 u0 = path[j] - path[j - 1], u1 = path[j + 1] - path[j]; u0.y = 0; u1.y = 0; float an = Vector3.Angle(u0, u1); if (an > ba) { ba = an; best = j; } }
+                corners.Add(best); i = best + 2;
+            }
+        }
+        corners.Add(path.Count - 1);
+        int Style(Vector3 p) => p.x < 562f && p.x > 300f && p.z < 110f && p.z > VfLegBZ - 20f ? 1 : 0;
+        for (int c = 0; c < corners.Count - 1; c++)
+        {
+            int a = corners[c], b = corners[c + 1];
+            Wall(path.GetRange(a, b - a + 1), pn.Skip(a).Take(b - a + 1).ToList(), c, Style);
+        }
+        var noseM = mods["vfg_buttress_nose"]; float lastNose = -999f; float arc = 0f;
+        for (int i = 4; i < path.Count - 4; i++)
+        {
+            arc += Vector3.Distance(path[i - 1], path[i]);
+            Vector3 mid = (path[i - 4] + path[i + 4]) / 2f, nn = pn[i]; nn.y = 0; nn.Normalize();
+            float sag = Vector3.Dot(path[i] - mid, nn);
+            if (sag < 2.2f || arc - lastNose < 45f) continue;
+            // the sharpest point of this bulge
+            int best = i; float bs = sag;
+            for (int j = i + 1; j < Mathf.Min(path.Count - 4, i + 6); j++) { Vector3 nj = pn[j]; nj.y = 0; nj.Normalize(); float sj = Vector3.Dot(path[j] - (path[j - 4] + path[j + 4]) / 2f, nj); if (sj > bs) { bs = sj; best = j; } }
+            nn = pn[best]; nn.y = 0; nn.Normalize(); var p = path[best]; int st = Style(p);
+            var rng = new System.Random(911 + best);
+            for (int tier = 0; tier < 2; tier++)
+            {
+                float sc = 0.78f + 0.12f * (float)rng.NextDouble() + 0.06f * tier, h = noseM.b.size.y * sc;
+                float foot = tier == 0 ? (st == 1 ? rimY - 6f : rimY - 1.3f) - h : (st == 1 ? rimY - 6f : rimY - 1.3f) - h - 21f;
+                float off = 6.5f + 2f * tier - noseM.b.max.z * sc;
+                var rot = Quaternion.LookRotation(nn) * Quaternion.Euler(0, ((float)rng.NextDouble() - 0.5f) * 16f, 0);
+                bool hero = tier == 0 && Mathf.Abs(p.z) < 120f && p.x > 540f;   // Danger Point, the Knife-Edge
+                Place(noseM, new Vector3(p.x, foot, p.z) + nn * off, rot, sc, 1f, rng.NextDouble() < 0.5, hero, hero ? 260f : 150f, 900f, true, new Vector3(p.x, 0f, p.z) - nn * 14f, nn, tier == 0 ? 500f : 250f);
+                cnt[4]++;
+            }
+            lastNose = arc; i = best + 2;
+        }
+        // the falls wall: only the dry spans (island faces, buttresses); the water covers the rest
+        {
+            int run = 100; var seg = new List<Vector3>();
+            void Flush() { if (seg.Count >= 4) Wall(seg, seg.Select(_ => Vector3.left).ToList(), run++, _ => 2); seg = new List<Vector3>(); }
+            foreach (var p in fpath) { if (p.z > VfGorgeZ0 && p.z < VfGorgeZ1 && VfWaterBase(p.z) < 0.45f) seg.Add(p); else Flush(); }
+            Flush();
+        }
+        var cu = parent.gameObject.AddComponent<GorgeScanCuller>(); cu.modules = cGo.ToArray(); cu.points = cPt.ToArray(); cu.normals = cN.ToArray(); cu.maxDist = cMax.ToArray(); cu.lodGroups = allLg.ToArray();
+        log.AppendLine($"scan skin: {nInst} instances (First Gorge {cnt[0]}, legs {cnt[1]}, falls wall {cnt[2]}, scree caps {cnt[3]}, noses {cnt[4]}) in {corners.Count - 1} rim runs; all-near {trisNear / 1000}k tris, all-LOD2 {trisFar / 1000}k; LOD0 < 120 m (hero walls only), LOD1 < 110-260 m, LOD2 < 700-900 m (baked for lodBias 1); {cGo.Count} under GorgeScanCuller");
     }
 
     static readonly List<Vector3> vfCliffWN = new List<Vector3>();   // RW1a: per-vertex smooth wall normal of the last VfCliff (→ uv1)

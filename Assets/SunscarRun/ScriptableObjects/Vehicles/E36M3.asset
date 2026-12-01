@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: E36M3
   m_EditorClassIdentifier: Assembly-CSharp::VehicleConfig
   id: E36M3
-  displayName: BMW E36 M3
+  displayName: Matopo Bushbuck TC
   carClass: A
   modelPrefab: {fileID: -6689036041284674117, guid: 5bbaa313a1e494b5295732f26f1212ae, type: 3}
   mass: 1300

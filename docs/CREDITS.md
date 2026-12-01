@@ -127,6 +127,23 @@ Modified copies (AgentScripts/Staging/Phase23/prep_phase23.py, see SketchfabStag
 Imported but not placed yet (kept on disk, credited because they ship in the project): kombi_danfo_bus — "Lagos Danfo Bus" by arcoma330 (https://sketchfab.com/3d-models/lagos-danfo-bus-41b71827dcc94339b627fb79d9a7adb7); road_concrete_barrier_scan — "concrete road barrier photoscanned" by widthRider (https://sketchfab.com/3d-models/concrete-road-barrier-photoscanned-a09622c043724a1b92e7920b22edb6bf); race_tire_stack_old — "Old, dirty, stacked tires, PBR textures [free]" by ZiemniaQ (https://sketchfab.com/3d-models/old-dirty-stacked-tires-pbr-textures-free-f9d64bd1fdde49fe8571f83f59114663); road_barricade_set — "Barricade Set (low poly, game ready)" by TampaJoey (https://sketchfab.com/3d-models/barricade-set-low-poly-game-ready-209e7dc032de483cae12eb5c3e7f1bcf); veg_dry_grass — "Dry grass" by Pixel-bit (https://sketchfab.com/3d-models/dry-grass-d1484537470441b999d37077aeb9b47a); veg_grass_pack — "Grass Pack LP" by juhyt80 (https://sketchfab.com/3d-models/grass-pack-lp-3352f9d646ec4f25b8aeb28e4232814a); rock_cliff — "Rockcliff" by bumstrum (https://sketchfab.com/3d-models/rockcliff-3e3b2d1cfda0493da4e1ec150f046c41); building_european_pack — "European Buildings Asset Pack 1" by EddyNL (https://sketchfab.com/3d-models/european-buildings-asset-pack-1-b35bb99dac624919b40fb3fdf59b438a). The danfo is not placed because its glb imports with a null material (renders pink); the grass packs render black (alpha) and were swapped for small bushes.
 
 
+## In the game (RW2-VF Victoria Falls gorge walls, Assets/SunscarRun/Art/Environment/VicFallsGorge/, CREDITS.txt in the folder)
+
+Photogrammetry scans from Sketchfab, licence read from each model page at download time (prep run P-E, 2026-11-30). All six are
+**modified**: re-oriented, rescaled, welded and decimated to two LODs (a third is generated in Unity), re-unwrapped, albedo re-baked and
+white-balanced (`AgentScripts/Staging/CampaignPE/prep2.py`); in the game they are re-tinted by the `Sunscar/BasaltScan` shader.
+
+- "Basalt organs (photogrammetry)" by photogrammetryblender3D, CC BY 4.0, modified — https://sketchfab.com/3d-models/basalt-organs-photogrammetry-397bfb89ddbe4b37916e1073a21e8df0 (`vfg_columnar_organs`)
+- "Disyunción columnar en Boscarro Sud" by ljbordehore, CC BY 4.0, modified — https://sketchfab.com/3d-models/disyuncion-columnar-en-boscarro-sud-412c95b8fe38486db5b83eb43302063c (`vfg_columnar_quarry`)
+- "Blocky Rock Cliff Face (photogrammetry)" by djisaacryan, CC BY 4.0, modified — https://sketchfab.com/3d-models/blocky-rock-cliff-face-photogrammetry-e38a0bdbd1a544d881fee946bf83cdfc (`vfg_blocky_face`)
+- "Cliff Face" by myvirtualworld, CC BY 4.0, modified — https://sketchfab.com/3d-models/cliff-face-f26cc0629f9f42729a78de81f2489230 (`vfg_buttress_nose`)
+- "Columbia River Gorge Rock Cliffs - Drone Imagery" by roberterdt, CC BY 4.0, modified — https://sketchfab.com/3d-models/columbia-river-gorge-rock-cliffs-drone-imagery-61b7b5d6fefc4fbe95fbfeb699c714cc (`vfg_scree_slope_cap`)
+- "Каменные столбы, мыс Столбчатый, о. Кунашир" by mgv, CC BY 4.0, modified — https://sketchfab.com/3d-models/2857beb0153447b9b3b891880d4886cf (`vfg_column_ledge`; imported, not placed yet)
+
+PBR sets in the same folder (CC0, no attribution required, credited anyway): ambientCG "Rock 031" (colour, normal, height) and "Rock 037"
+(colour) — https://ambientcg.com/view?id=Rock031, https://ambientcg.com/view?id=Rock037; Poly Haven "Cliff Side" by James Ray Cock +
+Dario Barresi (photography), Jenelle van Heerden (processing) — https://polyhaven.com/a/cliff_side (colour).
+
 ## In the game (WL1 wildlife, Assets/SunscarRun/Art/Wildlife/<species>/, CREDITS.txt per folder)
 
 All CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), from Sketchfab, licence checked on the model page 2026-11-29.

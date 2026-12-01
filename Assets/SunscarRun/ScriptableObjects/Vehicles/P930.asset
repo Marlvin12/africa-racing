@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: P930
   m_EditorClassIdentifier: Assembly-CSharp::VehicleConfig
   id: P930
-  displayName: Porsche 911 (930) Turbo
+  displayName: Nyika Duma 75 Turbo
   carClass: A
   modelPrefab: {fileID: -6689036041284674117, guid: 46a44d65c81224e3480179c3e75b6bae, type: 3}
   mass: 1300

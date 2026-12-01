@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: M4GT3
   m_EditorClassIdentifier: Assembly-CSharp::VehicleConfig
   id: M4GT3
-  displayName: BMW M4 GT3
+  displayName: Matopo Kudu GT3
   carClass: A
   modelPrefab: {fileID: -6689036041284674117, guid: be000a4ea9223429885f7ac81157b284, type: 3}
   mass: 1300

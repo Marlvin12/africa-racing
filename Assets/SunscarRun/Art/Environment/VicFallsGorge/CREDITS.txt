@@ -1,0 +1,27 @@
+Sunscar Run - Victoria Falls gorge scan modules (prep run P-E, 2026-11-30). Licence read from each model page via the Sketchfab API at download time (slug 'by' = CC BY 4.0); raw API metadata in _meta/. All prepped copies are MODIFIED (re-oriented, rescaled, re-meshed/decimated, re-unwrapped, albedo re-baked + white-balanced).
+
+vfg_columnar_organs: "Basalt organs (photogrammetry)" by photogrammetryblender3D (https://sketchfab.com/photogrammetryblender3D) - CC Attribution (http://creativecommons.org/licenses/by/4.0/) - https://sketchfab.com/3d-models/basalt-organs-photogrammetry-397bfb89ddbe4b37916e1073a21e8df0
+   source src/gorge_basalt_organs.glb 504323 faces; LOD0 150000 tris (2048 albedo), LOD1 20000 tris (1024 albedo); size [51.83, 30.0, 13.29] m (X,Y,Z)
+vfg_columnar_quarry: "Disyunción columnar en Boscarro Sud" by ljbordehore (https://sketchfab.com/ljbordehore) - CC Attribution (http://creativecommons.org/licenses/by/4.0/) - https://sketchfab.com/3d-models/disyuncion-columnar-en-boscarro-sud-412c95b8fe38486db5b83eb43302063c
+   source src/gorge_boscarro_columnar.glb 328971 faces; LOD0 150000 tris (2048 albedo), LOD1 19999 tris (1024 albedo); size [37.74, 29.93, 12.65] m (X,Y,Z)
+vfg_blocky_face: "Blocky Rock Cliff Face (photogrammetry)" by djisaacryan (https://sketchfab.com/djisaacryan) - CC Attribution (http://creativecommons.org/licenses/by/4.0/) - https://sketchfab.com/3d-models/blocky-rock-cliff-face-photogrammetry-e38a0bdbd1a544d881fee946bf83cdfc
+   source src/gorge_blocky_cliff_face.glb 132782 faces; LOD0 121953 tris (2048 albedo), LOD1 19999 tris (1024 albedo); size [23.61, 25.0, 8.55] m (X,Y,Z)
+vfg_buttress_nose: "Cliff Face" by myvirtualworld (https://sketchfab.com/myvirtualworld) - CC Attribution (http://creativecommons.org/licenses/by/4.0/) - https://sketchfab.com/3d-models/cliff-face-f26cc0629f9f42729a78de81f2489230
+   source src/gorge_waterford_cliff_face.glb 118754 faces; LOD0 118754 tris (2048 albedo), LOD1 20000 tris (1024 albedo); size [52.75, 30.0, 27.54] m (X,Y,Z)
+vfg_scree_slope_cap: "Columbia River Gorge Rock Cliffs - Drone Imagery" by roberterdt (https://sketchfab.com/roberterdt) - CC Attribution (http://creativecommons.org/licenses/by/4.0/) - https://sketchfab.com/3d-models/columbia-river-gorge-rock-cliffs-drone-imagery-61b7b5d6fefc4fbe95fbfeb699c714cc
+   source src/gorge_columbia_basalt_cliffs.glb 446926 faces; LOD0 150000 tris (2048 albedo), LOD1 19999 tris (1024 albedo); size [59.99, 33.37, 59.57] m (X,Y,Z)
+vfg_column_ledge: "Каменные столбы, мыс Столбчатый, о. Кунашир" by mgv (https://sketchfab.com/mgv) - CC Attribution (http://creativecommons.org/licenses/by/4.0/) - https://sketchfab.com/3d-models/2857beb0153447b9b3b891880d4886cf
+   source src/gorge_kunashir_pillars.glb 99999 faces; LOD0 99999 tris (2048 albedo), LOD1 19999 tris (1024 albedo); size [10.0, 4.04, 10.73] m (X,Y,Z)
+
+Credits line in game: '<title>' by <author>, CC BY 4.0, modified (photogrammetry scan; decimated and re-textured).
+Prep: AgentScripts/Staging/CampaignPE/prep2.py (no Blender on this Mac: trimesh + fast-simplification + xatlas; position-welded so LODs are crack-free; albedo baked from the source by nearest-face lookup). Renders: render.py, mock2.py. Previews: previews/.
+Convention: glTF +Y up, the cliff FACE points +Z, pivot bottom-centre (y=0 = foot of the scan). Material: one PBRMaterial, metallic 0, roughness 0.85, no normal map (the builder's triplanar basalt normal supplies detail).
+Not used (reason): 'Giant's Causeway Wall' + 'Iceland Basalt Canyon' (Sircher) = videogrammetry from third-party YouTube footage, provenance doubtful; 'Fingal's Cave' 473k + 'Basalt Columns' (Vortnine9v) 590k = too heavy for the gain; Poly Haven namaqualand_cliff_02 (CC0) = pink granite lying at ~55 deg, wrong rock; Poly Haven rock_face_01/02 = layered sedimentary; anything NC/ND/Standard licence skipped.
+
+--- PBR sets in this folder (CC0) ---
+Sunscar Run - Victoria Falls gorge PBR sets (prep run P-E, 2026-11-30). All CC0 (no attribution required; credited anyway).
+acg_Rock031_2k/  ambientCG "Rock 031" (black/dark grey cliff rock) - CC0 - https://ambientcg.com/view?id=Rock031 - Color, NormalGL, Roughness, AmbientOcclusion, Displacement (height), 2048 JPG. ROLE: main dark basalt for the gorge walls + scan triplanar overlay.
+acg_Rock037_2k/  ambientCG "Rock 037" (black cliff with leaks + moss) - CC0 - https://ambientcg.com/view?id=Rock037 - same maps. ROLE: spray zone (First Gorge, gap, Danger Point, lower third) blended in by a wetness mask.
+ph_cliff_side_2k/ Poly Haven "Cliff Side" by James Ray Cock + Dario Barresi (photography), Jenelle van Heerden (processing) - CC0 - https://polyhaven.com/a/cliff_side - diff, nor_gl, rough, ao, disp, 2048 JPG; real size 1.83 m. ROLE: dry red-brown rock on Legs A/B away from the spray.
+Normals are OpenGL (+Y) = Unity convention; import as Normal map. Displacement = height for parallax/height-blend, not tessellation.
+Preview: _preview_vf_gorge_textures.jpg (colour / height / normal / 2x2 tiling). Grain of Rock031/037 runs ~25 deg diagonal: rotate the triplanar projection on the wall plane so it reads as horizontal flow joints.

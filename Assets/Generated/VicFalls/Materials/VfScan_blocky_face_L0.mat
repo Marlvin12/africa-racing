@@ -1,0 +1,80 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: VfScan_blocky_face_L0
+  m_Shader: {fileID: 4800000, guid: 8731e0742c86041038719f9c23c1cf14, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 1
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BaseMap:
+        m_Texture: {fileID: -5390149515647955136, guid: ee8485b9423bd4034b3a083917ead059, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _DryRock:
+        m_Texture: {fileID: 2800000, guid: f7d92f5683ddf446b881e5995a8c4d61, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Rock:
+        m_Texture: {fileID: 2800000, guid: 5bdf3ffa4f6cc46bb840e86c542988f8, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _RockH:
+        m_Texture: {fileID: 2800000, guid: 8e8e60c36be6c422eb3dc41f2e22bb83, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _RockN:
+        m_Texture: {fileID: 2800000, guid: 22e722dd31d3b4a63979590dd25b2686, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _WetRock:
+        m_Texture: {fileID: 2800000, guid: cda5523dc77084b7988f4cbf7d37df54, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _Ambient: 1.3
+    - _Cull: 0
+    - _Detail: 0.5
+    - _FallsX: 730
+    - _Fringe: 0.8
+    - _InstPad: 0
+    - _LumMean: 0.1889664
+    - _MistAmt: 0.7
+    - _MistDepth: 40
+    - _MistY: -58
+    - _MossAmt: 0.8
+    - _NormalStr: 0.9
+    - _RimY: -1.2
+    - _RockMean: 0.03508007
+    - _Smooth: 0.15
+    - _SprayFar: 300
+    - _SprayNear: 135
+    - _Unify: 0.6
+    - _Value: 1
+    - _WetSmooth: 0.55
+    m_Colors:
+    - _DryTint: {r: 0.36862746, g: 0.2901961, b: 0.22745098, a: 1}
+    - _MistColor: {r: 0.78, g: 0.82, b: 0.8399999, a: 1}
+    - _Moss: {r: 0.30980393, g: 0.41960785, b: 0.18039216, a: 1}
+    - _RedTint: {r: 0.41960785, g: 0.27058825, b: 0.1882353, a: 1}
+    - _ShadeLift: {r: 0.049999982, g: 0.04, b: 0.032, a: 1}
+    - _WetTint: {r: 0.11764706, g: 0.105882354, b: 0.101960786, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1
