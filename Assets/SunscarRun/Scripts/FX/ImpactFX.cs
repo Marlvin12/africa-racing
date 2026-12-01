@@ -24,6 +24,7 @@ public class ImpactFX : MonoBehaviour
     public float LastBigHitTime { get; private set; } = -10f;
 
     CarController car;
+    Rigidbody rb;
     NitroSystem nitro;
     ParticleSystem sparks, embers;
     AudioSource oneShot, scrape;
@@ -34,6 +35,7 @@ public class ImpactFX : MonoBehaviour
     void Awake()
     {
         car = GetComponent<CarController>();
+        rb = GetComponent<Rigidbody>();
         nitro = GetComponent<NitroSystem>();
         if (FxRes.SparkStreak) sparkMaterial = FxRes.SparkStreak;
         if (sparkMaterial) sparks = BuildSparks();
@@ -69,7 +71,7 @@ public class ImpactFX : MonoBehaviour
         main.startSpeed = new ParticleSystem.MinMaxCurve(4f, 10f);
         main.startSize = new ParticleSystem.MinMaxCurve(0.07f, 0.12f);
         main.startColor = new Color(1f, 0.5f, 0.18f);   // orange after ACES (the streak texture is warm yellow)
-        main.gravityModifier = 1f;
+        main.gravityModifier = 1.6f;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
         main.maxParticles = 200;
         var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Hemisphere; shape.radius = 0.05f;
@@ -81,7 +83,7 @@ public class ImpactFX : MonoBehaviour
         col.color = g;
         var r = go.GetComponent<ParticleSystemRenderer>();
         // B16 (A116): short streaks (≈0.25-0.6 m at speed) instead of long single lines
-        r.renderMode = ParticleSystemRenderMode.Stretch; r.velocityScale = 0.04f; r.lengthScale = 1.5f; r.maxParticleSize = 0.06f;
+        r.renderMode = ParticleSystemRenderMode.Stretch; r.velocityScale = 0.025f; r.lengthScale = 1.5f; r.maxParticleSize = 0.04f;
         r.sharedMaterial = sparkMaterial;
         var shape2 = ps.shape; shape2.shapeType = ParticleSystemShapeType.Cone; shape2.angle = 55f; shape2.radius = 0.08f;
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
@@ -130,20 +132,45 @@ public class ImpactFX : MonoBehaviour
         return other;
     }
 
+    // B18a (A116, R10 send-back): the B16 cone (55°, 4-10 m/s along the contact normal) sprayed streaks 20-50 m out and up
+    // over the stands. Each spark now gets an explicit velocity: along the wall, backward relative to the car (a fraction of
+    // the car's tangential speed, capped at 14 m/s, never the full car velocity), ≤ 35° spread, ≤ 3 m/s up, a small push
+    // off the wall, gravity ×1.6 and 0.12-0.32 s life, so the spray stays a short fan on the ground and the barrier face.
     void Burst(Vector3 point, Vector3 normal, int count)
     {
         if (!sparks || count <= 0) return;
         // No sparks within 1.5 m of the camera: one stretched spark streaks across the whole lens (R2.5).
         var cam = Camera.main;
         if (cam && (cam.transform.position - point).sqrMagnitude < 2.25f) return;
-        var t = sparks.transform;
-        t.SetPositionAndRotation(point, Quaternion.LookRotation(normal));
-        sparks.Emit(count);
+        Vector3 n = normal; n.y = 0f; if (n.sqrMagnitude < 1e-4f) n = -transform.right; n.Normalize();
+        Vector3 v = rb ? rb.linearVelocity : Vector3.zero;
+        Vector3 along = Vector3.ProjectOnPlane(v, n); along.y = 0f;
+        float vt = along.magnitude;
+        Vector3 dir = vt > 0.5f ? along / vt : Vector3.Cross(n, Vector3.up);
+        Vector3 side = Vector3.Cross(Vector3.up, dir);
+        float fwd = Mathf.Min(14f, 2f + vt * 0.3f);
+        var ep = new ParticleSystem.EmitParams();
+        for (int i = 0; i < count; i++)
+        {
+            float yaw = Random.Range(-35f, 35f) * Mathf.Deg2Rad;
+            Vector3 d = dir * Mathf.Cos(yaw) + side * Mathf.Sin(yaw);
+            float sp = fwd * Random.Range(0.45f, 1f);
+            ep.position = point + Vector3.up * Random.Range(-0.05f, 0.1f);
+            ep.velocity = d * sp + n * Random.Range(0.3f, 1.6f) + Vector3.up * Random.Range(0.2f, 3f);
+            ep.startLifetime = Random.Range(0.12f, 0.32f);
+            sparks.Emit(ep, 1);
+        }
         SparksEmitted += count;
         if (embers && (count >= 8 || Random.value < 0.06f))
         {
-            embers.transform.SetPositionAndRotation(point + normal * 0.05f, Quaternion.LookRotation(normal + Vector3.up * 0.6f));
-            embers.Emit(Random.Range(3, 6));
+            int k = Random.Range(3, 6);
+            for (int i = 0; i < k; i++)
+            {
+                ep.position = point + n * 0.05f;
+                ep.velocity = dir * Mathf.Min(8f, 1.5f + vt * 0.15f) * Random.Range(0.5f, 1f) + n * Random.Range(0.5f, 1.8f) + Vector3.up * Random.Range(0.8f, 2.6f);
+                ep.startLifetime = Random.Range(0.6f, 1f);
+                embers.Emit(ep, 1);
+            }
         }
     }
 

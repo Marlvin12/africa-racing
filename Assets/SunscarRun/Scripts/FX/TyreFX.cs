@@ -242,14 +242,25 @@ public class TyreFX : MonoBehaviour
         if (!d || !grit) return;
         float s01 = car.Speed01;
         var main = d.main;
-        main.startSizeMultiplier = Mathf.Lerp(0.75f, 1.6f, s01);
+        float kmh = car.SpeedKmh;
+        // B18a (A113, R10 send-back): above 120 km/h the plume grows ×1.3 and gets denser, and it inherits less of the car's
+        // velocity so it hangs back as a rising tail 2-3 car lengths long instead of riding along with the car.
+        float hi = Mathf.InverseLerp(120f, 180f, kmh);
+        main.startSizeMultiplier = Mathf.Lerp(0.75f, 1.6f, s01) * Mathf.Lerp(1f, 1.3f, hi);
         main.startLifetimeMultiplier = Mathf.Lerp(0.8f, 1.45f, s01);
+        var inh = d.inheritVelocity; inh.curveMultiplier = Mathf.Lerp(0.55f, 0.2f, hi);
         var surf = car.LastSurface;
         Color c = dustBase;
         if (surf && surf.grip < 0.65f) c = Color.Lerp(c, new Color(0.56f, 0.53f, 0.40f), 0.35f);   // grass / scrub verge
-        main.startColor = Palette.WithAlpha(c, 0.55f);
+        // On pale ground the plume was the same colour as the sand: shade it darker and greyer than the ground (more at speed).
+        float lum = c.r * 0.299f + c.g * 0.587f + c.b * 0.114f;
+        if (lum > 0.5f)
+        {
+            var shade = new Color(lum * 0.58f, lum * 0.55f, lum * 0.5f);
+            c = Color.Lerp(c, shade, Mathf.Lerp(0.35f, 0.55f, hi));
+        }
+        main.startColor = Palette.WithAlpha(c, Mathf.Lerp(0.6f, 0.85f, hi));
         bool dusty = car.Grounded && (surf == null || surf.kicksDust);
-        float kmh = car.SpeedKmh;
         float rate = dusty && kmh > 35f ? Mathf.Lerp(10f, 55f, s01) * (car.Drifting ? 1.6f : 1f) : 0f;
         gritAcc += rate * Time.deltaTime;
         int n = (int)gritAcc;

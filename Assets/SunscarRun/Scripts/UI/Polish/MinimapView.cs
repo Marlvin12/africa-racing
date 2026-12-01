@@ -1,6 +1,7 @@
 // MinimapView — circular minimap (the reference's top-left disc under the speedo). The TrackPath centreline is
 // rasterised ONCE into a Texture2D (anti-aliased thick polyline: dark edge 14 px under a light road 8 px, start/finish
-// tick in amber), shown in a RawImage masked by a circle. Racers are UI dots updated per frame:
+// tick in amber), shown in a RawImage masked by a circle. B18a (A129): widths baked for ~7 px core + outline on screen,
+// a mid-grey inner field under the map, bigger dots, rivals outside the zoom window pinned to the rim. Racers are UI dots updated per frame:
 //   AI 12 px in their livery colour; player = 18 px white chevron with a dark outline, always on top.
 // Modes: NorthUp (map fixed, chevron rotates) or HeadingUp (map rotates around the player, chevron fixed) — default
 // HeadingUp with a 2.2x zoom window like modern racers; Quick Race cards use BakeTexture for a static thumbnail.
@@ -36,12 +37,19 @@ public class MinimapView : MonoBehaviour
     {
         disc = rt;
         UIShapes.Img(rt, "Back", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(d, d), PaletteUI.A(PaletteUI.Glass, 0.72f), UIKit.Circle());
+        // B18a (A129): a mid-grey inner field so the track's dark outline reads (it vanished on the dark glass)
+        UIShapes.Img(rt, "Field", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(d - 8f, d - 8f), PaletteUI.A(Palette.Hex("#4A5260"), 0.55f), UIKit.Circle());
         // circular mask (stencil) — Mask with showMaskGraphic false on a circle Image
         var maskImg = UIShapes.Img(rt, "Mask", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(d - 8f, d - 8f), Color.white, UIKit.Circle());
         var mask = maskImg.gameObject.AddComponent<Mask>(); mask.showMaskGraphic = false;
 
         var pts = path ? path.points : new Vector3[0];
-        var tex = bakedTex = BakeTexture(pts, TexSize, out worldBounds);
+        // B18a (A129): bake the road so it lands at ~7 px white core + 2.5 px dark outline ON SCREEN at the HeadingUp zoom
+        // (B-era fixed 8/14 texel widths came out ~3 px thin once the 512 texture was squeezed into the 212 px disc).
+        float texToScreen = (d - 8f) / TexSize * Mathf.Max(1f, mode == Mode.HeadingUp ? SpanOf(pts) / windowMetres : 1f);
+        float roadPx = Mathf.Clamp(7f / texToScreen, 6f, 40f), edgePx = Mathf.Clamp(12f / texToScreen, 10f, 64f);
+        var tex = bakedTex = BakeTexture(pts, TexSize, out worldBounds, roadPx, edgePx);
+        ringR = (d - 8f) * 0.5f - 9f;
         mapRt = UIShapes.RT(maskImg.transform, "Map", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(d - 8f, d - 8f));
         map = mapRt.gameObject.AddComponent<RawImage>();
         map.texture = tex; map.raycastTarget = false;
@@ -57,21 +65,33 @@ public class MinimapView : MonoBehaviour
         if (isPlayer)
         {
             player = t;
-            var halo = UIShapes.Img(dotLayer, "Player Halo", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(40f, 40f), PaletteUI.A(PaletteUI.Text, 0.25f), UIShapes.Glow());
-            var chev = UIShapes.Img(halo.transform, "Player", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(20f, 20f), PaletteUI.PlayerDot,
-                                    Resources.Load<Sprite>("UI/Icons/icon_navigation-filled"));
-            if (!chev.sprite) { chev.sprite = UIKit.Circle(); chev.rectTransform.sizeDelta = new Vector2(16f, 16f); }
+            // B18a (A129): amber halo + dark-outlined white chevron (24 px), always on top
+            var halo = UIShapes.Img(dotLayer, "Player Halo", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(46f, 46f), PaletteUI.A(PaletteUI.Amber, 0.5f), UIShapes.Glow());
+            var chevSprite = Resources.Load<Sprite>("UI/Icons/icon_navigation-filled");
+            var outline = UIShapes.Img(halo.transform, "Player Outline", new Vector2(0.5f, 0.5f), new Vector2(0f, -0.5f), new Vector2(31f, 31f), PaletteUI.MapRoadEdge, chevSprite ? chevSprite : UIKit.Circle());
+            var chev = UIShapes.Img(halo.transform, "Player", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(24f, 24f), PaletteUI.PlayerDot, chevSprite);
+            if (!chev.sprite) { chev.sprite = UIKit.Circle(); chev.rectTransform.sizeDelta = new Vector2(16f, 16f); outline.rectTransform.sizeDelta = new Vector2(21f, 21f); }
             playerChevron = halo.rectTransform;
             dots[t] = chev;
         }
         else
         {
-            var edge = UIShapes.Img(dotLayer, "Racer Edge", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(14f, 14f), PaletteUI.MapRoadEdge, UIKit.Circle());
-            var dot = UIShapes.Img(edge.transform, "Racer", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(10f, 10f), color, UIKit.Circle());
+            var edge = UIShapes.Img(dotLayer, "Racer Edge", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(17f, 17f), PaletteUI.MapRoadEdge, UIKit.Circle());
+            var dot = UIShapes.Img(edge.transform, "Racer", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(12f, 12f), color, UIKit.Circle());
             dots[t] = dot;
         }
         if (playerChevron) playerChevron.SetAsLastSibling();
     }
+
+    static float SpanOf(Vector3[] pts)
+    {
+        if (pts == null || pts.Length < 2) return 1f;
+        float minX = float.MaxValue, minZ = float.MaxValue, maxX = float.MinValue, maxZ = float.MinValue;
+        foreach (var p in pts) { minX = Mathf.Min(minX, p.x); maxX = Mathf.Max(maxX, p.x); minZ = Mathf.Min(minZ, p.z); maxZ = Mathf.Max(maxZ, p.z); }
+        return Mathf.Max(maxX - minX, maxZ - minZ) * 1.12f;
+    }
+
+    float ringR = 100f;   // disc-space radius past which a racer dot is pinned to the rim (B18a: off-window rivals stay visible)
 
     Vector2 WorldToTex01(Vector3 p) => new Vector2((p.x - worldBounds.xMin) / worldBounds.width, (p.z - worldBounds.yMin) / worldBounds.height);
 
@@ -101,8 +121,17 @@ public class MinimapView : MonoBehaviour
             if (!kv.Key) continue;
             var host = (RectTransform)kv.Value.transform.parent == dotLayer ? kv.Value.rectTransform : (RectTransform)kv.Value.transform.parent;
             Vector2 p01 = WorldToTex01(kv.Key.position);
-            host.anchoredPosition = (p01 - new Vector2(0.5f, 0.5f)) * size;
-            host.localScale = Vector3.one / zoom;                   // dots keep their pixel size under map zoom
+            Vector2 local = (p01 - new Vector2(0.5f, 0.5f)) * size;
+            float pin = 1f;
+            if (kv.Key != player && mode == Mode.HeadingUp)
+            {
+                // disc-space position = R(rot) · (p01 − centre01) · size · zoom; past the rim → pinned to the rim, 80 %
+                Vector2 rel = (p01 - centre01) * size * zoom;
+                float r = rel.magnitude;
+                if (r > ringR) { rel *= ringR / r; local = (centre01 - new Vector2(0.5f, 0.5f)) * size + rel / zoom; pin = 0.8f; }
+            }
+            host.anchoredPosition = local;
+            host.localScale = Vector3.one * (pin / zoom);           // dots keep their pixel size under map zoom
             if (kv.Key == player)
             {
                 float yaw = Mathf.Atan2(kv.Key.forward.x, kv.Key.forward.z) * Mathf.Rad2Deg;

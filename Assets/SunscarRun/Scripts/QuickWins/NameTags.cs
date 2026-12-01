@@ -19,7 +19,7 @@ public class NameTags : MonoBehaviour
     }
 
     public RaceManager loop;
-    public float height = 1.75f, minDistance = 7f, fadeFrom = 60f, maxDistance = 90f, occlusionEvery = 0.1f;
+    public float height = 1.75f, minDistance = 7f, fadeFrom = 35f, maxDistance = 70f, occlusionEvery = 0.1f;   // B18a (A130): was 60 / 90 m
 
     class Tag
     {
@@ -30,7 +30,7 @@ public class NameTags : MonoBehaviour
         public int shownPos = -1;
         public bool occluded;
         public Vector2 screen;
-        public float dist, alpha;
+        public float dist, alpha, scale = 1f;
     }
 
     readonly List<Tag> tags = new List<Tag>();
@@ -39,6 +39,7 @@ public class NameTags : MonoBehaviour
     Camera cam;
     int occIndex;
     float occNext;
+    int[] order = new int[0];   // tag indices far → near (sibling order: near tags draw on top)
 
     public int Count => tags.Count;
     /// <summary>Tags drawn this frame (alpha > 0).</summary>
@@ -78,10 +79,12 @@ public class NameTags : MonoBehaviour
             t.pos = UIShapes.Text(pRt, "", UITheme.Role.H3, TextAlignmentOptions.Left);
             t.pos.fontSize = 22f;
             var nRt = UIShapes.RT(plate.transform, "Name", new Vector2(0f, 0.5f), new Vector2(58f, 0f), new Vector2(106f, 34f));
-            var name = UIShapes.Text(nRt, RivalCalloutRules.ShortName(r.driverName), UITheme.Role.Caption, TextAlignmentOptions.Left);
+            var name = UIShapes.Text(nRt, r.BoardCode, UITheme.Role.Caption, TextAlignmentOptions.Left);   // B18a (A130): board code
             name.fontSize = 20f; name.characterSpacing = 4f;
             tags.Add(t);
         }
+        order = new int[tags.Count];
+        for (int i = 0; i < order.Length; i++) order[i] = i;
     }
 
     void LateUpdate()
@@ -120,7 +123,8 @@ public class NameTags : MonoBehaviour
                     alpha = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(fadeFrom, maxDistance, dist));
                     t.screen = new Vector2(sp.x, sp.y);
                     t.rt.anchoredPosition = t.screen / scale;
-                    float s = Mathf.Lerp(1f, 0.7f, Mathf.InverseLerp(minDistance, maxDistance, dist));
+                    float s = Mathf.Lerp(1f, 0.62f, Mathf.InverseLerp(minDistance, maxDistance, dist));
+                    t.scale = s;
                     t.rt.localScale = new Vector3(s, s, 1f);
                     int p = t.racer.Position;
                     if (p != t.shownPos) { t.shownPos = p; t.pos.SetText("P{0}", p); }
@@ -128,7 +132,8 @@ public class NameTags : MonoBehaviour
             }
             t.alpha = alpha;
         }
-        // declutter (R2): a tag that overlaps a nearer car's tag is hidden, so a far pack does not merge into one strip
+        // declutter (R2; B18a A130: overlap box from each tag's real scaled size, 170 × 34 px): a tag that overlaps a
+        // nearer car's tag is hidden, so a far pack does not merge into one strip
         for (int i = 0; i < tags.Count; i++)
         {
             var t = tags[i];
@@ -137,10 +142,24 @@ public class NameTags : MonoBehaviour
             {
                 var o = tags[j];
                 if (j != i && o.alpha > 0f && (o.dist < t.dist || (o.dist == t.dist && j < i))
-                    && Mathf.Abs(o.screen.x - t.screen.x) < 150f * scale && Mathf.Abs(o.screen.y - t.screen.y) < 30f * scale) alpha = 0f;
+                    && Mathf.Abs(o.screen.x - t.screen.x) < 85f * (t.scale + o.scale) * scale
+                    && o.screen.y - t.screen.y < 36f * t.scale * scale && t.screen.y - o.screen.y < 36f * o.scale * scale) alpha = 0f;
             }
             if (!Mathf.Approximately(t.cg.alpha, alpha)) t.cg.alpha = alpha;
             if (alpha > 0.001f) vis++;
+        }
+        // depth sort (B18a, A130): far tags first in the sibling order so a nearer tag always draws on top; insertion sort
+        // on a cached index array, SetSiblingIndex only for tags whose slot changed (no garbage, rare canvas rebuilds)
+        for (int i = 1; i < order.Length; i++)
+        {
+            int k = order[i], j = i - 1;
+            while (j >= 0 && tags[order[j]].dist < tags[k].dist) { order[j + 1] = order[j]; j--; }
+            order[j + 1] = k;
+        }
+        for (int i = 0; i < order.Length; i++)
+        {
+            var rt = tags[order[i]].rt;
+            if (rt.GetSiblingIndex() != i) rt.SetSiblingIndex(i);
         }
         VisibleCount = vis;
     }

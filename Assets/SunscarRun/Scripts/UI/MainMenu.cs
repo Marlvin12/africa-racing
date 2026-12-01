@@ -1160,7 +1160,7 @@ public class MainMenu : MonoBehaviour
     }
     readonly List<SRow> tabRows = new List<SRow>();
     const int SettingsVisibleRows = 9;
-    void SettingsHints() => hints.SetHints((KeyHintBar.Act.Select, "SELECT"), (KeyHintBar.Act.Back, "BACK"), (KeyHintBar.Act.TabLeft, ""), (KeyHintBar.Act.TabRight, "TAB"), (KeyHintBar.Act.NavigateH, "CHANGE"));
+    void SettingsHints() => hints.SetHints((KeyHintBar.Act.Select, "SELECT"), (KeyHintBar.Act.Back, "BACK"), (KeyHintBar.Act.TabLeft, "PREV TAB"), (KeyHintBar.Act.TabRight, "NEXT TAB"), (KeyHintBar.Act.NavigateH, "CHANGE"));
     string rebindLabel;   // the CONTROLS row whose rebind is listening (shows "PRESS A KEY…")
 
     void SetTab(int t, bool sound = true)
@@ -1214,7 +1214,7 @@ public class MainMenu : MonoBehaviour
                 for (int i = 0; i < mainTiles.Count; i++) mainTiles[i].SetSelected(i == Selection);
                 {
                     var last = TrackInfos[TrackIndex];
-                    mainTiles[0].caption.text = $"6 CARS  ·  LAST: {last.name}  ·  {LapChoices[LapIndex]} LAPS";
+                    mainTiles[0].caption.text = $"6 CARS  ·  LAST: {last.name}  ·  {LapChoices[LapIndex]} {(LapChoices[LapIndex] == 1 ? "LAP" : "LAPS")}";
                     mainTiles[0].caption.color = Selection == 0 ? PaletteUI.A(PaletteUI.TextOnLight, 0.7f) : PaletteUI.TextDim;
                 }
                 bool qs = Selection == 5;

@@ -24,6 +24,16 @@ public class SpeedLines : MonoBehaviour
     bool supported = true;
     Color baseColor;
 
+    // B18a (A117, R10 send-back): the B16 band sat mostly outside the frame (an ellipse of radius 9 at z 14 is wider than a
+    // 60° frustum) and the rate keyed on Speed01 ≥ 0.75, so at 212 km/h only 2-3 specks showed. Now: the band is fitted
+    // to the camera's real frustum (inner 60 % empty), the rate keys on km/h (0 under 160, 70/s at 180, 170/s at 220+),
+    // each line is a long streak (≈ 8-15 % of the screen height), alpha 0.3 → 0.55 from 160 to 210 km/h, and a second,
+    // alpha-blended dark set on the upper arc reads over a bright sky where the additive lines vanish.
+    ParticleSystem dark;
+    Material darkMat;
+    public ParticleSystem DarkSystem => dark;
+    const float Z = 18f;
+
     void Start()
     {
         if (!car) { var rm = FindFirstObjectByType<RaceManager>(); if (rm) car = rm.car; }
@@ -32,56 +42,74 @@ public class SpeedLines : MonoBehaviour
         var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
         supported = p.speedLines && !(rp && !string.IsNullOrEmpty(p.blurOffOnPipeline) && rp.name.Contains(p.blurOffOnPipeline));
         if (!cam || !material || !supported) return;
-        var go = new GameObject("Speed Lines");
+        Color c = Palette.SunLight; c.a = Mathf.Max(0.3f, p.speedLineAlpha);
+        baseColor = c;
+        ps = Build("Speed Lines", material, c, 360f, 0f, 160);
+        darkMat = new Material(material) { name = "SpeedLineDark (runtime)" };
+        darkMat.SetFloat("_Blend", 0f);
+        darkMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        darkMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        darkMat.SetColor("_BaseColor", Color.white);
+        dark = Build("Speed Lines Dark", darkMat, new Color(0.22f, 0.2f, 0.18f, 0.45f), 140f, 20f, 60);
+    }
+
+    ParticleSystem Build(string name, Material mat, Color c, float arc, float arcStartDeg, int max)
+    {
+        var go = new GameObject(name);
         go.transform.SetParent(cam.transform, false);
-        go.transform.localPosition = new Vector3(0f, 0f, 14f);
-        go.transform.localRotation = Quaternion.identity;
-        ps = go.AddComponent<ParticleSystem>();
-        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-        var main = ps.main;
+        go.transform.localPosition = new Vector3(0f, 0f, Z);
+        go.transform.localRotation = Quaternion.Euler(0f, 0f, arcStartDeg);
+        var s = go.AddComponent<ParticleSystem>();
+        s.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = s.main;
         main.loop = true; main.playOnAwake = true; main.duration = 1f;
-        main.startLifetime = 0.35f;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.18f, 0.28f);
         main.startSpeed = 0f;
-        main.startSize = new ParticleSystem.MinMaxCurve(0.03f, 0.06f);
-        Color c = Palette.SunLight; c.a = p.speedLineAlpha;
+        main.startSize = new ParticleSystem.MinMaxCurve(0.05f, 0.09f);
         main.startColor = c;
         main.simulationSpace = ParticleSystemSimulationSpace.Local;
-        main.maxParticles = 120;
-        var shape = ps.shape; shape.shapeType = ParticleSystemShapeType.Cone; shape.angle = 0f; shape.radius = 9f;
-        shape.radiusThickness = 0.38f; shape.scale = new Vector3(1.75f, 1f, 1f); shape.length = 0.5f;
-        baseColor = c;
-        var vel = ps.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.Local;
-        vel.x = new ParticleSystem.MinMaxCurve(0f); vel.y = new ParticleSystem.MinMaxCurve(0f); vel.z = new ParticleSystem.MinMaxCurve(-40f);
-        var col = ps.colorOverLifetime; col.enabled = true;
+        main.maxParticles = max;
+        float halfH = Z * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        var shape = s.shape; shape.shapeType = ParticleSystemShapeType.Cone; shape.angle = 0f; shape.radius = halfH * 0.98f;
+        shape.radiusThickness = 0.4f; shape.scale = new Vector3(Mathf.Max(1f, cam.aspect), 1f, 1f); shape.length = 0.5f;
+        shape.arc = arc;
+        var vel = s.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.Local;
+        vel.x = new ParticleSystem.MinMaxCurve(0f); vel.y = new ParticleSystem.MinMaxCurve(0f); vel.z = new ParticleSystem.MinMaxCurve(-55f);
+        var col = s.colorOverLifetime; col.enabled = true;
         var g = new Gradient();
         g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-                  new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.3f), new GradientAlphaKey(0f, 1f) });
+                  new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.25f), new GradientAlphaKey(0.8f, 0.7f), new GradientAlphaKey(0f, 1f) });
         col.color = g;
-        var em = ps.emission; em.rateOverTime = 0f;
+        var em = s.emission; em.rateOverTime = 0f;
         var r = go.GetComponent<ParticleSystemRenderer>();
         r.renderMode = ParticleSystemRenderMode.Stretch;
-        r.velocityScale = 0f; r.lengthScale = 8f;
-        r.sharedMaterial = material;
+        r.velocityScale = 0.03f; r.lengthScale = 6f;   // ≈ 2-2.2 m streak at 15-18 m ≈ 8-15 % of the frame height
+        r.sharedMaterial = mat;
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
-        ps.Play();
+        s.Play();
+        return s;
     }
+
+    void OnDestroy() { if (darkMat) Destroy(darkMat); }
 
     void LateUpdate()
     {
         if (!ps) return;
         var p = CameraFeelProfile.OrDefault(profile);
-        float rate = 0f;
+        float rate = 0f, kmh = car ? car.SpeedKmh : 0f;
         if (car && CameraFeelProfile.SpeedFx && Time.timeScale > 0f && !RewindSystem.Scrubbing)
         {
-            rate = p.speedLineRate.Evaluate(car.Speed01);
-            if (car.Nitro && car.Nitro.Boost01 > 0f) rate = Mathf.Lerp(rate, p.speedLineNitroRate, car.Nitro.Boost01);
+            float kmhRate = kmh < 160f ? 0f : kmh < 180f ? Mathf.Lerp(0f, 70f, (kmh - 160f) / 20f) : Mathf.Lerp(70f, 170f, Mathf.InverseLerp(180f, 220f, kmh));
+            rate = Mathf.Max(p.speedLineRate.Evaluate(car.Speed01), kmhRate);
+            if (car.Nitro && car.Nitro.Boost01 > 0f) rate = Mathf.Lerp(rate, Mathf.Max(rate, p.speedLineNitroRate), car.Nitro.Boost01);
         }
         Rate = rate;
         var em = ps.emission; em.rateOverTime = rate;
+        if (dark) { var de = dark.emission; de.rateOverTime = rate * 0.3f; }
         if (car)
         {
             var main = ps.main;
-            Color c = baseColor; c.a = Mathf.Min(0.85f, baseColor.a * Mathf.Lerp(1f, 2f, Mathf.InverseLerp(160f, 200f, car.SpeedKmh)));
+            Color c = baseColor; c.a = Mathf.Lerp(baseColor.a, 0.55f, Mathf.InverseLerp(160f, 210f, kmh));
             main.startColor = c;
         }
     }

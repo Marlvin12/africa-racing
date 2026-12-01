@@ -40,7 +40,7 @@ public class RivalCallouts : MonoBehaviour
         {
             if (!r || ids.ContainsKey(r)) continue;
             ids[r] = names.Count;
-            names.Add(RivalCalloutRules.ShortName(r.driverName));
+            names.Add(r.BoardCode);   // B18a (A130): the board's 3-letter code, not the first name
         }
     }
 

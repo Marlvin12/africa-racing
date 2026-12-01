@@ -189,7 +189,7 @@ public static class VerifyQuickWins
         if (!rc) return Result("Callouts", false, m, "no RivalCallouts");
         var tracker = Object.FindFirstObjectByType<PositionTracker>();
         var names = new HashSet<string>();
-        foreach (var r in rm.Racers) if (r && !r.isPlayer) names.Add(RivalCalloutRules.ShortName(r.driverName));
+        foreach (var r in rm.Racers) if (r && !r.isPlayer) names.Add(r.BoardCode);
         Autopilot(rm);
         await Go(rm);
         Time.timeScale = timeScale;

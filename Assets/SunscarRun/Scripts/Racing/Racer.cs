@@ -11,6 +11,10 @@ public class Racer : MonoBehaviour
     public string team = "";
     public bool isPlayer;
 
+    /// <summary>The standings board's 3-letter code ("YOU" for the player); callouts and name tags use the same (B18a, A130).</summary>
+    public string BoardCode => isPlayer ? "YOU" : !string.IsNullOrEmpty(code) ? code.ToUpperInvariant()
+                             : driverName.Length > 3 ? driverName.Substring(0, 3).ToUpperInvariant() : driverName.ToUpperInvariant();
+
     public CarController Car { get; private set; }
     public LapTracker Laps { get; private set; }
     public int Position { get; internal set; }

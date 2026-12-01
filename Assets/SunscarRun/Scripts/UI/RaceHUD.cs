@@ -300,8 +300,7 @@ public class RaceHUD : MonoBehaviour
             foreach (var r in list)
             {
                 if (!r || codes.ContainsKey(r)) continue;
-                string code = r.isPlayer ? "YOU" : !string.IsNullOrEmpty(r.code) ? r.code.ToUpperInvariant()
-                            : r.driverName.Length > 3 ? r.driverName.Substring(0, 3).ToUpperInvariant() : r.driverName.ToUpperInvariant();
+                string code = r.BoardCode;
                 codes[r] = code;
                 var paint = r.GetComponentInChildren<CarPaint>();
                 liveries[r] = r.isPlayer ? PaletteUI.Text : paint && paint.solid ? paint.color : fallback[k++ % fallback.Length];
@@ -577,8 +576,8 @@ public class RaceHUD : MonoBehaviour
         panelTitle.text = TrackName.ToUpperInvariant();
         int d = Mathf.Clamp((int)loop.Difficulty, 0, DiffNames.Length - 1);
         panelCaption.text = loop.TimeTrial
-            ? $"TIME TRIAL  ·  {(loop.Unlimited ? "UNLIMITED LAPS" : loop.laps + " LAPS")}  ·  {MedalLine()}"
-            : $"RACE  ·  {loop.laps} LAPS  ·  {DiffNames[d]}  ·  {Mathf.Max(1, loop.Racers.Count)} CARS  ·  PODIUM P1–P{loop.podiumPlaces}";
+            ? $"TIME TRIAL  ·  {(loop.Unlimited ? "UNLIMITED LAPS" : loop.laps + (loop.laps == 1 ? " LAP" : " LAPS"))}  ·  {MedalLine()}"
+            : $"RACE  ·  {loop.laps} {(loop.laps == 1 ? "LAP" : "LAPS")}  ·  {DiffNames[d]}  ·  {Mathf.Max(1, loop.Racers.Count)} CARS  ·  PODIUM P1–P{loop.podiumPlaces}";
         panelBody.text = "<color=#F2F2F2>W/S</color>  drive      <color=#F2F2F2>A/D</color>  steer      <color=#F2F2F2>SHIFT</color>  boost      <size=80%>all controls in pause (ESC)</size>";
         panelHint.text = "PRESS  ENTER  TO RACE";
         hints.gameObject.SetActive(true);
@@ -746,7 +745,7 @@ public class RaceHUD : MonoBehaviour
         {
             int p = loop.PlayerRacer ? loop.PlayerRacer.FinishPosition : 0;
             title = p == 1 ? "MAKOROKOTO!" : loop.Result == PlayerResult.Won ? $"PODIUM  P{p}" : $"FINISHED  P{p}";
-            sub = p == 1 ? $"P1  ·  VICTORY IN {TrackName.ToUpperInvariant()}" : $"RACE  ·  {TrackName.ToUpperInvariant()}  ·  {loop.laps} LAPS";
+            sub = p == 1 ? $"P1  ·  VICTORY IN {TrackName.ToUpperInvariant()}" : $"RACE  ·  {TrackName.ToUpperInvariant()}  ·  {loop.laps} {(loop.laps == 1 ? "LAP" : "LAPS")}";
         }
         panel.SetActive(false);
         HidePause();

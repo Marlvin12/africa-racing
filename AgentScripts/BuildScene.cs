@@ -13230,6 +13230,18 @@ public static class HDVisuals
             DF("MbdPlasterMint", "plaster_stucco", 4f, 2f, normal: 0.7f),
             DF("MbdTinGalv", "corrugated_iron", 2f, 2f, smooth: 0.45f, metallic: 0.6f),
             DF("MbdTinRust", "corrugated_iron", 2f, 2f, albedo: 1.2f),
+            // B18a (A127/A128): the most-seen B12/B13 township surfaces left flat (64-256 px Tex() noise, no normal/AO) get the
+            // HD set as detail albedo ×2 + detail normal. Material-level only: same materials, same batches.
+            DF("B12Cement", "concrete_precast", 2f, 2f, normal: 0.7f, albedo: 0.9f),
+            DF("B12WallBlue", "plaster_stucco", 3f, 2f, normal: 0.7f), DF("B12WallOchre", "plaster_stucco", 3f, 2f, normal: 0.7f),
+            DF("B12WallCream", "plaster_stucco", 3f, 2f, normal: 0.7f), DF("B12WallPink", "plaster_stucco", 3f, 2f, normal: 0.7f),
+            DF("B12WallMint", "plaster_stucco", 3f, 2f, normal: 0.7f), DF("B12WallBrick", "plaster_stucco", 3f, 3f, normal: 0.5f),
+            DF("B12FlatJade", "plaster_stucco", 3f, 2f, normal: 0.7f), DF("B12FlatGalBlue", "plaster_stucco", 3f, 2f, normal: 0.7f),
+            DF("B12FlatCream", "plaster_stucco", 3f, 2f, normal: 0.7f), DF("B12FlatGalRose", "plaster_stucco", 3f, 2f, normal: 0.7f),
+            DF("B12DoorGreen", "kerb_painted_concrete", 1f, 2f, normal: 0.45f, albedo: 0.8f), DF("B12DoorMaroon", "kerb_painted_concrete", 1f, 2f, normal: 0.45f, albedo: 0.8f),
+            DF("RW2aScrubPatch", "grass_dry", 4f, 4f, normal: 0.8f, albedo: 0.7f),
+            DF("B13BowlConcrete", "concrete_precast", 4f, 2f, normal: 0.7f), DF("MbWaterTowerConcrete", "concrete_precast", 2f, 4f, normal: 0.7f),
+            DF("RW1bDirtSkirt", "laterite_red", 3f, 3f, normal: 0.6f, albedo: 0.6f),
         }),
         ["vicfalls"] = ("Assets/Generated/VicFalls", new[]
         {
@@ -13250,6 +13262,8 @@ public static class HDVisuals
             DF("VfStoneWall", "basalt_dark_rock", 2f, 4f),
             DF("VfdHotelStucco", "plaster_stucco", 8f, 4f, normal: 0.6f),     // B08 (A055): stucco grain on the hotel
             DF("VfdMarkerStone", "plaster_stucco", 2f, 1.5f, normal: 0.9f),   // B08: dressed-stone grain on the viewpoint marker
+            DF("VfRailKerb", "concrete_precast", 1f, 6f, normal: 0.6f),        // B18a (A128): flat kerb under the gorge rail
+            DF("VfdBorderStucco", "plaster_stucco", 4f, 2f, normal: 0.7f),     // B18a (A128): border post walls
         }),
         ["capetown"] = ("Assets/Generated/CapeTown", new[]
         {
@@ -13263,6 +13277,7 @@ public static class HDVisuals
             DF("CtdClockTrim", "plaster_stucco", 2f, 2f, normal: 0.6f),        // B06: stucco grain on the clock tower trims
             DF("CtdClockBrick", "plaster_stucco", 2f, 4f, normal: 0.6f),
             DF("CtdQuayConcrete", "concrete_precast", 2f, 2f, normal: 0.6f),
+            DF("CtdSiloConcrete", "concrete_precast", 4f, 8f, normal: 0.7f), DF("CtdSiloConcreteDk", "concrete_precast", 4f, 8f, normal: 0.7f),   // B18a (A128)
         }),
     };
 
@@ -13282,6 +13297,24 @@ public static class HDVisuals
             log.AppendLine($"{sf.mode} {sf.mat} <- {s.name}  tiling {m.GetTextureScale(sf.mode == Mode.Base ? "_BaseMap" : "_DetailAlbedoMap")}  baseColor {m.GetColor("_BaseColor")}");
         }
         log.AppendLine(Meshes(surfs, touched));
+        AssetDatabase.SaveAssets();
+        return log.ToString();
+    }
+
+    /// <summary>B18a retrofit: re-applies only the Detail-mode entries of a track (idempotent; Base mode re-tints, so it is
+    /// never re-run on an already-HD material). Edits the .mat assets in place, no scene rebuild.</summary>
+    public static string DetailOnly(string track, string matPrefixFilter = "")
+    {
+        var (gen, surfs) = Tracks[track];
+        var log = new StringBuilder();
+        foreach (var sf in surfs)
+        {
+            if (sf.mode != Mode.Detail || (matPrefixFilter.Length > 0 && !matPrefixFilter.Split(',').Contains(sf.mat))) continue;
+            var m = AssetDatabase.LoadAssetAtPath<Material>($"{gen}/Materials/{sf.mat}.mat");
+            if (!m) { log.AppendLine($"skip {sf.mat}: not found"); continue; }
+            ApplyDetail(m, S(sf.set), sf); EditorUtility.SetDirty(m);
+            log.AppendLine($"Detail {sf.mat} <- {sf.set} {m.GetTextureScale("_DetailAlbedoMap")}");
+        }
         AssetDatabase.SaveAssets();
         return log.ToString();
     }
