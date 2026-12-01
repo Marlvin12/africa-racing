@@ -26,7 +26,8 @@ public class CameraController : MonoBehaviour
     public float cockpitFov = 72f;
     public float lookIntoTurnDeg = 6f;
     public float headRollPerG = 1.5f, headRollMax = 3f;
-    public float wheelLockDeg = 90f;
+    [Tooltip("Wheel rotation at full steer input (B18b: ~270°, a GT3 wheel's lock; was 90° as wheelLockDeg).")]
+    public float wheelLockDegrees = 270f;
 
     public CameraView Current { get; private set; }
     public CinemachineCamera ActiveCamera => cameras[(int)Current];
@@ -57,6 +58,7 @@ public class CameraController : MonoBehaviour
             cockpitTarget = targets.Find("CockpitCamera");
         }
         if (!steeringWheel) steeringWheel = FindDeep(body, "Steer Pivot");
+        if (!steeringWheel && cockpitTarget) steeringWheel = SteerWheelSplit.Make(car, cockpitTarget);   // B18b: baked-in wheel
         if (cameras[0]) { cameras[0].Follow = car.transform; cameras[0].LookAt = chaseLook; }
         if (cameras[1]) { cameras[1].Follow = hoodTarget; cameras[1].LookAt = null; }
         if (cameras[2]) { cameras[2].Follow = cockpitTarget; cameras[2].LookAt = null; }
@@ -97,7 +99,7 @@ public class CameraController : MonoBehaviour
     {
         if (!car) return;
         float steer = car.SteerInput;
-        if (steeringWheel) steeringWheel.localRotation = wheelBase * Quaternion.Euler(0f, 0f, -steer * wheelLockDeg);
+        if (steeringWheel) steeringWheel.localRotation = wheelBase * Quaternion.Euler(0f, 0f, -steer * wheelLockDegrees);
 
         if (Current == CameraView.Hood && cameras[1])
         {

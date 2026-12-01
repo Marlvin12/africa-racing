@@ -104,6 +104,7 @@ Material:
     - _Blend: 0
     - _BlendModePreserveSpecular: 1
     - _BumpScale: 0
+    - _Canopy: 0
     - _CellSize: 2.6
     - _CellTint: 0
     - _ClearCoat: 0
@@ -115,7 +116,7 @@ Material:
     - _DetailAlbedoMapScale: 0
     - _DetailNormalMapScale: 0
     - _DirtH: 0.45
-    - _DirtY: -2.2
+    - _DirtY: -1000
     - _DstBlend: 0
     - _DstBlendAlpha: 0
     - _EnvironmentReflections: 1
@@ -123,6 +124,9 @@ Material:
     - _Glossiness: 0.5
     - _GlossinessSource: 0
     - _GlossyReflections: 1
+    - _Joint: 0
+    - _JointSize: 7
+    - _Khaki: 0
     - _MacroMul: 20
     - _MacroTex: 0
     - _MacroVar: 0.28
@@ -152,6 +156,7 @@ Material:
     - _Wear: 0
     - _WearOff: 0.85
     - _WearW: 0.55
+    - _Wet: 0
     - _WorkflowMode: 1
     - _XRMotionVectorsPass: 1
     - _ZWrite: 1
@@ -160,6 +165,7 @@ Material:
     - _Color: {r: 0.5666666, g: 0.51078427, b: 0.48431373, a: 1}
     - _DirtColor: {r: 0.36862746, g: 0.33333334, b: 0.27450982, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
+    - _KhakiColor: {r: 0.41999996, g: 0.37999994, b: 0.24999997, a: 1}
     - _SpecColor: {r: 1, g: 1, b: 1, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

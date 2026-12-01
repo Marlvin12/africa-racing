@@ -43,6 +43,12 @@ Shader "Sunscar/Surface"
         _Sat ("Saturation", Range(0, 2)) = 1
         _CellTint ("Per-cell (panel) tint variation", Range(0, 1)) = 0
         _CellSize ("Tint cell size (m)", Float) = 2.6
+        _Joint ("Saw-cut slab joints (horizontal faces)", Range(0, 1)) = 0
+        _JointSize ("Slab size (m)", Float) = 7
+        _Wet ("Damp / grime blotches (horizontal faces)", Range(0, 1)) = 0
+        _Canopy ("Canopy clumps from the air (dark-green blobs, horizontal faces)", Range(0, 1)) = 0
+        _Khaki ("Large-scale fade to khaki woodland", Range(0, 1)) = 0
+        _KhakiColor ("Khaki colour", Color) = (0.42, 0.38, 0.25, 1)
     }
     SubShader
     {
@@ -72,7 +78,7 @@ Shader "Sunscar/Surface"
                 float4 _BaseMap_ST, _BumpMap_ST, _OcclusionMap_ST, _MetallicGlossMap_ST, _DetailAlbedoMap_ST, _DetailNormalMap_ST, _Noise_ST;
                 half4 _BaseColor, _DirtColor;
                 float _BumpScale, _OcclusionStrength, _Smoothness, _UseGlossMap, _DetailAlbedoMapScale, _DetailNormalMapScale;
-                float _Triplanar, _TriTile, _MacroMul, _MacroVar, _MacroTex, _Wear, _WearOff, _WearW, _Patch, _Crack, _Oil, _Streak, _DirtY, _DirtH, _Sat, _CellTint, _CellSize;
+                float _Triplanar, _TriTile, _MacroMul, _MacroVar, _MacroTex, _Wear, _WearOff, _WearW, _Patch, _Crack, _Oil, _Streak, _DirtY, _DirtH, _Sat, _CellTint, _CellSize, _Joint, _JointSize, _Wet, _Canopy, _Khaki; float4 _KhakiColor;
             CBUFFER_END
             struct A { float4 p : POSITION; float3 n : NORMAL; float4 t : TANGENT; float2 uv : TEXCOORD0; half4 c : COLOR; };
             struct V { float4 p : SV_POSITION; float3 w : TEXCOORD0; float3 n : TEXCOORD1; float4 t : TEXCOORD2; float2 uv : TEXCOORD3; half4 c : TEXCOORD4; float fog : TEXCOORD5; };
@@ -126,6 +132,47 @@ Shader "Sunscar/Surface"
                 half ch = frac(sin(dot(cellId, float2(12.9898, 78.233))) * 43758.5453), ch2 = frac(ch * 7.13 + 0.31);
                 alb *= lerp(half3(1, 1, 1), (0.8 + 0.32 * ch) * lerp(half3(1.04, 0.98, 0.9), half3(0.95, 0.98, 1.03), ch2), _CellTint);
 
+                // B18b (A075): world-space slab joints + damp/grime blotches on flat faces (no UV tiling, so nothing repeats)
+                half flat = smoothstep(0.7, 0.9, n0.y);
+                half wetM = 0;
+                if (_Joint > 0)
+                {
+                    float js = max(0.5, _JointSize);
+                    float2 jq = wp.xz / float2(js * 1.15, js);
+                    float2 row = floor(jq);
+                    jq.x += Hash2(float2(row.y, 3.7)) * 0.6;   // joints across rows are staggered, not a grid
+                    float2 dm = abs(frac(jq) - 0.5) * float2(js * 1.15, js);   // metres from the slab centre lines
+                    float2 dj = float2(js * 1.15, js) * 0.5 - dm;                  // metres to the nearest joint
+                    float2 fw = max(fwidth(wp.xz), 1e-4);
+                    half2 ln = 1.0 - smoothstep(0.004, 0.004 + fw * 1.5, dj);
+                    half fade = saturate(1.0 - max(fw.x, fw.y) * 12.0);           // no moire at distance
+                    half j = max(ln.x, ln.y) * fade * (0.7 + 0.6 * nz.g);
+                    half slab = Hash2(floor(wp.xz / float2(js * 1.15, js)) + 11.3);
+                    alb *= lerp(1.0, (1.0 - j * 0.38) * (0.95 + 0.1 * slab), _Joint * flat);
+                }
+                if (_Wet > 0)
+                {
+                    half w1 = SAMPLE_TEXTURE2D(_Noise, sampler_Noise, wp.xz / 13.0 + 0.21).a;
+                    half w2 = SAMPLE_TEXTURE2D(_Noise, sampler_Noise, wp.xz / 3.7 + 0.63).r;
+                    wetM = smoothstep(0.58, 0.82, w1 + (w2 - 0.5) * 0.1) * smoothstep(0.35, 0.65, nm.b) * _Wet * flat;
+                    half grime = smoothstep(0.62, 0.8, SAMPLE_TEXTURE2D(_Noise, sampler_Noise, wp.xz / 31.0 + 0.11).g) * _Wet * flat;
+                    alb *= (1.0 - wetM * 0.2) * (1.0 - grime * 0.12);
+                }
+
+                // B18b (A133): VF rim from the air — ragged canopy clumps (two noise scales, soft edges) and a 100 m-scale
+                // fade toward khaki woodland, in world space so no patch edge or tile repeats
+                if (_Canopy > 0 || _Khaki > 0)
+                {
+                    float2 rq = float2(wp.x * 0.8 - wp.z * 0.6, wp.x * 0.6 + wp.z * 0.8);   // rotated: no rows along the world axes
+                    half c1 = SAMPLE_TEXTURE2D(_Noise, sampler_Noise, rq / 53.0 + 0.13).r * 0.6 + SAMPLE_TEXTURE2D(_Noise, sampler_Noise, wp.xz / 29.0 + 0.31).a * 0.4;
+                    half c2 = SAMPLE_TEXTURE2D(_Noise, sampler_Noise, rq / 13.0 + 0.77).g;
+                    half can = smoothstep(0.42, 0.62, c1 * 0.75 + c2 * 0.45 - 0.1) * _Canopy * flat;
+                    alb = lerp(alb, alb * half3(0.42, 0.55, 0.36), can);
+                    half k1 = SAMPLE_TEXTURE2D(_Noise, sampler_Noise, wp.xz / 170.0 + 0.41).b;
+                    half kh = smoothstep(0.45, 0.75, k1 + (c2 - 0.5) * 0.25) * _Khaki * (1.0 - can * 0.8);
+                    alb = lerp(alb, _KhakiColor.rgb * (0.85 + 0.3 * c2), kh);
+                }
+
                 // ---- detail (URP Lit convention: detail uv = base uv x detail ST) ----
                 float2 uvD = uvB * _DetailAlbedoMap_ST.xy + _DetailAlbedoMap_ST.zw;
                 half dA = SAMPLE_TEXTURE2D(_DetailAlbedoMap, sampler_DetailAlbedoMap, uvD).r;
@@ -133,6 +180,7 @@ Shader "Sunscar/Surface"
                 half3 dN = UnpackNormalScale(SAMPLE_TEXTURE2D(_DetailNormalMap, sampler_DetailNormalMap, uvD), _DetailNormalMapScale);
 
                 half smooth = _UseGlossMap > 0.5 ? mask.a * _Smoothness : _Smoothness;
+                smooth = lerp(smooth, 0.55, wetM);
                 half ao = lerp(1.0, mask.g, _OcclusionStrength);
 
                 // ---- road: tyre wear, patches, cracks, oil (uv.x = lateral metres from the centre line, uv.y = metres along) ----

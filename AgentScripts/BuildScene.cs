@@ -52,6 +52,62 @@ public static class BuildScene
     public static bool SceneryV2Enabled = true;
     public static bool B05Enabled = true;   // B05 skylines/kopjes (perf A/B: BuildScene.MbareNoB05)   // N2: SceneryV2 terrain + haze + ground transitions in every track build
     public static bool HDEnabled = true;   // D9 HD pass in every track build (needs Art/Textures/<set> from HDVisuals.ImportAll)
+    // B18b (A089): the pedestrian scans are European stock (pale skin, jeans/T-shirts). Re-tint the albedo per tint index:
+    // skin-tone texels (warm, r > g > b, mid saturation) → deep brown with the scan's own shading; light and mid clothing
+    // texels → a local palette colour (Zim flag / tarp / wrapper colours) keeping the folds' luminance; dark texels (hair,
+    // shoes, shadow) kept. Written once per (material, tint) as a 512 px PNG under Generated/Mbare/B18b.
+    static readonly int[] PedKeep = { 2, 3, 5, 3, 2 };   // B18b (A089): R10 — the hi-vis cyclist (6) and crop-top woman (4) are out
+    static readonly Color[] PedSkin = { new Color(0.27f, 0.16f, 0.10f), new Color(0.33f, 0.20f, 0.13f), new Color(0.22f, 0.13f, 0.085f), new Color(0.38f, 0.24f, 0.15f), new Color(0.30f, 0.18f, 0.11f) };
+    static readonly Color[] PedCloth = { Palette.Hex("#2F6FA8"), Palette.Hex("#A8362C"), Palette.Hex("#3D7A45"), Palette.Hex("#C9A233"), Palette.Hex("#7A3E6E"),
+                                         Palette.Hex("#D9703A"), Palette.Hex("#E6DFCB"), Palette.Hex("#1F5C5A") };
+    static Texture2D PedRecolour(Texture2D src, string matName, int ti, bool skinOnly = false)
+    {
+        const string dir = "Assets/Generated/Mbare/B18b";
+        if (!AssetDatabase.IsValidFolder(dir)) AssetDatabase.CreateFolder("Assets/Generated/Mbare", "B18b");
+        string safe = new string(matName.Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray());
+        string path = $"{dir}/{(skinOnly ? "CrowdTex" : "PedTex")}_{safe}_{ti}.png";
+        const int S = 512;
+        var rt = RenderTexture.GetTemporary(S, S, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        Graphics.Blit(src, rt);
+        var prev = RenderTexture.active; RenderTexture.active = rt;
+        var t = new Texture2D(S, S, TextureFormat.RGBA32, false); t.ReadPixels(new Rect(0, 0, S, S), 0, 0); t.Apply();
+        RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
+        var px = t.GetPixels();
+        Color skin = PedSkin[ti % PedSkin.Length], top = PedCloth[(ti * 3 + matName.Length) % PedCloth.Length], low = PedCloth[(ti * 5 + matName.Length + 3) % PedCloth.Length];
+        for (int i = 0; i < px.Length; i++)
+        {
+            Color c = px[i]; float lum = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f;
+            Color.RGBToHSV(c, out float h, out float sat, out float v);
+            bool isSkin = c.r >= c.g && c.g >= c.b * 0.92f && (h < 0.13f || h > 0.95f) && sat > 0.12f && sat < 0.68f && v > 0.2f;
+            if (isSkin) { var o = skin * Mathf.Clamp(v / 0.72f, 0.45f, 1.35f); o.a = c.a; px[i] = o; continue; }
+            if (skinOnly || v < 0.22f) continue;   // hair, shoes, deep folds
+            int y = i / S;   // atlas halves → top / lower garment (keeps two colours per figure, not one flat suit)
+            Color pc = (y >= S / 2 ? top : low) * 0.8f;
+            var n = pc * Mathf.Clamp(lum / 0.55f, 0.55f, 1.3f); n.a = c.a;
+            px[i] = Color.Lerp(c, n, 0.55f);   // a shift toward the local colours, not a flat repaint (kept the fabric detail)
+        }
+        t.SetPixels(px); t.Apply();
+        System.IO.File.WriteAllBytes(path, t.EncodeToPNG());
+        Object.DestroyImmediate(t);
+        AssetDatabase.ImportAsset(path);
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+    }
+    // B18b (A087): the Low Detail Animated Crowd texture is pale-skinned → a skin-only recoloured copy (clothes keep their colours)
+    static Material CrowdSkin(Material src)
+    {
+        string path = "Assets/Generated/Mbare/B18b/CrowdSkin_" + new string(src.name.Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray()) + ".mat";
+        if (src.name.StartsWith("CrowdSkin_")) return src;
+        var cp = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (cp && crowdSkinDone.Contains(path)) return cp;
+        if (!cp) { if (!AssetDatabase.IsValidFolder("Assets/Generated/Mbare/B18b")) AssetDatabase.CreateFolder("Assets/Generated/Mbare", "B18b"); cp = new Material(src); AssetDatabase.CreateAsset(cp, path); }
+        cp.shader = src.shader; cp.CopyPropertiesFromMaterial(src); cp.name = "CrowdSkin_" + src.name;
+        foreach (var prop in new[] { "baseColorTexture", "_BaseMap", "_MainTex" })
+            if (cp.HasProperty(prop) && cp.GetTexture(prop) is Texture2D t2) { var rt = PedRecolour(t2, src.name, 1, true); if (rt) cp.SetTexture(prop, rt); }
+        cp.enableInstancing = true; EditorUtility.SetDirty(cp);
+        crowdSkinDone.Add(path);
+        return cp;
+    }
+    static readonly HashSet<string> crowdSkinDone = new HashSet<string>();
     static bool UseModel(string key) => !UsePrimitiveScenery && SceneryAssets.Available(key);
 
     static void BeginTrack(string folder)
@@ -4006,6 +4062,11 @@ public static class BuildScene
                         cp.shader = src.shader; cp.CopyPropertiesFromMaterial(src); cp.name = "RW1bPed_" + src.name + "_" + ti;
                         foreach (var prop in new[] { "baseColorFactor", "_BaseColor" })
                             if (cp.HasProperty(prop)) { var c = cp.GetColor(prop); var t = pedTintCols[ti]; cp.SetColor(prop, new Color(c.r * t.r, c.g * t.g, c.b * t.b, c.a)); }
+                        if (cp.HasProperty("baseColorTexture") && cp.GetTexture("baseColorTexture") is Texture2D srcTex)
+                        {
+                            var rt = PedRecolour(srcTex, src.name, ti);
+                            if (rt) { cp.SetTexture("baseColorTexture", rt); if (cp.HasProperty("baseColorFactor")) cp.SetColor("baseColorFactor", Color.white); }
+                        }
                         cp.enableInstancing = true; EditorUtility.SetDirty(cp);
                         pedTints[(src, ti)] = cp;
                     }
@@ -4335,13 +4396,25 @@ public static class BuildScene
             {
                 MbBegin(sector, "Ped Luggage", false);
                 float side = rw2rng.Next(2) == 0 ? -0.45f : 0.45f; var br = Quaternion.Euler(0, rw2rng.Next(-30, 30), 0);
+                // B18b (A089): the kombi roof-rack luggage shapes (RW2a A096) — a soft stuffed woven bundle (short body under a
+                // squashed sphere, a second bundle slumped on top, webbing band) or a taped carton with a strap; not plain cubes
+                var bc = new Vector3(side, 0f, 0.15f);
                 if (rw2rng.Next(3) > 0)
                 {
                     var bm = b12Fabric[rw2rng.Next(b12Fabric.Length)];
-                    P(bm, mbCube, new Vector3(side, 0.17f, 0.15f), new Vector3(0.55f, 0.3f, 0.38f), br);
-                    P(bm, mbSph, new Vector3(side, 0.3f, 0.15f), new Vector3(0.6f, 0.3f, 0.42f), br);
+                    float sx = 0.62f, sy = 0.4f, sz = 0.46f; var c = bc + new Vector3(0, sy * 0.5f, 0);
+                    P(bm, mbCube, c + br * new Vector3(0, -sy * 0.18f, 0), new Vector3(sx * 0.92f, sy * 0.62f, sz * 0.92f), br);
+                    P(bm, mbSph, c + br * new Vector3(0, sy * 0.05f, 0), new Vector3(sx * 1.04f, sy * 0.95f, sz * 1.02f), br);
+                    if (rw2rng.Next(2) == 0) P(bm, mbSph, c + br * new Vector3(0.06f, sy * 0.5f + 0.08f, 0), new Vector3(sx * 0.7f, 0.3f, sz * 0.76f), br * Quaternion.Euler(0, 25f, 6f));
+                    P(mStrap, mbCube, c + br * new Vector3(0, sy * 0.52f, 0.1f), new Vector3(sx * 1.0f, 0.012f, 0.045f), br);
                 }
-                else P(mCardboard, mbCube, new Vector3(side, 0.16f, 0.15f), new Vector3(0.45f, 0.32f, 0.36f), br);
+                else
+                {
+                    float sy = 0.34f; var c = bc + new Vector3(0, sy * 0.5f, 0);
+                    P(mCardboard, mbCube, c, new Vector3(0.46f, sy, 0.38f), br);
+                    P(mStrap, mbCube, c + br * new Vector3(0, sy * 0.5f + 0.004f, 0), new Vector3(0.45f, 0.006f, 0.07f), br);   // tape
+                    P(mStrap, mbCube, c + br * new Vector3(0, 0, 0.1f), new Vector3(0.47f, sy + 0.02f, 0.035f), br);            // strap
+                }
             }
             mbM = km; mbCur = kg;
         }
@@ -5168,10 +5241,67 @@ public static class BuildScene
                                 {
                                     float jx = (float)crng.NextDouble() * 0.24f - 0.12f, jz = (float)crng.NextDouble() * 0.16f - 0.08f;
                                     float sc = 0.9f + (float)crng.NextDouble() * 0.16f + row * 0.06f, yw = (float)crng.NextDouble() * 24f - 12f;
+                                    // B18b (A087): the front tier (nearest the start straight) is 3D figures now; same rng draws
+                                    if (t == 0 && UseModel("crowd_row_front")) { crng.Next(64); crng.Next(4); crng.NextDouble(); continue; }
                                     Card(new Vector3(x + jx, 1f + t + row * 0.12f, 2.5f - t * 2.6f + 0.35f - row * 1.0f + jz), sc, yw, crng); ng++;
                                 }
+                    var gM = mbM;
                     mbM = Matrix4x4.identity; mbCur = keep;
                     MbCount(S, "grandstand crowd cards", ng);
+                    // B18b (A087): front tier = low-poly 3D spectators (Low Detail Animated Crowd, CC BY 4.0, credited): rows of 6
+                    // figures (baked walk-cycle poses 0-3), bench row + a standing row behind, staggered 0.8 m so the gaps fill;
+                    // each row keeps the Crowd bob (own phase/frequency) so they sway, and jump when a car passes. Same mesh +
+                    // material per pose, GPU instancing on; no shadows.
+                    if (UseModel("crowd_row_front"))
+                    {
+                        var c3 = new System.Random(1887); int n3 = 0; var rows3 = new List<GameObject>();
+                        for (int row = 0; row < 2; row++)
+                            for (float x = -44f + 4.1f + row * 0.8f; x <= 44f - 4.1f; x += 8.3f)
+                            {
+                                var lp = new Vector3(x + (float)c3.NextDouble() * 0.3f, 1f + row * 0.12f, 2.5f + 0.35f - row * 1.0f);
+                                var go3 = SceneryAssets.PlaceCrowd(row == 0 ? "crowd_row_front" : "crowd_row_mid", gM.MultiplyPoint3x4(lp),
+                                    face.eulerAngles.y + (float)c3.NextDouble() * 6f - 3f, models, c3.Next(4));
+                                if (!go3) continue;
+                                go3.name = "Grandstand Crowd 3D " + n3++;
+                                foreach (var r3 in go3.GetComponentsInChildren<MeshRenderer>())
+                                {
+                                    r3.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                                    var ms3 = r3.sharedMaterials;
+                                    for (int q = 0; q < ms3.Length; q++) if (ms3[q]) ms3[q] = CrowdSkin(ms3[q]);
+                                    r3.sharedMaterials = ms3;
+                                }
+                                c3.NextDouble(); c3.NextDouble(); rows3.Add(go3);
+                            }
+                        // perf (Mbare is at its batch budget): all rows merged into one mesh per material (+1-2 batches, not +20),
+                        // one Crowd bob on the block (sways together, jumps when a car passes)
+                        var block = new GameObject("Grandstand Crowd 3D"); block.transform.SetParent(models, false);
+                        block.transform.position = gM.MultiplyPoint3x4(new Vector3(0, 1f, 2.35f));
+                        var byMat = new Dictionary<Material, List<CombineInstance>>();
+                        foreach (var g3 in rows3)
+                            foreach (var mr3 in g3.GetComponentsInChildren<MeshRenderer>())
+                            {
+                                var mf3 = mr3.GetComponent<MeshFilter>(); if (!mf3 || !mf3.sharedMesh) continue;
+                                for (int sub = 0; sub < mf3.sharedMesh.subMeshCount; sub++)
+                                {
+                                    var mat3 = mr3.sharedMaterials[Mathf.Min(sub, mr3.sharedMaterials.Length - 1)];
+                                    if (!byMat.TryGetValue(mat3, out var lst)) byMat[mat3] = lst = new List<CombineInstance>();
+                                    lst.Add(new CombineInstance { mesh = mf3.sharedMesh, subMeshIndex = sub, transform = block.transform.worldToLocalMatrix * mr3.localToWorldMatrix });
+                                }
+                            }
+                        int mi3 = 0;
+                        foreach (var kv in byMat)
+                        {
+                            var cm = new Mesh { name = "MbGrandstandCrowd3D_" + mi3, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                            cm.CombineMeshes(kv.Value.ToArray(), true, true); cm.RecalculateBounds();
+                            var part = new GameObject("Part " + mi3, typeof(MeshFilter), typeof(MeshRenderer)); part.transform.SetParent(block.transform, false);
+                            part.GetComponent<MeshFilter>().sharedMesh = SaveMesh(cm, cm.name);
+                            var pr3 = part.GetComponent<MeshRenderer>(); pr3.sharedMaterial = kv.Key; pr3.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                            mi3++;
+                        }
+                        foreach (var g3 in rows3) Object.DestroyImmediate(g3);
+                        var cr3 = block.AddComponent<Crowd>(); cr3.freq = 1.1f; cr3.amp = 0.035f;
+                        MbCount(S, "grandstand crowd (3D rows of 6, merged)", n3);
+                    }
                 }
                 // 8 parked kombis in two rows behind the stand
                 for (int k = 0; k < 8; k++)
@@ -5838,7 +5968,7 @@ public static class BuildScene
                             float[] cl = { -3.6f, -2.8f, 0.3f, 1.05f, 3.9f };
                             var ppos = Spot(s + cl[pp], 1, 7f + (pp % 2) * 0.8f, out var pf);
                             if (Clear(ppos) < 2.2f) continue;
-                            var pg = SceneryAssets.Place("pedestrian_" + (2 + (k * 5 + pp) % 5), ppos, pf.eulerAngles.y + Rnd(-40f, 40f), Rnd(0.92f, 1.08f), models);   // A089 (B13): height variety; RW2a: pedestrian_1 (anime-style girl) dropped
+                            var pg = SceneryAssets.Place("pedestrian_" + PedKeep[(k * 5 + pp) % PedKeep.Length], ppos, pf.eulerAngles.y + Rnd(-40f, 40f), Rnd(0.92f, 1.08f), models);   // A089 (B13): height variety; RW2a: pedestrian_1 (anime-style girl) dropped
                             if (pg) { PedTint(pg, k * 5 + pp); modelCount++; ModelCheck(pg, 4.5f); MbCount(S, "pedestrians (model)"); PedGround(S, ppos, pf, pp % 2 == 0); }
                         }
                 }
@@ -5895,7 +6025,7 @@ public static class BuildScene
                         float[] cl = { 0f, 0.9f, 4.2f, 5.0f, 5.7f };   // RW1b (A089): groups, not an evenly spaced line
                         var ppos = Spot(1376f + k * 14f + cl[pp] + k * 1.3f, 1, 8.5f + (pp % 2) * 1.2f, out var pf);   // A089 (B13): further from the racing line (≥ ~20 m)
                         if (Clear(ppos) < 2.2f) continue;
-                        var pg = SceneryAssets.Place("pedestrian_" + (2 + (k * 5 + pp) % 5), ppos, pf.eulerAngles.y + Rnd(-50f, 50f), Rnd(0.92f, 1.08f), models);   // RW2a: no pedestrian_1 (anime-style)
+                        var pg = SceneryAssets.Place("pedestrian_" + PedKeep[(k * 5 + pp) % PedKeep.Length], ppos, pf.eulerAngles.y + Rnd(-50f, 50f), Rnd(0.92f, 1.08f), models);   // RW2a: no pedestrian_1 (anime-style)
                         if (pg) { PedTint(pg, 100 + k * 5 + pp); modelCount++; ModelCheck(pg, 4.5f); MbCount(S, "pedestrians (model)"); PedGround(S, ppos, pf, pp != 1); }
                     }
             }
@@ -6858,16 +6988,20 @@ public static class BuildScene
                 vfIslands.Add((new Vector3(VfLipX(z) + IR(3f, 9f), VfRiverY, z), IR(5f, 12f), IR(3f, 6f), IR(0.4f, 0.9f), 3)); k++;
             }
             var iv = new List<Vector3>(); var it = new[] { new List<int>(), new List<int>() };
-            float[] rr = { 0f, 0.55f, 0.85f, 1f, 1.05f }, hh = { 1f, 0.95f, 0.7f, 0.05f, -1f };
+            // B18b (A133): islands were flat discs from S8 (0.6-1.5 m high, flat top to 55 % radius) → low wooded mounds: a dome
+            // profile, 3x the height on river islands (1.4x on the named ones), noisy crown, 24 segments
+            float[] rr = { 0f, 0.3f, 0.58f, 0.8f, 0.95f, 1f, 1.06f }, hh = { 1f, 0.92f, 0.7f, 0.42f, 0.16f, 0.04f, -1f };
+            for (int k = 0; k < vfIslands.Count; k++) { var e = vfIslands[k]; e.h *= e.kind == 0 ? 3f : e.kind == 3 ? 1f : 1.4f; vfIslands[k] = e; }   // dressing reads the new h
             foreach (var isl in vfIslands)
             {
-                const int segs = 16; int q = iv.Count, sm = isl.kind == 3 ? 1 : 0;
+                const int segs = 24; int q = iv.Count, sm = isl.kind == 3 ? 1 : 0;
                 iv.Add(isl.c + Vector3.up * isl.h);
                 for (int r = 1; r < rr.Length; r++)
                     for (int s = 0; s < segs; s++)
                     {
                         float a = s * Mathf.PI * 2f / segs, wob = 0.85f + 0.3f * VfN(isl.c.x * 0.07f + s * 0.9f, isl.c.z * 0.05f + r * 0.3f);
-                        iv.Add(isl.c + new Vector3(Mathf.Cos(a) * isl.len / 2f * rr[r] * wob, hh[r] > 0f ? isl.h * hh[r] : hh[r], Mathf.Sin(a) * isl.wid / 2f * rr[r] * wob));
+                        float bump = 0.8f + 0.4f * VfN(isl.c.x * 0.11f + s * 1.3f, isl.c.z * 0.09f + r * 0.7f);
+                        iv.Add(isl.c + new Vector3(Mathf.Cos(a) * isl.len / 2f * rr[r] * wob, hh[r] > 0f ? isl.h * hh[r] * (r < rr.Length - 2 ? bump : 1f) : hh[r], Mathf.Sin(a) * isl.wid / 2f * rr[r] * wob));
                     }
                 for (int s = 0; s < segs; s++) it[sm].AddRange(new[] { q, q + 1 + (s + 1) % segs, q + 1 + s });
                 for (int r = 1; r < rr.Length - 1; r++)
@@ -8082,7 +8216,7 @@ public static class BuildScene
                 for (int k = 0; k < cnt; k++)
                 {
                     float a = Rnd(0f, Mathf.PI * 2f), rr = Mathf.Sqrt(Rnd(0f, 1f)) * 0.72f;
-                    Vector3 p = isl.c + new Vector3(Mathf.Cos(a) * isl.len / 2f * rr, isl.h * 0.6f, Mathf.Sin(a) * isl.wid / 2f * rr);
+                    Vector3 p = isl.c + new Vector3(Mathf.Cos(a) * isl.len / 2f * rr, isl.h * (1f - 0.9f * rr * rr) - 0.2f, Mathf.Sin(a) * isl.wid / 2f * rr);   // B18b: on the dome
                     if (p.x < VfLipX(p.z) + 7f) continue;
                     if (haveCanopy && havePalm)
                     {   // riverine palm forest: date palm clumps, waterberry, a few tall palms as exclamation marks on the skyline
@@ -13274,7 +13408,7 @@ public static class HDVisuals
             B("CtRoad", "asphalt_track", 12f, tileMul: 1.25f, lift: 2.7f),   // R-final: was a black void at 1.0
             B("CtRunOff", "asphalt_street_worn", 8f),
             D("CtGround", "grass_dry", 26f, 26f, albedo: 0.7f),
-            D("CtQuayGround", "plaster_stucco", 40f, 40f, normal: 0.5f),   // RW2b (A075): was the precast WALL (block pattern = a grid on the apron)
+            D("CtQuayGround", "plaster_stucco", 40f, 40f, normal: 0.45f, albedo: 0.12f),   // B18b (A075): albedo 1 → 0.12 (the 2 m checker)   // RW2b (A075): was the precast WALL (block pattern = a grid on the apron)
             D("CtCurb", "kerb_painted_concrete", 1f, 1f, normal: 0.6f),
             DF("CtBarrier", "concrete_precast", 1f, 5f, normal: 0.5f),
             DF("CtStoneWall", "concrete_precast", 2f, 4f),
@@ -13397,7 +13531,7 @@ public static class HDVisuals
         ["capetown"] = new B11Ground { dry = Pal("#83866C"), patch = Pal("#A89C84"), dryAmt = 0.5f, patchAmt = 0.25f, sat = 0.7f, macroVar = 0.2f, grade = new Color(0.98f, 1.0f, 0.96f) },
     };
     static Color Pal(string h) { ColorUtility.TryParseHtmlString(h, out var c); return c; }
-    public sealed class B11Surf { public string mat; public float wear, patch, crack, oil, macroVar = 0.25f, macroTex = 0.35f, macroMul = 20f, streak, sat = 1f, dirtH = 0f, cellTint = 0f; public string triSet; public Color triColour; public float triTile = 2f; public Color? baseColour; public float floor; }
+    public sealed class B11Surf { public string mat; public float wear, patch, crack, oil, macroVar = 0.25f, macroTex = 0.35f, macroMul = 20f, streak, sat = 1f, dirtH = 0f, cellTint = 0f; public string triSet; public Color triColour; public float triTile = 2f; public Color? baseColour; public float floor; public float joint, jointSize = 7f, wet, canopy, khaki; public Color? khakiColour; }
     static B11Surf Tar(string m, float wear = 0.5f, float patch = 0.5f, float crack = 0.5f, float oil = 0.4f) => new B11Surf { mat = m, wear = wear, patch = patch, crack = crack, oil = oil, macroVar = 0.3f, macroTex = 0.45f, floor = 1f };
     static B11Surf Wall(string m, float streak = 0.6f, float sat = 0.9f, float dirtH = 0.45f, float macroTex = 0f) => new B11Surf { mat = m, streak = streak, sat = sat, dirtH = dirtH, macroVar = 0.28f, macroTex = macroTex };
     public static readonly Dictionary<string, B11Surf[]> B11Surfs = new Dictionary<string, B11Surf[]>
@@ -13426,6 +13560,11 @@ public static class HDVisuals
             new B11Surf { mat = "VfVerge", macroVar = 0.4f, macroTex = 0.55f, sat = 0.45f, baseColour = new Color(0.86f, 0.82f, 0.7f) },
             // A076: basalt stone wall, HD world-triplanar (was a Tex() brick)
             new B11Surf { mat = "VfStoneWall", triSet = "basalt_dark_rock", triColour = Pal("#5C5046"), triTile = 2.4f, streak = 0.5f, dirtH = 0.4f, macroVar = 0.3f, macroTex = 0.4f, macroMul = 6f },
+            // B18b (A133, §7.4 b/c): the rim forest floor read as flat grey-green polygons from S8 → world-space canopy clumps
+            // (dark-green, ragged) and a 100 m-scale fade to khaki woodland (plateau tone), macro drift at 23/97 m
+            new B11Surf { mat = "VfForestFloor", macroVar = 0.5f, macroTex = 0.3f, macroMul = 8f, canopy = 0.7f, khaki = 0.5f, khakiColour = Pal("#6A5E40"), sat = 0.95f },
+            // B18b (A133): islands read as flat single-colour discs → the same canopy clumps on the (now domed) islands
+            new B11Surf { mat = "VfIsland", macroVar = 0.5f, canopy = 1f, sat = 0.9f },
         },
         ["capetown"] = new[]
         {
@@ -13434,6 +13573,9 @@ public static class HDVisuals
             Wall("CtBarrier", streak: 0.6f), Wall("CtSeaWall", streak: 0.7f),
             // A075 quay concrete: macro + streaks; A076 CT wall: HD plaster/concrete world-triplanar (was a Tex() brick)
             Wall("CtdQuayConcrete", streak: 0.5f, dirtH: 0f), 
+            // B18b (A075): the quay apron's 2 m stucco detail read as a checkerboard → detail albedo 0.12 (HD table), world-space
+            // macro drift at 23/97 m + a 6x-larger second sample, staggered saw-cut slab joints (8 x 7 m), damp/grime blotches
+            new B11Surf { mat = "CtQuayGround", macroVar = 0.55f, macroTex = 0.35f, macroMul = 6f, joint = 0.8f, jointSize = 7f, wet = 0.6f, sat = 0.9f },
             new B11Surf { mat = "CtStoneWall", triSet = "plaster_stucco", triColour = Pal("#B4A896"), triTile = 2f, streak = 0.7f, dirtH = 0.45f, macroVar = 0.3f, macroTex = 0.3f, macroMul = 6f },
         },
     };
@@ -13520,6 +13662,8 @@ public static class HDVisuals
             m.SetFloat("_MacroVar", sf.macroVar); m.SetFloat("_MacroTex", sf.macroTex); m.SetFloat("_MacroMul", sf.macroMul);
             m.SetFloat("_Wear", sf.wear); m.SetFloat("_Patch", sf.patch); m.SetFloat("_Crack", sf.crack); m.SetFloat("_Oil", sf.oil);
             m.SetFloat("_Streak", sf.streak); m.SetFloat("_Sat", sf.sat); m.SetFloat("_CellTint", sf.cellTint); m.SetFloat("_CellSize", 2.6f);
+            m.SetFloat("_Joint", sf.joint); m.SetFloat("_JointSize", sf.jointSize); m.SetFloat("_Wet", sf.wet);   // B18b (A075)
+            m.SetFloat("_Canopy", sf.canopy); m.SetFloat("_Khaki", sf.khaki); if (sf.khakiColour.HasValue) m.SetColor("_KhakiColor", sf.khakiColour.Value);   // B18b (A133)
             // dirt band: the median foot height of the renderers using this material in the open scene
             float dirtY = -1000f;
             if (sf.dirtH > 0f)

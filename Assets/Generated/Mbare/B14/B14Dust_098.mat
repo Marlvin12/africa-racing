@@ -120,6 +120,7 @@ Material:
     - _Blend: 0
     - _BlendModePreserveSpecular: 1
     - _BumpScale: 0
+    - _Canopy: 0
     - _CastShadows: 1
     - _CellSize: 2.6
     - _CellTint: 0
@@ -131,6 +132,9 @@ Material:
     - _DirtY: -0.25
     - _DstBlend: 0
     - _DstBlendAlpha: 0
+    - _Joint: 0
+    - _JointSize: 7
+    - _Khaki: 0
     - _MacroMul: 20
     - _MacroTex: 0
     - _MacroVar: 0.12
@@ -152,6 +156,7 @@ Material:
     - _Wear: 0
     - _WearOff: 0.85
     - _WearW: 0.55
+    - _Wet: 0
     - _WorkflowMode: 1
     - _ZTest: 4
     - _ZWrite: 1
@@ -175,6 +180,7 @@ Material:
     m_Colors:
     - _BaseColor: {r: 0.7636998, g: 0.74345285, b: 0.72095615, a: 1}
     - _DirtColor: {r: 0.47843137, g: 0.36862746, b: 0.26666668, a: 1}
+    - _KhakiColor: {r: 0.41999996, g: 0.37999994, b: 0.24999997, a: 1}
     - baseColorFactor: {r: 0.7636999, g: 0.74345285, b: 0.72095615, a: 1}
     - baseColorTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}
     - clearcoatRoughnessTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}

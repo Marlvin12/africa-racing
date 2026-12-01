@@ -217,7 +217,10 @@ public static class VerifyFeel
         var lines = Object.FindFirstObjectByType<SpeedLines>();
         if (!blur) return Result("SpeedFX", false, new Json(), "no SpeedBlurVolume in the scene");
         var prof = CameraFeelProfile.OrDefault(blur.profile);
-        int objMv = rm.car.GetComponentsInChildren<MeshRenderer>().Count(r => r.motionVectorGenerationMode != MotionVectorGenerationMode.Object);
+        // B18b: opaque renderers only. The 8 nitro flame/glow renderers are transparent additive FX (queue >= 3000), which
+        // URP never draws into the motion-vector pass; NitroSystem marks them ForceNoMotion on purpose.
+        int objMv = rm.car.GetComponentsInChildren<MeshRenderer>().Count(r => r.motionVectorGenerationMode != MotionVectorGenerationMode.Object
+            && !(r.sharedMaterial && r.sharedMaterial.renderQueue >= 2501));
         await Go(rm);
         int slowBad = 0, fastBad = 0, fast = 0, linesSlowBad = 0; float maxW = 0f, t0 = Time.time, mid = (prof.blurFromKmh + prof.blurFullKmh) * 0.5f;
         while (Time.time - t0 < seconds)
