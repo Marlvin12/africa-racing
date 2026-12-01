@@ -1058,11 +1058,30 @@ public static class BuildScene
             tri = new Material(Shader.Find("Sunscar/Surface")) { name = "MbScatterGranite" };
             AssetDatabase.CreateAsset(tri, "Assets/Generated/Mbare/Materials/MbScatterGranite.mat");
         }
-        var gtx = gran.HasProperty("baseColorTexture") ? gran.GetTexture("baseColorTexture") : gran.mainTexture;
-        var gnt = gran.HasProperty("normalTexture") ? gran.GetTexture("normalTexture") : null;
+        // RW2b (A036): the boulder glb's own texture (pale cream plates with painted black cracks) projected triplanar still read as
+        // cream-and-black 'eggs'. Now a painted salt-and-pepper granite (grey-brown base, dark mica + pale feldspar specks, ochre
+        // lichen blotches, soft weathering streaks) with the HD basalt normal for relief. The cream glb texture is not used.
+        var gtx = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Generated/Mbare/MbGraniteSpeckleTex.asset");
+        if (!gtx)
+        {
+            var sp = new Texture2D(256, 256, TextureFormat.RGBA32, true) { name = "MbGraniteSpeckleTex" };
+            var rr = new System.Random(1036);
+            for (int y = 0; y < 256; y++) for (int x = 0; x < 256; x++)
+            {
+                float m = Mathf.PerlinNoise(x / 40f + 3f, y / 40f + 8f) * 0.6f + Mathf.PerlinNoise(x / 11f, y / 11f + 2f) * 0.4f;
+                var c = Color.Lerp(Palette.Hex("#6F675C"), Palette.Hex("#958B7D"), m);
+                double r = rr.NextDouble();
+                if (r < 0.10) c = Color.Lerp(c, Palette.Hex("#2E2A26"), 0.7f); else if (r < 0.17) c = Color.Lerp(c, Palette.Hex("#C4BBAD"), 0.6f);
+                float li = Mathf.PerlinNoise(x / 18f + 40f, y / 18f + 11f); if (li > 0.68f) c = Color.Lerp(c, Palette.Hex("#9C8A4E"), Mathf.Clamp01((li - 0.68f) * 4f) * 0.55f);
+                c.a = 1f; sp.SetPixel(x, y, c);
+            }
+            sp.wrapMode = TextureWrapMode.Repeat; sp.Apply(true);
+            AssetDatabase.CreateAsset(sp, "Assets/Generated/Mbare/MbGraniteSpeckleTex.asset"); gtx = sp;
+        }
+        Texture gnt = null; foreach (var g in AssetDatabase.FindAssets("nor_gl_2k t:Texture2D", new[] { "Assets/SunscarRun/Art/Textures/basalt_dark_rock" })) { gnt = AssetDatabase.LoadAssetAtPath<Texture2D>(AssetDatabase.GUIDToAssetPath(g)); break; }
         tri.SetTexture("_BaseMap", gtx); tri.SetTextureScale("_BaseMap", Vector2.one);
-        tri.SetColor("_BaseColor", (gran.HasProperty("baseColorFactor") ? gran.GetColor("baseColorFactor") : Color.white) * 0.82f);
-        tri.SetTexture("_BumpMap", gnt); tri.SetFloat("_BumpScale", gnt ? 0.8f : 0f);
+        tri.SetColor("_BaseColor", new Color(0.95f, 0.93f, 0.9f));
+        tri.SetTexture("_BumpMap", gnt); tri.SetFloat("_BumpScale", gnt ? 0.7f : 0f);
         tri.SetFloat("_Triplanar", 1f); tri.SetFloat("_TriTile", 1.6f); tri.SetFloat("_Smoothness", 0.1f); tri.SetFloat("_UseGlossMap", 0f);
         tri.SetTexture("_Noise", AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Generated/CtNoiseRGBA.asset"));
         tri.SetFloat("_MacroVar", 0.3f); tri.SetFloat("_MacroTex", 0.3f); tri.SetFloat("_MacroMul", 6f); tri.SetFloat("_Sat", 0.8f);
@@ -2558,6 +2577,49 @@ public static class BuildScene
         return robotLensCache[mesh] = res;
     }
 
+    // RW2b (A102): a copy of the robot glb material with every lens texel (saturated red / amber / green, the RobotLensLocal test)
+    // turned to dark smoked glass and the emission off. Albedo written as a PNG next to the generated Mbare assets.
+    static Material RobotDarkMaterial(Material src)
+    {
+        if (!src) return null;
+        string prop = src.HasProperty("baseColorTexture") ? "baseColorTexture" : src.HasProperty("_BaseMap") ? "_BaseMap" : null;
+        if (prop == null || !src.GetTexture(prop)) return null;
+        var t = src.GetTexture(prop);
+        var rt = RenderTexture.GetTemporary(t.width, t.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        Graphics.Blit(t, rt); var prev = RenderTexture.active; RenderTexture.active = rt;
+        var o = new Texture2D(t.width, t.height, TextureFormat.RGBA32, false); o.ReadPixels(new Rect(0, 0, t.width, t.height), 0, 0); o.Apply();
+        RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
+        var px = o.GetPixels(); int dark = 0;
+        for (int i = 0; i < px.Length; i++)
+        {
+            Color.RGBToHSV(px[i], out float h, out float sat, out float val);
+            if (sat < 0.4f || val < 0.25f) continue;
+            bool lens = h < 0.13f || h > 0.95f || (h > 0.22f && h < 0.5f);   // red, amber (not the pole's yellow ≈ 0.15), green
+            if (!lens) continue;
+            var c = px[i]; px[i] = new Color(0.06f + c.r * 0.08f, 0.06f + c.g * 0.08f, 0.06f + c.b * 0.08f, c.a); dark++;
+        }
+        o.SetPixels(px); o.Apply();
+        const string png = "Assets/Generated/Mbare/RW2bRobotAlbedo.png";
+        System.IO.File.WriteAllBytes(png, o.EncodeToPNG()); Object.DestroyImmediate(o);
+        AssetDatabase.ImportAsset(png, ImportAssetOptions.ForceUpdate);
+        var imp = AssetImporter.GetAtPath(png) as TextureImporter;
+        if (imp) { imp.sRGBTexture = true; imp.maxTextureSize = 1024; imp.SaveAndReimport(); }
+        var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(png);
+        const string mp = "Assets/Generated/Mbare/Materials/RW2bRobotDark.mat";
+        var m = AssetDatabase.LoadAssetAtPath<Material>(mp);
+        if (!m) { m = new Material(src); AssetDatabase.CreateAsset(m, mp); }
+        m.shader = src.shader; m.CopyPropertiesFromMaterial(src); m.name = "RW2bRobotDark";
+        m.SetTexture(prop, tex);
+        foreach (var e in new[] { "emissiveFactor", "_EmissionColor" }) if (m.HasProperty(e)) m.SetColor(e, Color.black);
+        foreach (var e in new[] { "emissiveTexture", "_EmissionMap" }) if (m.HasProperty(e)) m.SetTexture(e, null);
+        m.DisableKeyword("_EMISSION"); m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
+        EditorUtility.SetDirty(m);
+        Debug.Log($"RW2b A102: robot lens texels darkened: {dark}");
+        return m;
+    }
+
+    static float VfNoiseLite(float a, float b) => Mathf.PerlinNoise(a * 0.37f + 13.1f, b * 0.37f + 7.7f) * 2f - 1f;   // RW2b: jitter for the Mbare carpet grid
+
     public static string MbareNoB05() { B05Enabled = false; try { return Mbare(); } finally { B05Enabled = true; } }
     public static string Mbare()
     {
@@ -3708,6 +3770,8 @@ public static class BuildScene
         var mPumpPanel = B13Sign("B14MsasaPump", F7b, "fuel_msasa_pump_panel_512.png", 0.05f);
         // RW1b (A102): robot lens caps (dark tinted glass) + lit lens discs (emissive, HDR) + plain sign plates
         Color[] lensCol = { new Color(1f, 0.12f, 0.06f), new Color(1f, 0.62f, 0.08f), new Color(0.15f, 1f, 0.45f) };
+        var rw2bKombiFit = new Dictionary<Mesh, Mesh>(); Material mRobotDark = null;
+        var mKombiTyre = MbdMat("RW2bKombiTyre", Palette.Hex("#1C1A18"), null, 0.12f);   // RW2b (A096): rubber, no dust
         var mRobotLensOff = new Material[3]; var mRobotLensOn = new Material[3];
         for (int li = 0; li < 3; li++)
         {
@@ -3872,6 +3936,8 @@ public static class BuildScene
             b13Cards++;
         }
         var b9Occ = new List<(Vector3 p, float r)>();   // B09: building footprints trees must not stand in
+        var rw2bAllOcc = new List<(Vector3 p, float r)>();
+        bool AnyProp(Vector3 p, float pad) { foreach (var o in rw2bAllOcc) { Vector3 d = p - o.p; d.y = 0; if (d.magnitude < o.r + pad) return true; } return false; }
         bool Occupied(Vector3 p, float pad) { foreach (var o in b9Occ) { Vector3 d = p - o.p; d.y = 0; if (d.magnitude < o.r + pad) return true; } return false; }
         // trees from the N1b roles (pass a running index so neighbours differ); cull = minimum LOD cull height, 0 = spec default
         // B09: a model tree whose low branches cross the keep-out is walked outward (away from the nearest centreline sample) up to 4 × 1.5 m
@@ -4007,12 +4073,22 @@ public static class BuildScene
             float u = (x + 0.5f) / 64f - 1f, v = (y + 0.5f) / 64f - 1f, rr = Mathf.Sqrt(u * u + v * v);
             float n = Mathf.PerlinNoise(x / 10f + 5.3f, y / 10f + 2.1f) * 0.65f + Mathf.PerlinNoise(x / 3f, y / 3f + 9f) * 0.35f;
             float edge = rr + (n - 0.5f) * 0.55f;
+            // RW2b (A079): no hard lobed edge — alpha feathers out over the outer 45 % of the radius (smoothstep, broken by
+            // noise), and the colour drifts from dark olive scrub earth in the middle to the laterite at the rim
             Color c = Color.Lerp(Palette.Hex("#5E5236"), Palette.Hex("#6F5A3E"), Mathf.PerlinNoise(x / 16f, y / 16f));
-            c = Color.Lerp(c, Palette.Hex("#4B4A2C"), Mathf.Clamp01((0.6f - rr) * 1.5f) * n);   // greener, darker towards the middle
-            c.a = edge < 0.78f ? 1f : 0f; return c;
+            c = Color.Lerp(c, Palette.Hex("#4B4A2C"), Mathf.Clamp01((0.55f - rr) * 1.6f) * n);   // greener, darker towards the middle
+            c = Color.Lerp(c, Palette.Hex("#7A5236"), Mathf.Clamp01((edge - 0.35f) / 0.45f));    // toward the laterite at the rim
+            float a = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((edge - 0.3f) / 0.55f));
+            float speck = Mathf.PerlinNoise(x / 2.2f + 3f, y / 2.2f + 7f);                        // broken, grainy fade (no smooth ring)
+            c.a = Mathf.Clamp01(a * (0.55f + speck * 0.75f)) * 0.82f; return c;
         }), 0.03f);
-        mScrubPatch.SetFloat("_AlphaClip", 1f); mScrubPatch.SetFloat("_Cutoff", 0.5f); mScrubPatch.EnableKeyword("_ALPHATEST_ON"); mScrubPatch.renderQueue = 2450;
-        mScrubPatch.SetOverrideTag("RenderType", "TransparentCutout"); mScrubPatch.SetShaderPassEnabled("ShadowCaster", false); EditorUtility.SetDirty(mScrubPatch);
+        mScrubPatch.SetFloat("_Surface", 1f); mScrubPatch.SetFloat("_Blend", 0f); mScrubPatch.SetFloat("_ZWrite", 0f);
+        mScrubPatch.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha); mScrubPatch.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        mScrubPatch.SetFloat("_SrcBlendAlpha", 1f); mScrubPatch.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        mScrubPatch.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); mScrubPatch.SetOverrideTag("RenderType", "Transparent"); mScrubPatch.renderQueue = 2980;
+        mScrubPatch.SetFloat("_AlphaClip", 0f); mScrubPatch.DisableKeyword("_ALPHATEST_ON"); mScrubPatch.DisableKeyword("_ALPHAPREMULTIPLY_ON"); mScrubPatch.SetFloat("_BlendModePreserveSpecular", 0f);
+        mScrubPatch.SetFloat("_SpecularHighlights", 0f); mScrubPatch.EnableKeyword("_SPECULARHIGHLIGHTS_OFF"); mScrubPatch.SetFloat("_EnvironmentReflections", 0f); mScrubPatch.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+        mScrubPatch.SetShaderPassEnabled("ShadowCaster", false); EditorUtility.SetDirty(mScrubPatch);
         var rw2rng = new System.Random(2077);   // RW2a: own rng so the rest of the layout keeps its sequence
         // RW2a (A097/A096/A100): soft contact shadow — a rounded rectangle whose alpha falls off smoothly (alpha-blended, no
         // shadow pass, no hard or jagged edge): grounds vehicles/kiosks that have no shadow pass, instead of the RW1b splat.
@@ -4176,7 +4252,7 @@ public static class BuildScene
                 var kg = M("kombi", Vector3.zero, 0f, 1f, new[] { Livery() });
                 if (kg != null)
                 {
-                    Dust(kg, 0.18f); KombiDress(); KombiRack(luggage, -0.35f);
+                    Dust(kg, 0.18f); KombiFitWheels(kg); KombiDress(); KombiRack(luggage, -0.35f);
                     var kb = LocalBounds(kg);   // RW2a (A096): soft contact shadow fitted under the body (grounds it on the rank)
                     var kgp = mbCur; MbBegin(mbCur.sector, "Vehicle Shade", false, exempt: true);
                     P(mContact, signQuad, new Vector3(kb.center.x, 0.05f, kb.center.z), new Vector3(kb.size.x + 0.7f, kb.size.z + 0.8f, 1f), Quaternion.Euler(-90f, 0, 0));
@@ -4320,25 +4396,78 @@ public static class BuildScene
                     var lr = lg.AddComponent<MeshRenderer>(); lr.sharedMaterial = mRobotLensOn[li]; lr.enabled = li == 0; lr.shadowCastingMode = ShadowCastingMode.Off; lr.receiveShadows = false;
                     lamps[li] = lr;
                 }
-                P(mRobotPlate, mbCube, W(new Vector3(0.36f, 2.20f, -0.06f)), new Vector3(0.64f * k, 0.25f * k, 0.15f * k), gr);
+                P(mRobotPlate, mbCube, W(new Vector3(0.36f, 2.145f, -0.06f)), new Vector3(0.66f * k, 0.37f * k, 0.15f * k), gr);   // RW2b (A102): taller, also boxes the small street-name plaque (Korean) under it
                 P(mRobotPlate, mbCube, W(new Vector3(0.0f, 2.04f, 0.22f)), new Vector3(0.05f * k, 0.63f * k, 0.2f * k), gr);
+                // RW2b (A102): from road level (looking up under the caps) the glb's always-lit lenses showed as bright crescents.
+                // The glb material is swapped for a copy whose lens texels are dark glass and whose emission is off, so only the
+                // TrafficLightCycle disc is ever lit.
+                if (!mRobotDark) mRobotDark = RobotDarkMaterial(rr.sharedMaterial);
+                if (mRobotDark) rr.sharedMaterial = mRobotDark;
                 var cyc = go.AddComponent<TrafficLightCycle>(); cyc.offset = (robotCount++ * 6.1f) % 19.5f;
                 for (int li = 0; li < 3; li++) cyc.lamps[li] = lamps[li];
             }
             mbM = keep;
         }
+        // RW2b (A096): the glb's wheels stand proud of the body (outer tyre face ~10 cm outside the arch) and the dust pass turned
+        // the low-poly tyres into brown blocks. One shared mesh copy with the rubber/wheel/hubcap submeshes pulled in laterally
+        // so the tyre face sits 3 cm inside the lower body side, and a near-black rubber (no dust) so the tyre reads as a tyre in the arch.
+        void KombiFitWheels(GameObject kg)
+        {
+            foreach (var r in kg.GetComponentsInChildren<MeshRenderer>())
+            {
+                var mf = r.GetComponent<MeshFilter>(); if (!mf || !mf.sharedMesh) continue;
+                var ms = r.sharedMaterials; var src = mf.sharedMesh;
+                int Sub(string key) { for (int i = 0; i < ms.Length && i < src.subMeshCount; i++) if (ms[i] && ms[i].name.ToLowerInvariant().Contains(key)) return i; return -1; }
+                int iRub = Sub("rubber"), iWheel = Sub("_wheel"), iHub = Sub("hubcap"), iBody = Sub("base_");
+                if (iRub < 0 || iBody < 0) continue;
+                if (!rw2bKombiFit.TryGetValue(src, out var fit))
+                {
+                    var m = Object.Instantiate(src); m.name = "RW2bKombiFit";
+                    var v = m.vertices; var b = src.bounds; bool latX = b.size.x < b.size.z;
+                    float Lat(Vector3 p) => latX ? p.x - b.center.x : p.z - b.center.z;
+                    var wheelIdx = new HashSet<int>(); float wheelTop = -1e9f, tyreOut = 0f;
+                    foreach (int si in new[] { iRub, iWheel, iHub }) if (si >= 0) foreach (int ix in m.GetTriangles(si)) wheelIdx.Add(ix);
+                    foreach (int ix in m.GetTriangles(iRub)) { wheelTop = Mathf.Max(wheelTop, v[ix].y); tyreOut = Mathf.Max(tyreOut, Mathf.Abs(Lat(v[ix]))); }
+                    float bodyOut = 0f; foreach (int ix in m.GetTriangles(iBody)) if (v[ix].y < wheelTop) bodyOut = Mathf.Max(bodyOut, Mathf.Abs(Lat(v[ix])));
+                    float shift = Mathf.Clamp(tyreOut - (bodyOut - 0.03f), 0f, 0.25f);
+                    foreach (int ix in wheelIdx) { float l = Lat(v[ix]); float dl = -Mathf.Sign(l) * shift; if (latX) v[ix].x += dl; else v[ix].z += dl; }
+                    m.vertices = v; m.RecalculateBounds();
+                    string mp = $"Assets/Generated/Mbare/RW2bKombiFit{rw2bKombiFit.Count}.asset";
+                    AssetDatabase.DeleteAsset(mp); AssetDatabase.CreateAsset(m, mp);
+                    rw2bKombiFit[src] = fit = m;
+                    Debug.Log($"RW2b A096: kombi wheels pulled in {shift:0.000} m (tyre out {tyreOut:0.000}, body out {bodyOut:0.000}, lat {(latX ? "x" : "z")})");
+                }
+                mf.sharedMesh = fit;
+                ms[iRub] = mKombiTyre; r.sharedMaterials = ms;
+            }
+        }
+        // RW2b (A102): the pedestrian signal's info panel carries Korean script (안전 지대 / 지하철 / 터미널). It is boxed in by a blank
+        // painted plate (glb local: the panel quads sit at x 0.01–0.04, y 0.53–1.76, z ±0.26 — read from its blue texels).
+        GameObject PedRobot()
+        {
+            var go = M("robot_pedestrian", Vector3.zero, 90f);
+            var rr = go ? go.GetComponentInChildren<MeshRenderer>() : null;
+            if (rr)
+            {
+                var keep = mbM; mbM = Matrix4x4.identity; var t = rr.transform; var ls = t.lossyScale;
+                P(mRobotPlate, mbCube, t.TransformPoint(new Vector3(0.025f, 1.145f, 0f)), new Vector3(0.1f * ls.x, 1.29f * ls.y, 0.575f * ls.z), t.rotation);
+                mbM = keep;
+            }
+            return go;
+        }
         void KombiDress()
         {
             int rt = b14rng.Next(6), sw = b14rng.Next(6);
-            P(mBars, mbCube, new Vector3(0, 2.08f, 1.93f), new Vector3(1.56f, 0.42f, 0.03f));
-            foreach (float x in new[] { -0.6f, 0.6f }) P(mBars, mbCube, new Vector3(x, 1.93f, 1.85f), new Vector3(0.04f, 0.14f, 0.2f));
-            P(mKombiAtlas, b14Route[rt], new Vector3(0, 2.08f, 1.95f), new Vector3(1.5f, 0.375f, 1f));
+            // RW2b (A096): the roof route board (a 1.56 × 0.42 m black slab on two legs, blank black from behind and the side)
+            // is gone — Harare kombis show the route on a card in the windscreen, not a roof board
+            P(mKombiAtlas, b14Route[rt], new Vector3(0, 1.36f, 2.06f), new Vector3(0.62f, 0.155f, 1f), Quaternion.Euler(-28f, 0, 0));
             P(mKombiAtlas, b14Write[sw], new Vector3(0, 1.66f, -2.37f), new Vector3(1.4f, 0.35f, 1f), Quaternion.Euler(0, 180f, 0));
             foreach (int sd in new[] { -1, 1 })
             {
                 var rot = Quaternion.Euler(0, 90f * sd, 0);
                 P(mKombiAtlas, b14Write[sw], new Vector3(0.955f * sd, 1.0f, -0.35f), new Vector3(2.2f, 0.55f, 1f), rot);
-                P(mKombiAtlas, b14Mud[b14rng.Next(4)], new Vector3(0.96f * sd, 0.42f, 0f), new Vector3(4.5f, 0.5f, 1f), rot);
+                b14rng.Next(4);   // RW2b (A096): the sill mud quad is gone (it crossed both wheel arches as a brown plank, 4 cm proud of
+                                  // the body); the Surface dust gradient from the sills does the grime. Draw kept for the rng sequence.
             }
         }
         void KombiRack(bool luggage, float dy)
@@ -4559,6 +4688,45 @@ public static class BuildScene
             }
             mbCur = keepY;
         }
+        // RW2b (A077): light township plot for the deep rows (aerial roofscape): house shell + roof (B12 shared meshes), 1–2
+        // backyard shacks / lean-tos with tin roofs, front + one side boundary wall as plain slabs. ~1/3 of the full Plot's tris.
+        void FarPlot(int hk)
+        {
+            int vi = (hk * 5 + 1) % B12Vars.Length; var hv = B12Vars[vi]; var hm = b12Mesh[vi];
+            var hp = new Vector3(((hk * 7) % 3 - 1) * 0.5f, 0, 0.6f); var hr = Quaternion.Euler(0, ((hk * 37) % 7 - 3) * 1.1f, 0);
+            Material wm = b12Walls[(hk * 7 + 2) % 3], rm = b12Roofs[(hk + hk / 3) % 2];   // load: 3 wall + 2 roof + 1 durawall material per sector
+            if (hm.TryGetValue("wall", out var hwm)) P(wm, hwm, hp, Vector3.one, hr);
+            if (hm.TryGetValue("roof", out var hrm)) P(rm, hrm, hp, Vector3.one, hr);
+            int ns = 1 + (hk / 2) % 2;
+            for (int q = 0; q < ns; q++)
+            {
+                float sw = 2.4f + ((hk + q) % 3) * 0.5f, sdp = 2.6f + ((hk * 3 + q) % 2) * 0.5f;
+                float sx = ns == 1 ? ((hk % 2 == 0 ? 1f : -1f) * 2.2f) : (q == 0 ? -2.7f : 2.7f), sz = -(hv.D / 2f) - 0.3f - sdp / 2f + 0.6f;
+                var wq = b12Walls[(hk + q * 3 + 1) % 3];
+                P(wq, mbCube, new Vector3(sx, 1.05f, sz), new Vector3(sw, 2.1f, sdp), hr);
+                P(b12Roofs[(hk + q + 1) % 2], mbCube, new Vector3(sx, 2.17f, sz), new Vector3(sw + 0.5f, 0.04f, sdp + 0.6f), hr * Quaternion.Euler(-6f, 0, 0));
+            }
+            P(mDura, mbCube, new Vector3(0, 0.9f, 6.4f), new Vector3(12.4f, 1.8f, 0.14f));
+            P(mDura, mbCube, new Vector3(-6.2f, 0.9f, 0f), new Vector3(0.14f, 1.8f, 12.8f));
+            b12Houses++;
+        }
+        // RW2b (A077): the dense carpet beyond 75 m (aerial roofscape, ~70 tris): box house under a gable of two corrugated slabs with
+        // eaves, a big backyard shack / lean-to with its own tin roof, the front boundary wall. Roofs cover ~60 % of the 11 × 11.5 m plot.
+        void DensePlot(int hk)
+        {
+            var hr = Quaternion.Euler(0, ((hk * 37) % 7 - 3) * 1.3f, 0);
+            float hw = 7.2f + (hk % 3) * 0.5f, hd = 5.8f + ((hk / 3) % 2) * 0.6f, wh = 2.6f, hx = ((hk * 7) % 3 - 1) * 0.4f;
+            Material wm = b12Walls[(hk * 7 + 2) % 3], rm = b12Roofs[(hk + hk / 3) % 2];
+            P(wm, mbCube, new Vector3(hx, wh / 2f, 1.3f), new Vector3(hw, wh, hd), hr);
+            float pitch = 14f, half = hd / 2f + 0.45f, rise = Mathf.Tan(pitch * Mathf.Deg2Rad) * half / 2f;
+            foreach (int sd in new[] { -1, 1 })
+                P(rm, mbCube, new Vector3(hx, wh + rise + 0.05f, 1.3f + sd * half / 2f), new Vector3(hw + 0.8f, 0.05f, half / Mathf.Cos(pitch * Mathf.Deg2Rad) + 0.1f), hr * Quaternion.Euler(sd * pitch, 0, 0));
+            float sw = 4.0f + (hk % 2) * 1.0f, sdp = 3.2f, sx = (hk % 2 == 0 ? 1f : -1f) * (5.2f - sw / 2f - 0.15f), sz = 1.3f - hd / 2f - sdp / 2f - 0.15f;
+            P(b12Walls[(hk + 1) % 3], mbCube, new Vector3(sx, 1.05f, sz), new Vector3(sw, 2.1f, sdp), hr);
+            P(b12Roofs[(hk + 1) % 2], mbCube, new Vector3(sx, 2.17f, sz), new Vector3(sw + 0.5f, 0.05f, sdp + 0.6f), hr * Quaternion.Euler(-6f, 0, 0));
+            P(mDura, mbCube, new Vector3(0, 0.9f, 5.4f), new Vector3(10.4f, 1.8f, 0.14f));
+            b12Houses++;
+        }
         void House(Material plaster)
         {
             P(plaster, mbCube, new Vector3(0, 1.5f, 0), new Vector3(6f, 3f, 4f));
@@ -4652,8 +4820,9 @@ public static class BuildScene
             MbBegin(sector, group, shadows);
             mbM = Matrix4x4.TRS(pos, rot, Vector3.one); build(); mbM = Matrix4x4.identity;
             MbCount(sector, kind);
+            rw2bAllOcc.Add((pos, Mathf.Max(sx, sz) * 0.5f + 0.5f));   // RW2b: every placed prop, so the far plots never land on one
             // B12: buildings/stalls register their footprint so the behind-wall scatter clusters stay out of them
-            if (group == "Houses" || group == "Houses Back" || group == "Flats" || group == "Market Hall" || group == "Market Stalls" || group == "Rank Shelters")
+            if (group == "Houses" || group == "Houses Back" || group == "Houses Far" || group == "Flats" || group == "Market Hall" || group == "Market Stalls" || group == "Rank Shelters")
                 b9Occ.Add((pos, group.StartsWith("Houses") ? 4.6f : Mathf.Max(sx, sz) * 0.5f + 0.5f));   // plots: the house body only (yard trees stay)
             return pos;
         }
@@ -5545,7 +5714,7 @@ public static class BuildScene
             {
                 string S = "Market Chicane";
                 foreach (int sd in new[] { -1, 1 })
-                    if (UseModel("robot_pedestrian")) Place(S, "Robots", "pedestrian robots", Spot(1100f, sd, 0.5f, out var pf), pf, 1f, 1f, () => M("robot_pedestrian", Vector3.zero, 90f));
+                    if (UseModel("robot_pedestrian")) Place(S, "Robots", "pedestrian robots", Spot(1100f, sd, 0.5f, out var pf), pf, 1f, 1f, () => PedRobot());
                 if (UseModel("robot")) Place(S, "Robots", "robots", Spot(1096f, 1, 1.4f, out var rf), rf, 1.2f, 1.2f, () => Robot());
                 for (int k = 0; k < 5; k++)
                     if (UseModel("wheelbarrow")) Place(S, "Barrows", "wheelbarrows", Spot(1123f + k * 22f, -1, 4.6f, out var wf), wf * Quaternion.Euler(0, Rnd(-30f, 30f), 0), 1.4f, 1.8f, () => M("wheelbarrow", Vector3.zero, 90f));
@@ -5605,6 +5774,49 @@ public static class BuildScene
                                 if (Place(sec, "Houses Back", "township plots (RW2a)", pos, r0, 13f, 14f, () => Plot(hk, back), false, accept: c => !Occupied(c, 7.5f)).HasValue) extra++;
                             }
                 Debug.Log($"RW2a A077: {extra} extra township plots");
+                // --- RW2b (A077): the aerial was still an empty laterite plain → deep back-to-back plot rows (6 rows, 34–106.5 m
+                // out, 2–3 back-to-back pairs) on both sides of the whole of Musika Straight, Kopje Corner and the Rufaro side
+                // (clear of the bowl), with a LIGHT recipe: the house shell + roof, 1–2 tin-roofed backyard shacks / lean-tos and two
+                // plain boundary walls. Merged per sector in "Houses Far" (no shadow pass), so the batch cost is a few submeshes per
+                // sector; tin roofs over ~50 % of every plot, packed rows → most of the band reads as roofs from the air.
+                int far = 0, hk1 = 900; var bowlC = new Vector3(250f, 0, 260f);
+                foreach (var (sec, s0, s1, r0w) in new[] { ("Musika Straight", 40f, 560f, 0), ("Kopje Corner", 1990f, 2140f, 0), ("Rufaro / Stadium", 760f, 1100f, 0), ("Matapi Hairpin", 560f, 760f, 0),
+                                                       ("Market Chicane", 1100f, 1250f, 2), ("Kombi Rank", 1250f, 1570f, 2), ("Jacaranda Hairpin", 1570f, 1700f, 1), ("Flats / ZESA", 1700f, 1990f, 1) })   // busy sectors: from 48.5 / 63 m, clear of every placed prop
+                    foreach (int sd in new[] { -1, 1 })
+                        for (int row = r0w; row < 3; row++)   // rows 0-2: full-size plots (34 / 48.5 / 63 m); beyond: the grid carpet below
+                            for (float sArc = s0 + (row % 2) * 5f; sArc <= s1; sArc += (row < 3 ? 13.5f : 11.2f) * Mathf.Clamp(60f / (34f + row * 14.5f), 0.3f, 1f))
+                            {
+                                float lat = row < 3 ? 34f + row * 14.5f : 77.5f + (row - 3) * 12.5f; bool dense = row >= 3; float pad = dense ? 5.6f : 6.5f;
+                                if (row < 2 && ((sec == "Musika Straight" && sArc >= 385f) || sec == "Kopje Corner")) continue;   // RW2a rows already there
+                                bool back = row % 2 == 1; int hk = hk1++;
+                                var pos = Spot(sArc, sd, lat, out var face);
+                                var r0 = back ? face * Quaternion.Euler(0, 180f, 0) : face;
+                                Vector3 dbw = pos - bowlC; dbw.y = 0; if (dbw.magnitude < 100f) continue;
+                                if (Occupied(pos, pad) || AnyProp(pos, 6.5f)) continue;
+                                if (Place(sec, "Houses Far", "far township plots (RW2b)", pos, r0, dense ? 11f : 12.5f, dense ? 11.5f : 13f, () => { if (dense) DensePlot(hk); else FarPlot(hk); }, false, accept: c => !Occupied(c, pad) && !AnyProp(c, 6.5f)).HasValue) far++;
+                            }
+                // dense carpet beyond ~85 m: an 11 m world grid (uniform density round hairpins too, where arc rows fan out), plots
+                // turned to face the nearest stretch of track, 85–265 m from the track, clear of the bowl and of every placed prop
+                int carpet = 0;
+                {
+                    float minX = 1e9f, maxX = -1e9f, minZ = 1e9f, maxZ = -1e9f;
+                    foreach (var c in center) { minX = Mathf.Min(minX, c.x); maxX = Mathf.Max(maxX, c.x); minZ = Mathf.Min(minZ, c.z); maxZ = Mathf.Max(maxZ, c.z); }
+                    for (float gx = minX - 260f; gx <= maxX + 260f; gx += 11f)
+                        for (float gz = minZ - 260f; gz <= maxZ + 260f; gz += 11f)
+                        {
+                            var gp = new Vector3(gx + VfNoiseLite(gx, gz) * 2.5f, 0f, gz + VfNoiseLite(gz, gx) * 2.5f);
+                            Vector3 dbw = gp - bowlC; dbw.y = 0; if (dbw.magnitude < 100f) continue;
+                            int ni = 0; float nd = 1e9f; for (int q = 0; q < n; q += 2) { Vector3 dq = center[q] - gp; dq.y = 0; float dmq = dq.sqrMagnitude; if (dmq < nd) { nd = dmq; ni = q; } }
+                            float dc = Mathf.Sqrt(nd); if (dc < 84f || dc > 265f || Clear(gp) < 70f) continue;   // Clear() only sees ~60 m (999 beyond)
+                            string gsec = SN(ni);
+                            if (Occupied(gp, 4.6f) || AnyProp(gp, 6f)) continue;
+                            Vector3 toRoad = center[ni] - gp; toRoad.y = 0;
+                            var rot = Quaternion.LookRotation(toRoad.normalized) * Quaternion.Euler(0, ((int)(gx * 7 + gz * 3) % 5 - 2) * 2f, 0);
+                            int hk = hk1++;
+                            if (Place(gsec, "Houses Far", "far township plots (RW2b)", gp, rot, 10.5f, 11f, () => DensePlot(hk), false, accept: c => !Occupied(c, 4.6f) && !AnyProp(c, 6f)).HasValue) carpet++;
+                        }
+                }
+                Debug.Log($"RW2b A077: {far} far township plots + {carpet} carpet plots");
             }
             // --- B14: roadside kit (street lights opposite the ZESA runs, drum bins + litter, vendor tables, loose tyres, kerbs) ---
             {
@@ -5680,7 +5892,7 @@ public static class BuildScene
                         // clump blends into the laterite instead of sitting on a flat orange plain
                         var keepM = mbM; mbM = Matrix4x4.identity;
                         MbBegin(SN(i), "Scrub Patches", false, exempt: true);
-                        P(mScrubPatch, signQuad, c0 + Vector3.up * 0.035f, new Vector3(rad * 2.6f, rad * R12(1.9f, 2.5f), 1f), Quaternion.Euler(-90f, R12(0, 360), 0));
+                        P(mScrubPatch, signQuad, c0 + Vector3.up * 0.035f, new Vector3(rad * 3.3f, rad * R12(2.5f, 3.1f), 1f), Quaternion.Euler(-90f, R12(0, 360), 0));   // RW2b: bigger, the rim feathers out
                         mbM = keepM;
                     }
                     for (int q = 0; q < items; q++, k++)
