@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: GT3R
   m_EditorClassIdentifier: Assembly-CSharp::VehicleConfig
   id: GT3R
-  displayName: Porsche 911 GT3 R
+  displayName: Nyika Chui GT3
   carClass: A
   modelPrefab: {fileID: -6689036041284674117, guid: 198b8a99d67b342c0a88eab3bf6ef9e6, type: 3}
   mass: 1300

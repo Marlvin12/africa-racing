@@ -49,7 +49,7 @@ public class MainMenu : MonoBehaviour
     public int CarIndex { get; private set; }
     /// <summary>The garage car (roster id) the next race uses; "gt3r" when the scene has no roster.</summary>
     public string SelectedCar => carIds != null && carIds.Length > 0 ? carIds[Mathf.Clamp(CarIndex, 0, carIds.Length - 1)] : RaceRecords.DefaultCar;
-    public string SelectedCarName => carNames != null && carNames.Length > CarIndex ? carNames[CarIndex] : "Porsche 911 GT3 R";
+    public string SelectedCarName => carNames != null && carNames.Length > CarIndex ? carNames[CarIndex] : "Nyika Chui GT3";
     public int PaintCursor { get; private set; }
 
     // ---- garage paints (GAME_DESIGN_PLAN §7.3): 4 free + 4 premium bought with credits ----
@@ -102,26 +102,27 @@ public class MainMenu : MonoBehaviour
         { "e36", new CarSpec { cls = "C", hp = 286, kg = 1460, top = 250, zeroTo100 = 5.4f } },
         { "one1", new CarSpec { cls = "S", hp = 1341, kg = 1360, top = 440, zeroTo100 = 2.8f } },
         { "chiron", new CarSpec { cls = "S", hp = 1479, kg = 1995, top = 420, zeroTo100 = 2.4f } },
-        { "ek9", new CarSpec { cls = "D", hp = 182, kg = 1070, top = 225, zeroTo100 = 6.7f } },
+        { "ek9", new CarSpec { cls = "D", hp = 158, kg = 1050, top = 215, zeroTo100 = 7.4f } },
     };
     CarSpec Spec => Specs.TryGetValue(SelectedCar, out var s) ? s : Specs["gt3r"];
 
     /// <summary>Car + scenery model attributions (Sketchfab, CC BY 4.0); the full list incl. non-car assets is docs/CREDITS.md.</summary>
     public const string ModelCredits =
         "CREDITS — 3D car models from Sketchfab, CC BY 4.0 (creativecommons.org/licenses/by/4.0)\n" +
-        "Porsche_911_GT3_R_Porsche_Motorsport — MattDoesBlender — sketchfab.com/3d-models/porsche-911-gt3-r-porsche-motorsport-a8e576ea58c3442ba51914717011546e\n" +
-        "2021 BMW M4 GT3 — MattDoesBlender — sketchfab.com/3d-models/2021-bmw-m4-gt3-0bc3c533179f428db2838e573e0d0b92\n" +
-        "Porsche 911 (930) Turbo 1975 — Lexyc16 — sketchfab.com/3d-models/porsche-911-930-turbo-1975-de1ffd344c41481892511f7fd332c136\n" +
-        "Nissan Skyline R34 GT-R — Lexyc16 — sketchfab.com/3d-models/nissan-skyline-r34-gt-r-ff8fb2251dfa4bb9979e7022c5a6666c\n" +
-        "BMW E36 M3 — TinoD2 — sketchfab.com/3d-models/bmw-e36-m3-762b90efd3dc413cb61c3e3c8097b8ac\n" +
-        "Koenigsegg One:1 — OneSteven — sketchfab.com/3d-models/koenigsegg-one1-b4e5a4c5fa5d4d45acd6715d3325254f\n" +
-        "Free Bugatti Chiron — ALIEEEN — sketchfab.com/3d-models/374890e62c5a44e9a739ca638b6e0a18 (modified: badges blurred)\n" +
-        "Honda Civic Type R EK9 (stylized) — marksform — sketchfab.com/3d-models/599b4155e11d41ee9ea9d8306b4b5cff (modified: lettering blurred)\n" +
+        "Nyika Chui GT3 — model by MattDoesBlender — sketchfab.com/3d-models/a8e576ea58c3442ba51914717011546e\n" +
+        "Matopo Kudu GT3 — model by MattDoesBlender — sketchfab.com/3d-models/0bc3c533179f428db2838e573e0d0b92\n" +
+        "Nyika Duma 75 Turbo — model by Lexyc16 — sketchfab.com/3d-models/de1ffd344c41481892511f7fd332c136\n" +
+        "Sahel Addax GT-S — model by Lexyc16 — sketchfab.com/3d-models/ff8fb2251dfa4bb9979e7022c5a6666c\n" +
+        "Matopo Bushbuck TC — model by TinoD2 — sketchfab.com/3d-models/762b90efd3dc413cb61c3e3c8097b8ac\n" +
+        "Sahel Simoom R — model by OneSteven — sketchfab.com/3d-models/b4e5a4c5fa5d4d45acd6715d3325254f\n" +
+        "Limpopo Mopane 16 — model by ALIEEEN — sketchfab.com/3d-models/374890e62c5a44e9a739ca638b6e0a18\n" +
+        "Limpopo Dassie R — model by rifdanzz — sketchfab.com/3d-models/f81da34570b145deb463fa091604d251\n" +
+        "All cars modified for Sunscar Run: badges, brand text and sponsor logos removed, renamed, repainted, wheels split\n" +
         "Scenery: JACARANDA_TREE — RokoSama · Acacia tree — evolveduk · Low Poly 2013 Toyota HiAce — Alvin.Woodly · Generic passenger car pack — comrade1280 · Modular Slums — alexferrart3D (repainted)\n" +
         "Simple 90's Kiosk — Vagabondare (repainted) · Low Detail Animated Crowd — shahriyarshahrabi · Ps2 style Senegalese Casamance male and female — humansoftheworld · fruit market stall — Isa_van_den_Bosch · Market Props — shonesplash3\n" +
         "Phase 2/3 scenery (CC BY 4.0, some modified): arcoma330 · own.guest · sebodeweb · DanielZhabotinsky · Alex.Ka. · ahmagh2e · ajith009 · Bowen154 · commonspence · novusod · moldydoldy · Elbolilloduro · Lost_Gecko · l0wpoly\n" +
         "mira9 · TampaJoey · whisper.alt · jacky15621419 · TomasKiniulis · Yanez-Designs · thundermind · lolipop_1707 · Pixel-bit · juhyt80 · norgeotloic · polyone · jungle_jim · PlantCatalog · evolveduk · rhcreations · bumstrum · ChristosRami.studio · EddyNL · dannzjs · randombug · planeta-elefante (titles: docs/CREDITS.md)\n" +
-        "Brand names and liveries belong to their owners; prototype use only.";
+        "Car names and makers are fictional.";
 
     /// <summary>D2 UI assets (fonts, icons, input glyphs, sounds, garage hall) — shown on the Credits screen.</summary>
     public const string UiCredits =
@@ -835,7 +836,7 @@ public class MainMenu : MonoBehaviour
         pressText = Text(pressRow, "PRESS  ENTER", UITheme.Role.H3, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(400f, 50f), TextAlignmentOptions.Center);
         pressGlyph = UIShapes.Img(pressRow, "Glyph", new Vector2(0.5f, 0.5f), new Vector2(44f, 0f), new Vector2(44f, 44f), PaletteUI.Text);
         pressGlyph.preserveAspect = true;
-        var foot = Text(g, "PORSCHE 911 GT3 R — MATTDOESBLENDER (CC BY 4.0) · ALL CREDITS IN SETTINGS › CREDITS · v0.4", UITheme.Role.Micro,
+        var foot = Text(g, "NYIKA CHUI GT3 — MODEL BY MATTDOESBLENDER (CC BY 4.0, MODIFIED) · ALL CREDITS IN SETTINGS › CREDITS · v0.4", UITheme.Role.Micro,
                         new Vector2(0f, 0f), new Vector2(UITheme.Gutter, 28f), new Vector2(1400f, 24f), TextAlignmentOptions.BottomLeft, PaletteUI.TextMute);
         foot.fontSize = 15f;
     }
@@ -1029,7 +1030,7 @@ public class MainMenu : MonoBehaviour
         string[] stat = { "POWER", "WEIGHT", "TOP SPEED", "0–100 KM/H" };
         perfBars = new StatBar[stat.Length];
         for (int i = 0; i < stat.Length; i++) perfBars[i] = StatBar.Create(perf, new Vector2(28f, -80f - i * 58f), stat[i], 464f);
-        perfNote = Text(perf, "SPEC SHEET · IN-GAME HANDLING: GT3 R BASELINE", UITheme.Role.Micro, new Vector2(0f, 0f), new Vector2(29f, 16f), new Vector2(460f, 22f), TextAlignmentOptions.BottomLeft, PaletteUI.TextMute);
+        perfNote = Text(perf, "SPEC SHEET · IN-GAME HANDLING: CHUI GT3 BASELINE", UITheme.Role.Micro, new Vector2(0f, 0f), new Vector2(29f, 16f), new Vector2(460f, 22f), TextAlignmentOptions.BottomLeft, PaletteUI.TextMute);
         // EXHAUST SOUND: hold W to rev, live tach ring
         var ex = P(Category.Exhaust, "EXHAUST SOUND").transform;
         var ringBack = UIShapes.Img(ex, "Rev Track", new Vector2(0.5f, 0.5f), new Vector2(0f, -20f), new Vector2(200f, 200f), PaletteUI.A(PaletteUI.Text, 0.12f), UIShapes.Ring(false));

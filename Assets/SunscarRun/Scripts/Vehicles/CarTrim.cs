@@ -11,6 +11,7 @@ using UnityEngine;
 //  - "GEN_Black" (roll cage, interior shell): white factor + metallic 1 + no texture = flat grey. Now satin black.
 //  - "GEN_BlackPlastic_Shiny" (dash top) / "_Mat" (trims): their shared grunge atlas read dusty beige in the sun; tinted
 //    down so the cockpit reads black/carbon with a satin dash.
+// B15: brand-logo meshes the textures cannot de-badge are switched off here (scenes built before B15 get it too).
 // Called from CarGlass.Fix, so every car (race, AI, menu, garage) gets it.
 public static class CarTrim
 {
@@ -30,8 +31,10 @@ public static class CarTrim
         look = default;
         if (n.StartsWith("GEN_Carbon")) { look = new Look { carbon = true }; return true; }
         if (n == "GEN_Black" || n.StartsWith("GEN_Black ")) { look = new Look { color = new Color(0.075f, 0.075f, 0.08f), smooth = 0.35f }; return true; }
-        if (n.StartsWith("GEN_BlackPlastic_Mat")) { look = new Look { color = new Color(0.16f, 0.16f, 0.17f), smooth = 0.3f }; return true; }
-        if (n.StartsWith("GEN_BlackPlastic_Shiny")) { look = new Look { color = new Color(0.13f, 0.13f, 0.14f), smooth = 0.55f }; return true; }   // dash top
+        // B15 (A005): the satin dash top mirrored the sky into a pale grey slab in the cockpit cam; now a matte, darker
+        // suede-black dash and trims (the carbon parts stay glossy).
+        if (n.StartsWith("GEN_BlackPlastic_Mat")) { look = new Look { color = new Color(0.085f, 0.085f, 0.09f), smooth = 0.22f }; return true; }
+        if (n.StartsWith("GEN_BlackPlastic_Shiny")) { look = new Look { color = new Color(0.045f, 0.045f, 0.05f), smooth = 0.16f }; return true; }   // dash top
         return false;
     }
 
@@ -66,6 +69,7 @@ public static class CarTrim
         foreach (var r in root.GetComponentsInChildren<Renderer>(true))
         {
             if (r is ParticleSystemRenderer) continue;
+            if (r.name.Contains("Engine_Logo")) { r.enabled = false; continue; }   // B15: the hyper car's maker logo mesh
             var mats = r.sharedMaterials; bool changed = false;
             for (int i = 0; i < mats.Length; i++)
             {

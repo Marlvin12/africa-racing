@@ -1,0 +1,3 @@
+car_civic_eg6.glb: "1991 Honda Civic EG6" by rifdanzz (https://sketchfab.com/rifdanzz) — CC Attribution — https://sketchfab.com/3d-models/1991-honda-civic-eg6-f81da34570b145deb463fa091604d251
+License: Creative Commons Attribution 4.0 (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+Downloaded from Sketchfab 2026-11-30 (F6). Modified (AgentScripts/Staging/CampaignPC/prep_f6.py): rescaled to 4.07 m, re-oriented, wheels split, number plate blurred, no badges. In game: renamed "Limpopo Dassie R" (B15, de-badged roster); replaces the stylized EK9 in the "ek9" garage slot.

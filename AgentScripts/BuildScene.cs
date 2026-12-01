@@ -19,7 +19,7 @@ public static class BuildScene
     const string ScenePath = "Assets/SunscarRun/Scenes/SavannaCircuit.unity";
     const string CarConfigPath = "Assets/SunscarRun/ScriptableObjects/Vehicles/GT3R.asset";
     const string TrackConfigPath = "Assets/SunscarRun/ScriptableObjects/Tracks/Savanna.asset";
-    const string CarModel = "Assets/Models/Porsche992GT3R/porsche_992_gt3_r.glb";
+    // (B15) the old CarModel const pointed at the CC BY-NC-SA Porsche 992 (Assets/Models/Porsche992GT3R): removed.
     const float RoadWidth = 16f;
     const float CurbWidth = 1.4f;
     const float RunOff = 7f;          // savanna strip between curb and barrier
@@ -1308,7 +1308,7 @@ public static class BuildScene
         }
         if (!cfg.modelPrefab)
         {
-            cfg.modelPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(CarModel);
+            cfg.modelPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Cars["gt3r"].glb);   // B15: never the CC BY-NC-SA 992
             EditorUtility.SetDirty(cfg);
         }
         return cfg;
@@ -1348,28 +1348,27 @@ public static class BuildScene
     const string CfgDir = "Assets/SunscarRun/ScriptableObjects/Vehicles/";
     public static readonly Dictionary<string, CarModelProfile> Cars = new Dictionary<string, CarModelProfile>
     {
-        ["gt3r"] = new CarModelProfile { id = "GT3R", display = "Porsche 911 GT3 R", glb = ArtCars + "Porsche911GT3R/player_porsche_911_gt3r.glb", configPath = CarConfigPath,
+        ["gt3r"] = new CarModelProfile { id = "GT3R", display = "Nyika Chui GT3", glb = ArtCars + "Porsche911GT3R/player_porsche_911_gt3r.glb", configPath = CarConfigPath,
             wheels = new[] { "mat:Porsche_911_GT3.R_2022_Wheels" }, hide = new[] { "LOD1", "CarShadowProjection", "CarTrail", "LigthEffect", "mat:CarLigth_Floor_MAT", "mat:CarRearLigth_Floor_MAT", "mat:AO_SP_Porsche_911_GT2_RS_Clubsport_25" },
             aiHide = new[] { "Driver_LOD0" }, paintSlots = new[] { "BasicLivery_CarPaint" }, length = 4.62f,
             credit = "Porsche 911 GT3 R (Porsche Motorsport) — MattDoesBlender" },
-        ["gt3r992"] = new CarModelProfile { id = "GT3R992", display = "Porsche 992 GT3 R (alt, CC BY-NC-SA)", glb = CarModel, configPath = CfgDir + "GT3R992.asset",
-            wheels = new[] { "node:WHEEL_" }, hide = new[] { "RIM_BLUR_" }, paintSlots = new[] { "Carpaint" }, length = 4.62f,
-            credit = "Porsche 992 GT3 R — MattDoesBlender (CC BY-NC-SA 4.0)" },
-        ["m4gt3"] = new CarModelProfile { id = "M4GT3", display = "BMW M4 GT3", glb = ArtCars + "BMWM4GT3/ai_bmw_m4_gt3.glb", configPath = CfgDir + "M4GT3.asset",
+        // B15: the Porsche 992 GT3 R (Assets/Models/Porsche992GT3R, CC BY-NC-SA 4.0 = non-commercial) is out of the
+        // playable roster (owner decision 19:2x Nov 30). Files kept; not referenced by any scene, config or build.
+        ["m4gt3"] = new CarModelProfile { id = "M4GT3", display = "Matopo Kudu GT3", glb = ArtCars + "BMWM4GT3/ai_bmw_m4_gt3.glb", configPath = CfgDir + "M4GT3.asset",
             wheels = new[] { "node:LOD_A_TYRE", "node:LOD_A_WHEEL", "node:LOD_A_ROTOR" }, hide = new[] { "LOD_B", "LOD_C", "LOD_D" },
             aiHide = new[] { "LOD_A_INTERIOR", "LOD_A_STEERING" }, paintSlots = null, length = 5.0f,
             credit = "2021 BMW M4 GT3 — MattDoesBlender" },
-        ["p930"] = new CarModelProfile { id = "P930", display = "Porsche 911 (930) Turbo", glb = ArtCars + "Porsche930Turbo/ai_porsche_930_turbo.glb", configPath = CfgDir + "P930.asset",
+        ["p930"] = new CarModelProfile { id = "P930", display = "Nyika Duma 75 Turbo", glb = ArtCars + "Porsche930Turbo/ai_porsche_930_turbo.glb", configPath = CfgDir + "P930.asset",
             wheels = new[] { "node:Circle." }, paintSlots = new[] { "Material.001" }, length = 4.29f,
             credit = "Porsche 911 (930) Turbo 1975 — Lexyc16" },
-        ["r34"] = new CarModelProfile { id = "R34", display = "Nissan Skyline R34 GT-R", glb = ArtCars + "NissanR34GTR/ai_nissan_r34_gtr.glb", configPath = CfgDir + "R34.asset",
+        ["r34"] = new CarModelProfile { id = "R34", display = "Sahel Addax GT-S", glb = ArtCars + "NissanR34GTR/ai_nissan_r34_gtr.glb", configPath = CfgDir + "R34.asset",
             wheels = new[] { "mat:Material.010", "mat:Material.012" }, paintSlots = new[] { "Material.001" }, length = 4.6f,
             credit = "Nissan Skyline R34 GT-R — Lexyc16" },
-        ["e36"] = new CarModelProfile { id = "E36M3", display = "BMW E36 M3", glb = ArtCars + "BMWE36M3/ai_bmw_e36_m3.glb", configPath = CfgDir + "E36M3.asset",
+        ["e36"] = new CarModelProfile { id = "E36M3", display = "Matopo Bushbuck TC", glb = ArtCars + "BMWE36M3/ai_bmw_e36_m3.glb", configPath = CfgDir + "E36M3.asset",
             wheels = new[] { "mat:Tire.001", "mat:SeconadryColor.001", "mat:Textures.001", "mat:MainColor.001" }, hide = new[] { "mat:Scene" },
             paintSlots = new[] { "CarPaint" }, length = 4.43f,
             credit = "BMW E36 M3 — TinoD2" },
-        ["one1"] = new CarModelProfile { id = "ONE1", display = "Koenigsegg One:1", glb = ArtCars + "KoenigseggOne1/ai_koenigsegg_one1.glb", configPath = CfgDir + "ONE1.asset",
+        ["one1"] = new CarModelProfile { id = "ONE1", display = "Sahel Simoom R", glb = ArtCars + "KoenigseggOne1/ai_koenigsegg_one1.glb", configPath = CfgDir + "ONE1.asset",
             wheels = new[] { "node:wheel." }, paintSlots = new[] { "material_17" }, length = 4.5f,
             credit = "Koenigsegg One:1 — OneSteven" },
     };
@@ -1462,6 +1461,22 @@ public static class BuildScene
         EditorUtility.SetDirty(m);
         return m;
     }
+    // B15 (A003, A106–A111): clear-coat car paint. URP Complex Lit with the clear-coat lobe on; CarPaint swaps every paint
+    // slot to an instance of it at runtime (Play/build only) and keeps tinting it per car with property blocks. Lives in
+    // Resources so the player build includes the shader + the _CLEARCOAT variant.
+    public const string CarPaintCoatPath = "Assets/SunscarRun/Resources/CarPaintCoat.mat";
+    public static Material EnsureCarPaintCoat()
+    {
+        var m = AssetDatabase.LoadAssetAtPath<Material>(CarPaintCoatPath);
+        if (!m) { m = new Material(Shader.Find("Universal Render Pipeline/Complex Lit")) { name = "CarPaintCoat" }; AssetDatabase.CreateAsset(m, CarPaintCoatPath); }
+        m.SetColor("_BaseColor", Color.white); m.SetFloat("_Metallic", 0.35f); m.SetFloat("_Smoothness", 0.62f);
+        m.SetFloat("_ClearCoat", 1f); m.SetFloat("_ClearCoatMask", 1f); m.SetFloat("_ClearCoatSmoothness", 0.96f);
+        m.EnableKeyword("_CLEARCOAT"); m.SetFloat("_EnvironmentReflections", 1f); m.SetFloat("_SpecularHighlights", 1f);
+        EditorUtility.SetDirty(m); AssetDatabase.SaveAssets();
+        return m;
+    }
+    public static string B15PaintAssets() { var m = EnsureCarPaintCoat(); return "car paint coat: " + AssetDatabase.GetAssetPath(m) + " shader " + m.shader.name + " keywords " + string.Join(",", m.shaderKeywords); }
+
     static int SwapCarbon(Transform model)
     {
         int n = 0; Material carbon = null;
@@ -1778,6 +1793,42 @@ public static class BuildScene
         }
         var cs = root.AddComponent<CarSkins>(); cs.skins = skins.ToArray(); cs.restDrop = restDrop;
         log.AppendLine($"player garage skins: {skins.Count} ({rep})");
+    }
+
+    // B15 retrofit (A112): rebuilds ONE garage skin (default "ek9", now the EG6 hatch) on the player car of every track
+    // scene without a full track rebuild: the old skin model + its wheel pivots are deleted and the skin is re-made exactly
+    // as AddPlayerSkins does (car root moved to the origin while BuildVisual runs, then put back). Idempotent.
+    public static string B15RetrofitSkin(string id = "ek9")
+    {
+        var scenes = new[] { "Assets/SunscarRun/Scenes/SavannaCircuit.unity", "Assets/SunscarRun/Scenes/MbareStreet.unity",
+                             "Assets/SunscarRun/Scenes/VictoriaFalls.unity", "Assets/SunscarRun/Scenes/CapeTown.unity" };
+        Phase23Assets.RegisterCars(Cars); var rep = new StringBuilder(); var p = Cars[id];
+        foreach (var path in scenes)
+        {
+            var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+            var cs = Object.FindObjectsByType<CarSkins>(FindObjectsInactive.Include, FindObjectsSortMode.None).FirstOrDefault();
+            if (!cs || cs.skins == null || cs.skins.Length == 0) { rep.AppendLine(path + ": no CarSkins"); continue; }
+            int k = System.Array.FindIndex(cs.skins, x => x.id == id);
+            if (k <= 0) { rep.AppendLine(path + ": skin '" + id + "' not found (or is the base model)"); continue; }
+            var old = cs.skins[k]; var body = cs.skins[0].model.transform.parent; var root = cs.transform;
+            if (old.model) Object.DestroyImmediate(old.model);
+            foreach (var pv in old.pivots) if (pv) Object.DestroyImmediate(pv.gameObject);
+            Vector3 pos = root.position; Quaternion rot = root.rotation; root.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            var pp = new CarModelProfile { id = p.id + "_P", display = p.display, glb = p.glb, configPath = p.configPath, wheels = p.wheels, hide = p.hide,
+                aiHide = p.aiHide, paintSlots = p.paintSlots, length = p.length, importYaw = p.importYaw, noToeFix = p.noToeFix, credit = p.credit };
+            var r2 = BuildVisual(pp, root, body, true);
+            var m2 = body.GetChild(body.childCount - 1).gameObject; m2.name = "Skin " + id;
+            float rad = r2.radii.Average(), clearance = rad * 0.9f;
+            cs.skins[k] = new CarSkins.Skin { id = id, model = m2, pivots = r2.pivots, hubs = r2.hubs, radii = r2.radii, paintSlots = p.paintSlots,
+                boxCenter = new Vector3(0, (clearance + r2.all.max.y) / 2f, 0), boxSize = new Vector3(r2.all.size.x * 0.95f, r2.all.max.y - clearance, r2.all.size.z * 0.97f) };
+            foreach (var pv in r2.pivots) { pv.name += " (" + id + ")"; pv.gameObject.SetActive(false); }
+            m2.SetActive(false);
+            root.SetPositionAndRotation(pos, rot);
+            EditorUtility.SetDirty(cs);
+            EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
+            rep.AppendLine($"{System.IO.Path.GetFileNameWithoutExtension(path)}: skin {id} rebuilt from {p.glb} r {rad:F3}");
+        }
+        return rep.ToString();
     }
 
     // Interior / cockpit nodes (by node or material name prefix, case-insensitive) are never seen on AI cars.
@@ -11513,12 +11564,14 @@ public static class Phase23Assets
     public static void RegisterCars(Dictionary<string, BuildScene.CarModelProfile> cars)
     {
         void Add(string key, BuildScene.CarModelProfile p) { if (!cars.ContainsKey(key)) cars[key] = p; }
-        Add("chiron", new BuildScene.CarModelProfile { id = "CHIRON", display = "Bugatti Chiron", glb = Veh + "BugattiChiron/car_bugatti_chiron.glb",
+        Add("chiron", new BuildScene.CarModelProfile { id = "CHIRON", display = "Limpopo Mopane 16", glb = Veh + "BugattiChiron/car_bugatti_chiron.glb",
             configPath = CarCfgDir + "CHIRON.asset", wheels = T("mat:Tire", "mat:Rims", "mat:Brake_rotor"),
-            aiHide = T("Steering-wheel", "Seats", "Interior"), paintSlots = T("Body"), length = 4.54f, importYaw = 90f, noToeFix = true, credit = "Free Bugatti Chiron — ALIEEEN" });
-        Add("ek9", new BuildScene.CarModelProfile { id = "EK9", display = "Honda Civic Type R (EK9)", glb = Veh + "HondaCivicEK9/car_honda_civic_ek9.glb",
-            configPath = CarCfgDir + "EK9.asset", wheels = T("node:WHEEL_"), paintSlots = null, length = 4.18f, noToeFix = true,
-            credit = "Honda Civic Type R EK9 (stylized) — marksform" });
+            hide = T("Engine_Logo"), aiHide = T("Steering-wheel", "Seats", "Interior"), paintSlots = T("Body"), length = 4.54f, importYaw = 90f, noToeFix = true, credit = "Free Bugatti Chiron — ALIEEEN" });
+        // B15 (A112): the "ek9" slot (id kept for saves) now uses the realistic F6 EG6 hatch (CC BY, rifdanzz; plate blurred,
+        // no badges) instead of the stylized low-poly EK9 (marksform; file kept in Art/Vehicles/HondaCivicEK9, unused).
+        Add("ek9", new BuildScene.CarModelProfile { id = "EK9", display = "Limpopo Dassie R", glb = Veh + "CivicEG6/car_civic_eg6.glb",
+            configPath = CarCfgDir + "EK9.asset", wheels = T("node:WHEEL_"), paintSlots = T("Car_Paint"), length = 4.07f,
+            credit = "1991 Honda Civic EG6 — rifdanzz" });
     }
 
     // Garage order (player-selectable). "gt3r" stays the default (RaceRecords.DefaultCar). Same physics for all.

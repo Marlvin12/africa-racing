@@ -1753,6 +1753,65 @@ public static class Verify
         return Result("UISound", silent.Count == 0, new Json().Add("steps", steps).Add("silent", string.Join(",", silent)).Add("plays", UISfx.PlayCount));
     }
 
+    // ---------------- B15: de-badged roster ----------------
+    // Garage car-cycle check: 8 roster cars, fictional names only (no real maker / model word), no CC BY-NC-SA 992, and
+    // SelectCar(i) shows exactly car i. The saved garage car (shared PlayerPrefs with the built app) is restored after.
+    static readonly string[] BrandWords = { "porsche", "bmw", "nissan", "skyline", "koenigsegg", "bugatti", "chiron", "honda", "civic",
+                                            "911", "930", "992", "m4", "e36", "m3", "r34", "gt-r", "one:1", "ek9", "eg6", "michelin", "bridgestone" };
+    public static async Task<string> GarageRoster()
+    {
+        RequirePlay();
+        var menu = await LoadMenu();
+        var m = new Json();
+        if (!menu || menu.carIds == null) return Result("GarageRoster", false, m, "no MainMenu roster");
+        string saved = PlayerPrefs.GetString("sunscar.car", RaceRecords.DefaultCar);
+        menu.ShowScreen(MainMenu.Screen.Garage); await WaitReal(0.3f);
+        var bad = new List<string>(); int shownOk = 0;
+        for (int i = 0; i < menu.carIds.Length; i++)
+        {
+            string n = menu.carNames[i].ToLowerInvariant();
+            foreach (var w in BrandWords) if (System.Text.RegularExpressions.Regex.IsMatch(n, "(^|[^a-z0-9])" + System.Text.RegularExpressions.Regex.Escape(w) + "($|[^a-z0-9])")) bad.Add(menu.carNames[i] + ":" + w);
+            menu.SelectCar(i); await WaitReal(0.15f);
+            int active = 0; bool mine = menu.carModels[i] && menu.carModels[i].activeSelf;
+            foreach (var go in menu.carModels) if (go && go.activeSelf) active++;
+            if (mine && active == 1 && menu.SelectedCar == menu.carIds[i] && GameSession.CarId == menu.carIds[i]) shownOk++;
+        }
+        bool no992 = !menu.carIds.Any(id => id.Contains("992")) && !menu.carNames.Any(n => n.Contains("992"));
+        int back = System.Array.IndexOf(menu.carIds, saved); menu.SelectCar(back < 0 ? 0 : back);
+        m.Add("cars", menu.carIds.Length).Add("shownOk", shownOk).Add("brandHits", bad.Count).Add("no992", no992)
+         .Add("names", string.Join(" | ", menu.carNames)).Add("restored", PlayerPrefs.GetString("sunscar.car", ""));
+        return Result("GarageRoster", menu.carIds.Length == 8 && shownOk == 8 && bad.Count == 0 && no992, m, bad.Count > 0 ? string.Join(", ", bad) : null);
+    }
+
+    // B15 close-ups: garage car i on the turntable (UI off), ShotCam at view 0 front 3/4, 1 rear 3/4, 2 side, 3 nose low,
+    // 4 cockpit (driver's eye); then `capture game_view --source camera --camera ShotCam`. Restore with GarageRoster/SelectCar.
+    public static async Task<string> GarageCarShot(int i, int view)
+    {
+        RequirePlay();
+        var menu = await LoadMenu();
+        if (menu.Current != MainMenu.Screen.Garage) { menu.ShowScreen(MainMenu.Screen.Garage); await WaitReal(0.3f); }
+        if (menu.CarIndex != i) { menu.SelectCar(i); await WaitReal(0.3f); }
+        HudCanvases(false);
+        var car = menu.carModels[i];
+        var b = new Bounds(car.transform.position, Vector3.zero);
+        foreach (var r in car.GetComponentsInChildren<Renderer>()) if (r.enabled && r.gameObject.activeInHierarchy && !(r is ParticleSystemRenderer)) b.Encapsulate(r.bounds);
+        Vector3 f = car.transform.forward; f.y = 0; f.Normalize(); Vector3 rt = Vector3.Cross(Vector3.up, f);
+        float L = Mathf.Max(b.size.x, b.size.z); Vector3 c = b.center; Vector3 eye; Vector3 look = c; float fov = 40f;
+        switch (view)
+        {
+            case 0: eye = c + (f * 0.85f + rt * 0.55f).normalized * L * 1.05f + Vector3.up * 0.55f; break;
+            case 1: eye = c + (-f * 0.85f - rt * 0.55f).normalized * L * 1.05f + Vector3.up * 0.65f; break;
+            case 2: eye = c + rt * L * 1.15f + Vector3.up * 0.15f; break;
+            case 3: eye = c + f * L * 0.62f + Vector3.up * -0.05f; look = c + f * L * 0.3f; fov = 50f; break;
+            default: eye = c + f * L * 0.02f + rt * -0.28f + Vector3.up * (b.size.y * 0.35f); look = eye + f * 2f + Vector3.down * 0.35f; fov = 70f; break;
+        }
+        var rot = Quaternion.LookRotation(look - eye);
+        ShotCam(eye.x, eye.y, eye.z, rot.eulerAngles.y, rot.eulerAngles.x, fov);
+        var sc = GameObject.Find("ShotCam").GetComponent<Camera>(); sc.depth = 50; sc.nearClipPlane = view == 4 ? 0.05f : 0.2f;
+        await WaitReal(0.25f);
+        return Result("GarageCarShot", true, new Json().Add("car", menu.carIds[i]).Add("name", menu.carNames[i]).Add("view", view));
+    }
+
     public static async Task<string> MenuShow(int screen, int paintCursor = -1)
     {
         RequirePlay();

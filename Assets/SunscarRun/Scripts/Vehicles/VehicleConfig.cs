@@ -8,7 +8,7 @@ public class VehicleConfig : ScriptableObject
 {
     [Header("Identity")]
     public string id = "GT3R";
-    public string displayName = "Porsche 992 GT3 R";
+    public string displayName = "Nyika Chui GT3";
     public string carClass = "A";
     public GameObject modelPrefab;
 
@@ -25,7 +25,7 @@ public class VehicleConfig : ScriptableObject
     public float coastBrake = 120f;         // engine braking per wheel when off throttle
 
     [Header("Engine (T03)")]
-    [Tooltip("Engine torque (N·m) by rpm: 992 GT3 R-like, ≈421 kW at 8 500 rpm before torqueScale")]
+    [Tooltip("Engine torque (N·m) by rpm: GT3 racer-like, ≈421 kW at 8 500 rpm before torqueScale")]
     public AnimationCurve torqueCurve = new AnimationCurve(
         new Keyframe(1000f, 300f), new Keyframe(3000f, 390f), new Keyframe(5000f, 445f),
         new Keyframe(6000f, 470f), new Keyframe(8500f, 473f), new Keyframe(9400f, 430f));
