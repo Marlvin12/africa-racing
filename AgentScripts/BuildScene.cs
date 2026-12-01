@@ -6460,12 +6460,21 @@ public static class BuildScene
                 var bc = go.AddComponent<BoxCollider>(); bc.center = new Vector3((westX - 1000f) / 2f, -0.5f, 0f); bc.size = new Vector3(westX + 1000f, 1f, 2200f);
                 Surf(go);
             }
-            float BankX(float z) => z > 492f ? Mathf.Min(1700f, VfTrenchX1 + (z - 492f) / 0.27f) : z < -412f ? Mathf.Min(1700f, VfTrenchX1 + (-412f - z) / 0.25f) : -1f;
+            // RW2b (A133): the upstream banks were two straight diagonals → a ragged bank: the z at which the water starts wanders
+            // 0–12 m inward (the river sheet runs 14 m under the ground there, so no gap opens)
+            float BankN(float z) => Mathf.Clamp(6f + (VfN(z / 7f + 4f, 2.2f) - 0.5f) * 14f + (VfN(z / 2.3f, 5.5f) - 0.5f) * 5f, 0f, 12f);
+            float BankX(float z)
+            {
+                if (z > 492f) { float zz = Mathf.Max(492.5f, z - BankN(z)); return Mathf.Min(1700f, VfTrenchX1 + (zz - 492f) / 0.27f); }
+                if (z < -412f) { float zz = Mathf.Min(-412.5f, z + BankN(z)); return Mathf.Min(1700f, VfTrenchX1 + (-412f - zz) / 0.25f); }
+                return -1f;
+            }
+            var bankRows = new List<Vector3>();   // RW2b: (bank x, 0, z) per ground row, for the feathered wet-bank strip
             var gv = new List<Vector3>(); var guv = new List<Vector2>(); var gt = new List<int>();
             for (float z = -1100f; z < 1100f; z += 2f)
             {
                 float zm = z + 1f; var spans = new List<(float a, float b)>();
-                if (!(zm > VfGorgeZ0 - E && zm < VfGorgeZ1 + E)) spans.Add((westX, BankX(zm)));
+                if (!(zm > VfGorgeZ0 - E && zm < VfGorgeZ1 + E)) { spans.Add((westX, BankX(zm))); if (BankX(zm) > 0f) bankRows.Add(new Vector3(BankX(zm), 0, zm)); }
                 else
                 {
                     // RW2-VF: the legs have a kinked outline, so the ground is whatever VfInLegs leaves (1 m scan along x)
@@ -6476,7 +6485,7 @@ public static class BuildScene
                         if (solid && float.IsNaN(run)) run = x;
                         if (!float.IsNaN(run) && (!solid || last)) { spans.Add((run, solid ? xe : x - 1f)); run = float.NaN; }
                     }
-                    float bx = BankX(zm); if (bx > 0f) spans.Add((VfLipX(zm) + 1.5f, bx));
+                    float bx = BankX(zm); if (bx > 0f) { spans.Add((VfLipX(zm) + 1.5f, bx)); bankRows.Add(new Vector3(bx, 0, zm)); }
                 }
                 foreach (var (a, b) in spans)
                 {
@@ -6493,20 +6502,58 @@ public static class BuildScene
             pgo.AddComponent<MeshFilter>().sharedMesh = SaveMesh(pm, "VfPlateau");
             var pr = pgo.AddComponent<MeshRenderer>(); pr.sharedMaterial = matGround; pr.shadowCastingMode = ShadowCastingMode.Off;
             pgo.AddComponent<MeshCollider>().sharedMesh = pm; Surf(pgo);
+            {   // RW2b (A133, S8): the upstream banks ended in a hard line on the water plane → a feathered wet-mud shelf: from 8 m inland
+                // (alpha 0) to the bank line (dark wet laterite, alpha ~0.85) and sloping 18 m out under the water surface (alpha 0)
+                var matBank = VfFeatherMat("VfBankFeather", Tex("VfBankFeatherTex", 64, 128, (x, y) =>
+                {
+                    float u = (x + 0.5f) / 64f, grain = VfN(x / 2.7f + 3f, y / 2.7f) * 0.6f + VfN(x / 8f, y / 8f + 5f) * 0.4f;
+                    var c = Color.Lerp(Palette.Hex("#4A3828"), Palette.Hex("#5E5034"), grain);
+                    float a = u < 0.3f ? Mathf.SmoothStep(0f, 1f, u / 0.3f) : 1f - Mathf.SmoothStep(0f, 1f, (u - 0.3f) / 0.7f);
+                    c.a = Mathf.Clamp01(a * (0.55f + grain * 0.6f)) * 0.9f; return c;
+                }));
+                foreach (int side in new[] { 1, -1 })
+                {
+                    var pts = bankRows.Where(q => q.z * side > 0f).OrderBy(q => q.z).ToList(); if (pts.Count < 3) continue;
+                    var bv = new List<Vector3>(); var buv = new List<Vector2>(); var bt = new List<int>(); float al = 0f;
+                    for (int k = 0; k < pts.Count; k++)
+                    {
+                        var tg = pts[Mathf.Min(k + 1, pts.Count - 1)] - pts[Mathf.Max(k - 1, 0)];
+                        var nrm = new Vector3(tg.z, 0, -tg.x).normalized; if (nrm.z * side > 0f) nrm = -nrm;   // toward the river
+                        if (k > 0) al += Vector3.Distance(pts[k], pts[k - 1]);
+                        bv.Add(pts[k] - nrm * 8f + Vector3.up * 0.012f); bv.Add(pts[k] + Vector3.up * 0.012f); bv.Add(pts[k] + nrm * 18f + Vector3.up * (VfRiverY + 0.08f));
+                        buv.Add(new Vector2(0f, al / 20f)); buv.Add(new Vector2(0.3f, al / 20f)); buv.Add(new Vector2(1f, al / 20f));
+                        if (k > 0) { int q0 = (k - 1) * 3, q1 = k * 3; for (int j = 0; j < 2; j++) bt.AddRange(new[] { q0 + j, q1 + j, q1 + j + 1, q0 + j, q1 + j + 1, q0 + j + 1 }); }
+                    }
+                    var bm = new Mesh { name = "VfBankFeather" + (side > 0 ? "N" : "S") }; bm.SetVertices(bv); bm.SetUVs(0, buv); bm.SetTriangles(bt, 0); bm.RecalculateNormals();
+                    if (bm.normals.Average(q => q.y) < 0) { bm.triangles = bm.triangles.Reverse().ToArray(); bm.RecalculateNormals(); }
+                    bm.RecalculateBounds();
+                    var bgo = new GameObject("River Bank Feather " + (side > 0 ? "N" : "S")); bgo.transform.SetParent(gr);
+                    bgo.AddComponent<MeshFilter>().sharedMesh = SaveMesh(bm, bm.name);
+                    var brr = bgo.AddComponent<MeshRenderer>(); brr.sharedMaterial = matBank; brr.shadowCastingMode = ShadowCastingMode.Off;
+                }
+            }
             var ff = VfQuad("Rainforest Floor", gr, new Vector3(240f, 0.008f, VfOutletZ + 1f), new Vector3(598f, 0.008f, VfOutletZ + 1f), new Vector3(598f, 0.008f, 600f), new Vector3(240f, 0.008f, 600f), new Vector2(15f, 20f), matForestFloor);
 
             var ff2 = VfQuad("Rim Floor South", gr, new Vector3(520f, 0.008f, -420f), new Vector3(600f, 0.008f, -420f), new Vector3(600f, 0.008f, -VfOutletZ - 1f), new Vector3(520f, 0.008f, -VfOutletZ - 1f), new Vector2(4f, 13f), matForestFloor);
             // RW2-VF (§7.4, S8): the two forest-floor patches were hard-edged rectangles from the air. Same footprints, but the open
             // sides wander (two noise scales, up to +-30 m, no straight run) and the gorge side follows the kinked leg rim.
+            var matForestFeather = VfFeatherMat("VfForestFeather", Tex("VfForestFeatherTex", 64, 128, (x, y) =>
+            {
+                // RW2b (A133): the plateau's olive-brown (as rendered: dry grass over laterite), bleeding inward over the floor edge
+                float u = (x + 0.5f) / 64f, g = Mathf.PerlinNoise(x / 9f + 5.3f, y / 9f + 9.1f);
+                var c = Noise(x, y, Color.Lerp(Palette.Hex("#6A5A3E"), Palette.Hex("#5A5C3A"), g), 0.10f, 7f, false);
+                float grain = VfN(x / 3.1f, y / 3.1f + 9f) * 0.6f + VfN(x / 9f + 4f, y / 9f) * 0.4f;
+                c.a = Mathf.Clamp01((1f - Mathf.SmoothStep(0.05f, 1f, u)) * (0.7f + 0.45f * grain)); return c;
+            }));
             void Blob(GameObject go, string name, float x0, float x1, float z0, float z1, float ampW, float ampFar, bool gorgeSouth, Vector2 uvMax)
             {
                 // three scales + a 2.5 m tooth so the edge is a fuzzy line from the air, never a ruled one
                 float Nz(float x, float z, float amp) => amp * ((VfN(x / 55f, z / 55f) - 0.5f) * 2f + (VfN(x / 23f + 3f, z / 23f + 11f) - 0.5f) * 0.8f + (VfN(x / 9f + 7f, z / 9f) - 0.5f) * 0.4f) + (VfN(x * 1.7f, z * 1.7f) - 0.5f) * 7f;
-                var bp = new List<Vector3>();
-                for (float x = x0; x < x1; x += 2.5f) bp.Add(new Vector3(x, 0.008f, gorgeSouth ? (x >= VfOutletX0 - 6f ? VfLegAN(x) + 1f : z0 + Nz(x, z0, ampFar) * VfS(x0, x0 + 60f, x) * (1f - VfS(VfOutletX0 - 50f, VfOutletX0 - 6f, x))) : z0 + Nz(x, z0, ampFar)));
-                for (float z = gorgeSouth ? z0 : z0 + Nz(x1, z0, ampFar); z < z1; z += 5f) bp.Add(new Vector3(x1, 0.008f, z));
-                for (float x = x1; x > x0; x -= 2.5f) bp.Add(new Vector3(x, 0.008f, gorgeSouth ? z1 + Nz(x, z1, ampFar) * (1f - VfS(x1 - 40f, x1, x)) : VfLegAS(x) - 1f));
-                for (float z = z1; z > z0; z -= 2.5f) bp.Add(new Vector3(x0 + Nz(x0, z, ampW), 0.008f, z));
+                var bp = new List<Vector3>(); var hardE = new List<bool>();   // RW2b: hardE = the gorge-rim / rim-side run (no feather there)
+                for (float x = x0; x < x1; x += 2.5f) { bp.Add(new Vector3(x, 0.008f, gorgeSouth ? (x >= VfOutletX0 - 6f ? VfLegAN(x) + 1f : z0 + Nz(x, z0, ampFar) * VfS(x0, x0 + 60f, x) * (1f - VfS(VfOutletX0 - 50f, VfOutletX0 - 6f, x))) : z0 + Nz(x, z0, ampFar))); hardE.Add(gorgeSouth); }
+                for (float z = gorgeSouth ? z0 : z0 + Nz(x1, z0, ampFar); z < z1; z += 5f) { bp.Add(new Vector3(x1, 0.008f, z)); hardE.Add(true); }
+                for (float x = x1; x > x0; x -= 2.5f) { bp.Add(new Vector3(x, 0.008f, gorgeSouth ? z1 + Nz(x, z1, ampFar) * (1f - VfS(x1 - 40f, x1, x)) : VfLegAS(x) - 1f)); hardE.Add(!gorgeSouth); }
+                for (float z = z1; z > z0; z -= 2.5f) { bp.Add(new Vector3(x0 + Nz(x0, z, ampW), 0.008f, z)); hardE.Add(false); }
                 var c = new Vector3((x0 + x1) / 2f, 0.008f, (z0 + z1) / 2f);
                 var v = new List<Vector3> { c }; v.AddRange(bp); var t = new List<int>();
                 for (int k = 0; k < bp.Count; k++) { t.Add(0); t.Add(1 + (k + 1) % bp.Count); t.Add(1 + k); }
@@ -6514,6 +6561,31 @@ public static class BuildScene
                 m.RecalculateNormals(); if (m.normals[0].y < 0) { m.triangles = m.triangles.Reverse().ToArray(); m.RecalculateNormals(); }
                 m.RecalculateTangents(); m.RecalculateBounds();
                 go.GetComponent<MeshFilter>().sharedMesh = SaveMesh(m, name);
+                // RW2b (A133, S8): the open edges still ended in a hard dark-green line on the laterite. A feather strip 14–34 m wide
+                // (noise width) runs outward from every open edge: forest-floor colour whose alpha fades out with a grainy breakup,
+                // so the canopy floor bleeds into the plateau instead of stopping at a cut line. None on the gorge-rim / east runs.
+                var fv = new List<Vector3>(); var fuv = new List<Vector2>(); var ft = new List<int>(); float along = 0f;
+                for (int k = 0; k < bp.Count; k++)
+                {
+                    Vector3 pa = bp[(k - 1 + bp.Count) % bp.Count], pb = bp[(k + 1) % bp.Count], tg = pb - pa; tg.y = 0;
+                    var nrm = new Vector3(tg.z, 0, -tg.x).normalized; if (Vector3.Dot(nrm, bp[k] - c) < 0) nrm = -nrm;
+                    float w = hardE[k] ? 0f : 16f + 26f * VfN(bp[k].x / 31f + 2f, bp[k].z / 31f);
+                    if (k > 0) along += Vector3.Distance(bp[k], bp[k - 1]);
+                    fv.Add(bp[k] + nrm * 2f + Vector3.up * 0.15f); fv.Add(bp[k] - nrm * w + Vector3.up * 0.15f);   // inward: the plateau soil bleeds over the floor edge (outward strips sank under the SceneryV2 terrain)
+                    fuv.Add(new Vector2(0f, along / 24f)); fuv.Add(new Vector2(1f, along / 24f));
+                }
+                for (int k = 0; k < bp.Count; k++)
+                {
+                    int k2 = (k + 1) % bp.Count; if (hardE[k] || hardE[k2]) continue;
+                    int a0 = k * 2, a1 = k * 2 + 1, b0 = k2 * 2, b1 = k2 * 2 + 1;
+                    ft.AddRange(new[] { a0, b0, b1, a0, b1, a1 });
+                }
+                var fm = new Mesh { name = name + "Feather" }; fm.SetVertices(fv); fm.SetUVs(0, fuv); fm.SetTriangles(ft, 0); fm.RecalculateNormals();
+                if (fm.normals.Length > 0 && fm.normals.Average(q => q.y) < 0) { fm.triangles = fm.triangles.Reverse().ToArray(); fm.RecalculateNormals(); }
+                fm.RecalculateBounds();
+                var fgo = new GameObject(go.name + " Feather"); fgo.transform.SetParent(go.transform.parent, false);
+                fgo.AddComponent<MeshFilter>().sharedMesh = SaveMesh(fm, name + "Feather");
+                var fr = fgo.AddComponent<MeshRenderer>(); fr.sharedMaterial = matForestFeather; fr.shadowCastingMode = ShadowCastingMode.Off;
             }
             Blob(ff, "VfForestFloorN", 240f, 598f, VfOutletZ + 1f, 600f, 30f, 30f, true, new Vector2(15f, 20f));
             Blob(ff2, "VfForestFloorS", 520f, 600f, -420f, -VfOutletZ - 1f, 24f, 20f, false, new Vector2(4f, 13f));
@@ -6827,9 +6899,96 @@ public static class BuildScene
         vfWallX = wall; vfRim = rim;
     }
 
+    // RW2b (A046): fynbos card atlas, painted in code (3 × 2 cells of 256 px): 0 restio green, 1 restio dry gold, 2 protea bush
+    // (grey-green leaves, pink protea heads), 3 leucadendron (olive with yellow cone bracts), 4 erica (dark green, pink bells),
+    // 5 renosterbos (grey-silver twigs). Alpha-cut, bottom edge on the ground.
+    static Texture2D FynbosAtlas()
+    {
+        const int C = 256, W = C * 3, H = C * 2; var buf = new Color[W * H];
+        var rng = new System.Random(4646); float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+        void Dot(int ox, int oy, float x, float y, float r, Color c)
+        {
+            for (int yy = Mathf.FloorToInt(y - r); yy <= Mathf.CeilToInt(y + r); yy++)
+                for (int xx = Mathf.FloorToInt(x - r); xx <= Mathf.CeilToInt(x + r); xx++)
+                {
+                    if (xx < 1 || yy < 1 || xx >= C - 1 || yy >= C - 1) continue;
+                    float d = Mathf.Sqrt((xx - x) * (xx - x) + (yy - y) * (yy - y)); if (d > r) continue;
+                    buf[(oy + yy) * W + ox + xx] = new Color(c.r, c.g, c.b, 1f);
+                }
+        }
+        void Reed(int ox, int oy, Color baseC, Color tipC, int n, float spread, float hMin, float hMax)
+        {
+            for (int k = 0; k < n; k++)
+            {
+                float x0 = C / 2f + R(-spread, spread) * R(0.3f, 1f), lean = R(-0.35f, 0.35f) + (x0 - C / 2f) / C * 0.9f, len = R(hMin, hMax) * C;
+                var bc = Color.Lerp(baseC, baseC * R(0.7f, 1.2f), 0.5f);
+                for (float t = 0; t < 1f; t += 1f / len)
+                {
+                    float x = x0 + lean * t * len + Mathf.Sin(t * 3f + k) * 2f, y = 2f + t * len;
+                    Dot(ox, oy, x, y, Mathf.Lerp(1.9f, 1.1f, t), Color.Lerp(bc, tipC, Mathf.SmoothStep(0.55f, 1f, t)));
+                }
+                if (R(0, 1) < 0.35f) Dot(ox, oy, x0 + lean * len, 2f + len, 2.6f, tipC * 0.8f);   // seed head
+            }
+        }
+        void Bush(int ox, int oy, Color leafA, Color leafB, float h, int nLeaf, float leafR)
+        {
+            for (int k = 0; k < nLeaf; k++)
+            {
+                float a = R(0f, Mathf.PI), rr = Mathf.Sqrt(R(0f, 1f));
+                float x = C / 2f + Mathf.Cos(a) * rr * C * 0.44f, y = 4f + Mathf.Sin(a) * rr * h * C;
+                Dot(ox, oy, x, y, R(leafR * 0.6f, leafR), Color.Lerp(leafA, leafB, R(0f, 1f)) * Mathf.Lerp(0.75f, 1.1f, y / (h * C)));
+            }
+            for (int k = 0; k < 14; k++) { float x = C / 2f + R(-C * 0.3f, C * 0.3f); for (float y = 2; y < 24; y += 1f) Dot(ox, oy, x + (y - 2) * R(-0.2f, 0.2f), y, 1.6f, new Color(0.24f, 0.2f, 0.15f)); }   // woody stems at the foot
+        }
+        Color G(string h) => Palette.Hex(h);
+        Reed(0, 0, G("#4F6233"), G("#8A6E3C"), 150, 46f, 0.55f, 0.95f);
+        Reed(C, 0, G("#8C7A45"), G("#6B4A2A"), 140, 50f, 0.5f, 0.9f);
+        Bush(C * 2, 0, G("#6F7E58"), G("#8C9A70"), 0.72f, 900, 7f);
+        for (int k = 0; k < 6; k++) { float x = C / 2f + R(-80f, 80f), y = R(0.45f, 0.72f) * C; Dot(C * 2, 0, x, y, R(11f, 16f), G("#D88AA2")); Dot(C * 2, 0, x, y + 3f, R(5f, 7f), G("#F2D6C8")); }   // protea heads
+        Bush(0, C, G("#5E6A34"), G("#7C8440"), 0.78f, 900, 7f);
+        for (int k = 0; k < 16; k++) { float x = C / 2f + R(-95f, 95f), y = R(0.35f, 0.78f) * C; Dot(0, C, x, y, R(6f, 9f), G("#D9C24C")); }   // leucadendron bracts
+        Bush(C, C, G("#36482C"), G("#4C5E36"), 0.6f, 1100, 5f);
+        for (int k = 0; k < 260; k++) { float a = R(0f, Mathf.PI), rr = Mathf.Sqrt(R(0.2f, 1f)); Dot(C, C, C / 2f + Mathf.Cos(a) * rr * C * 0.42f, 4f + Mathf.Sin(a) * rr * 0.6f * C, R(2f, 3.2f), G(R(0, 1) < 0.5f ? "#C25A86" : "#E08AB0")); }   // erica bells
+        Bush(C * 2, C, G("#8E9480"), G("#A9AE98"), 0.5f, 1300, 3.5f);
+        return Tex("RW2bFynbosAtlas", W, H, (x, y) => buf[y * W + x]);
+    }
+    // crossed card (3 vertical quads at 60°), 1 m wide × 1 m tall, foot at y 0, UVs on atlas cell c (3 × 2)
+    static Mesh FynCross(int c)
+    {
+        float u0 = (c % 3) / 3f, v0 = (c / 3) / 2f, du = 1f / 3f, dv = 0.5f, e = 0.004f;
+        var v = new List<Vector3>(); var uv = new List<Vector2>(); var t = new List<int>(); var n = new List<Vector3>();
+        for (int k = 0; k < 3; k++)
+        {
+            var r = Quaternion.Euler(0, k * 60f, 0); int b = v.Count;
+            v.Add(r * new Vector3(-0.5f, 0, 0)); v.Add(r * new Vector3(0.5f, 0, 0)); v.Add(r * new Vector3(0.5f, 1f, 0)); v.Add(r * new Vector3(-0.5f, 1f, 0));
+            uv.Add(new Vector2(u0 + e, v0 + e)); uv.Add(new Vector2(u0 + du - e, v0 + e)); uv.Add(new Vector2(u0 + du - e, v0 + dv - e)); uv.Add(new Vector2(u0 + e, v0 + dv - e));
+            for (int q = 0; q < 4; q++) n.Add(Vector3.up * 0.7f + r * Vector3.back * 0.3f);   // up-ish normals: lit like a canopy, not a flat board
+            t.AddRange(new[] { b, b + 2, b + 1, b, b + 3, b + 2 });
+        }
+        var m = new Mesh { name = "RW2bFynCross" + c }; m.SetVertices(v); m.SetUVs(0, uv); m.SetNormals(n.Select(x => x.normalized).ToList()); m.SetTriangles(t, 0); m.RecalculateBounds();
+        return m;
+    }
+
+    // RW2b (A133): alpha-blended, unlit-ish ground overlay (no shadow pass, no specular) for feathered VF edges
+    static Material VfFeatherMat(string name, Texture2D tex)
+    {
+        var m = Mat(name, Color.white, tex, Vector2.one, 0.05f);
+        m.SetFloat("_Surface", 1f); m.SetFloat("_Blend", 0f); m.SetFloat("_ZWrite", 0f);
+        m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha); m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+        m.SetFloat("_SrcBlendAlpha", 1f); m.SetFloat("_DstBlendAlpha", (float)BlendMode.OneMinusSrcAlpha);
+        m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); m.SetOverrideTag("RenderType", "Transparent"); m.renderQueue = 2960;
+        m.DisableKeyword("_ALPHAPREMULTIPLY_ON"); m.SetFloat("_BlendModePreserveSpecular", 0f);
+        m.SetFloat("_SpecularHighlights", 0f); m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF"); m.SetFloat("_EnvironmentReflections", 0f); m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+        m.SetShaderPassEnabled("ShadowCaster", false); EditorUtility.SetDirty(m);
+        return m;
+    }
+
     static float VfLipX(float z)
     {
         float x = VfTrenchX1 + 4f * Mathf.Sin(z / 37f + 1.3f) + 2.2f * Mathf.Sin(z / 13.7f + 0.4f);
+        // RW2b (A133, S8): from the air the lip read as a ruler line — add noses and bays at the 60–150 m scale (±9 m), which the
+        // falls wall, curtain, lip sill, river sheet, islets and scans all follow (they read VfLipX)
+        x += 6.5f * Mathf.Sin(z / 47f + 2.1f) + 3.5f * Mathf.Sin(z / 19.3f + 0.7f) * (0.5f + 0.5f * Mathf.Sin(z / 83f));
         x += 12f * VfWin(z, 452f, 488f, 6f);                                                              // Devil's Cataract: the head of the chute
         if (Mathf.Abs(z) < 62f) x += 25f * Mathf.Pow(Mathf.Max(0f, 1f - (z / 62f) * (z / 62f)), 0.6f);    // Horseshoe Falls
         float az = (z + 245f) / 27f; if (Mathf.Abs(az) < 1f) x += 15f * Mathf.Pow(1f - az * az, 0.6f);    // Armchair
@@ -8656,7 +8815,21 @@ public static class BuildScene
         var matGround = Mat("CtGround", Color.white, groundTex, Vector2.one, 0.03f);
         // B03 (A023): cast-concrete quay slabs with thin joints (the 16-px dark grid read as brown planks)
         Color quayC = Color.Lerp(Palette.CapeTown.Quay, Palette.Hex("#B9B6AE"), 0.6f) * 0.62f; quayC.a = 1f;
-        var matQuayG = Mat("CtQuayGround", Color.white, Tex("CtQuayTex", 128, 128, (x, y) => (x % 64 == 0 || y % 64 == 0) ? Color.Lerp(quayC, Palette.Shadow, 0.22f) : Noise(x, y, quayC, 0.05f, 6f, false)), Vector2.one, 0.1f);
+        // RW2b (A075): the 8 m joint grid (and the precast-WALL block detail on top of it) read as ruled lines across the whole apron.
+        // Now one 40 m tile with no joints: macro drift of the pour (two noise scales), weathered stains, rust drips and tyre/oil
+        // darkening in soft blotches; the HD detail is fine stucco grain (no block pattern).
+        var matQuayG = Mat("CtQuayGround", Color.white, Tex("CtQuayTex", 256, 256, (x, y) =>
+        {
+            float u = x / 256f, v = y / 256f;
+            float macro = Mathf.PerlinNoise(u * 3f + 11f, v * 3f + 4f) * 0.6f + Mathf.PerlinNoise(u * 7f + 2f, v * 7f + 9f) * 0.4f;
+            var c = Color.Lerp(quayC * 0.94f, quayC * 1.05f, macro); c.a = 1f;
+            float stain = Mathf.PerlinNoise(u * 11f + 5f, v * 11f + 1f); if (stain > 0.62f) c = Color.Lerp(c, quayC * 0.8f, Mathf.Clamp01((stain - 0.62f) / 0.2f) * 0.3f);
+            float oil = Mathf.PerlinNoise(u * 4.5f + 21f, v * 18f + 3f); if (oil > 0.66f) c = Color.Lerp(c, Palette.Hex("#57534C"), Mathf.Clamp01((oil - 0.66f) / 0.2f) * 0.18f);
+            float rust = Mathf.PerlinNoise(u * 26f + 7f, v * 26f); if (rust > 0.78f) c = Color.Lerp(c, Palette.Hex("#8A6A4C"), (rust - 0.78f) * 1.2f);
+            c = Noise(x, y, c, 0.04f, 6f, false);
+            float agg = ((x * 73856093 ^ y * 19349663) & 1023) / 1023f; c *= 0.93f + agg * 0.12f;   // aggregate speckle: reads as concrete, not sand
+            c.a = 1f; return c;
+        }), Vector2.one, 0.1f);
         var matCurb = Mat("CtCurb", Color.white, Tex("CtCurbTex", 2, 2, (x, y) => y == 0 ? Palette.CapeTown.BoKaapRed : Palette.CapeTown.Barrier, point: true), new Vector2(1f, 0.5f), 0.2f);
         var matStone = Mat("CtStoneWall", Color.white, Tex("CtStoneTex", 16, 8, (x, y) =>
         {
@@ -8702,7 +8875,7 @@ public static class BuildScene
             }
             G("Land", CtSeaX, 2600f, -3200f, CtSeaZ, 0f, matGround, 26f, true);
             G("Land South-West", -3200f, CtSeaX, -3200f, CtSeaSouth, 0f, matGround, 26f, true);
-            G("Quay", -120f, 640f, 320f, CtSeaZ, 0.008f, matQuayG, 16f, false);   // D10: ≥ 2 cm under the RoadGen surface
+            G("Quay", -120f, 640f, 320f, CtSeaZ, 0.008f, matQuayG, 40f, false);   // RW2b (A075): one tile = 40 m (was 16 m)   // D10: ≥ 2 cm under the RoadGen surface
             G("Atlantic North", -3200f, 2600f, CtSeaZ, 3200f, CtSeaY, matSea, 1f, false);
             G("Atlantic West", -3200f, CtSeaX, CtSeaSouth, CtSeaZ, CtSeaY, matSea, 1f, false);
             // quay / sea wall faces down to the water (visual only)
@@ -9247,6 +9420,12 @@ public static class BuildScene
             var mFa = MbdMat("CtdFynFillA", Palette.Hex("#5C6E3C"), null, 0.05f); var mFb = MbdMat("CtdFynFillB", Palette.Hex("#878A52"), null, 0.05f);
             var mFc = MbdMat("CtdFynFillC", Palette.Hex("#44563A"), null, 0.05f); var mFd = MbdMat("CtdFynFillSilver", Palette.Hex("#A3A892"), null, 0.08f);
             var mFp = MbdMat("CtdFynFillProtea", Palette.Hex("#C9788A"), null, 0.2f);
+            var mFynCard = MbdMat("RW2bFynbosCards", Color.white, FynbosAtlas(), 0.05f);
+            mFynCard.SetFloat("_AlphaClip", 1f); mFynCard.SetFloat("_Cutoff", 0.4f); mFynCard.EnableKeyword("_ALPHATEST_ON"); mFynCard.SetFloat("_Cull", 0f);
+            mFynCard.SetOverrideTag("RenderType", "TransparentCutout"); mFynCard.renderQueue = 2450; mFynCard.SetShaderPassEnabled("ShadowCaster", false);
+            mFynCard.SetFloat("_SpecularHighlights", 0f); mFynCard.EnableKeyword("_SPECULARHIGHLIGHTS_OFF"); mFynCard.SetFloat("_EnvironmentReflections", 0f); mFynCard.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+            EditorUtility.SetDirty(mFynCard);
+            var fynCross = new Mesh[6]; for (int c = 0; c < 6; c++) fynCross[c] = SaveMesh(FynCross(c), "RW2bFynCross" + c);
             int nFill = 0;
             for (float s = 0; s < L; s += FR(6.5f, 11.5f))
             {
@@ -9262,15 +9441,11 @@ public static class BuildScene
                         if (!Fits(q, sc * 0.8f + 0.3f)) continue;
                         MbBegin("Hillside", "Fynbos Fill " + (int)(s / 160f), false);
                         mbM = Matrix4x4.TRS(q, Quaternion.Euler(0, FR(0, 360), 0), Vector3.one);
-                        P(tone < 4 ? mFa : tone < 7 ? mFc : mFb, mbSphS, new Vector3(0, sc * 0.3f, 0), new Vector3(sc * 1.1f, sc * 0.8f, sc));
-                        P(tone % 2 == 0 ? mFc : mFa, mbSphS, new Vector3(sc * 0.4f, sc * 0.26f, sc * 0.1f), new Vector3(sc * 0.75f, sc * 0.66f, sc * 0.7f));
-                        P(tone == 9 ? mFd : mFb, mbSphS, new Vector3(-sc * 0.3f, sc * 0.42f, -sc * 0.2f), new Vector3(sc * 0.65f, sc * 0.75f, sc * 0.6f));
-                        for (int tf = 0; tf < 1; tf++)
-                        {
-                            var tq = Quaternion.Euler(0, tf * 160f + FR(-20, 20), 0);
-                            P(tf == 0 ? mFb : mFa, mbCone, tq * new Vector3(sc * 0.2f, sc * 0.5f, 0), new Vector3(sc * 0.42f, sc * 0.4f, sc * 0.42f), tq * Quaternion.Euler(0, 0, -FR(8f, 22f)));
-                        }
-                        if (tone == 8) P(mFp, mbSphS, new Vector3(0, sc * 0.82f, 0), Vector3.one * sc * 0.2f);   // a pink protea head now and then
+                        // RW2b (A046): the faceted sphere/cone mounds read as gumdrops → crossed alpha-cut cards from a painted fynbos
+                        // atlas: a shrub card (protea / leucadendron / erica) with a restio reed tuft in front of it, both swaying in size
+                        int shrub = tone < 3 ? 2 : tone < 6 ? 3 : tone < 8 ? 4 : 5;   // protea, leucadendron, erica, renosterbos
+                        P(mFynCard, fynCross[shrub], new Vector3(0, 0, 0), new Vector3(sc * 1.05f, sc * FR(0.7f, 0.95f), sc * 1.05f));
+                        P(mFynCard, fynCross[tone % 2], new Vector3(sc * FR(-0.35f, 0.35f), 0, sc * FR(-0.35f, 0.35f)), new Vector3(sc * 0.7f, sc * FR(0.75f, 1.05f), sc * 0.7f), Quaternion.Euler(0, FR(0, 60), 0));
                         nFill++;
                     }
                 }
@@ -12937,7 +13112,7 @@ public static class HDVisuals
             B("CtRoad", "asphalt_track", 12f, tileMul: 1.25f, lift: 2.7f),   // R-final: was a black void at 1.0
             B("CtRunOff", "asphalt_street_worn", 8f),
             D("CtGround", "grass_dry", 26f, 26f, albedo: 0.7f),
-            D("CtQuayGround", "concrete_precast", 16f, 16f),
+            D("CtQuayGround", "plaster_stucco", 40f, 40f, normal: 0.5f),   // RW2b (A075): was the precast WALL (block pattern = a grid on the apron)
             D("CtCurb", "kerb_painted_concrete", 1f, 1f, normal: 0.6f),
             DF("CtBarrier", "concrete_precast", 1f, 5f, normal: 0.5f),
             DF("CtStoneWall", "concrete_precast", 2f, 4f),
