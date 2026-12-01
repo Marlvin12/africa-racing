@@ -114,8 +114,8 @@ Material:
     - _Cull: 0
     - _DetailAlbedoMapScale: 0
     - _DetailNormalMapScale: 0
-    - _DirtH: 1.15
-    - _DirtY: -0.25
+    - _DirtH: 1
+    - _DirtY: -0.3
     - _DstBlend: 0
     - _DstBlendAlpha: 0
     - _MacroMul: 20
@@ -157,7 +157,7 @@ Material:
     - transmissionFactor: 0
     m_Colors:
     - _BaseColor: {r: 0.76892775, g: 0.67971486, b: 0.32850468, a: 1}
-    - _DirtColor: {r: 0.47843137, g: 0.36862746, b: 0.26666668, a: 1}
+    - _DirtColor: {r: 0.43137255, g: 0.32941177, b: 0.23921569, a: 1}
     - baseColorFactor: {r: 0.76892775, g: 0.67971486, b: 0.3285047, a: 1}
     - baseColorTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}
     - emissiveFactor: {r: 0, g: 0, b: 0, a: 1}
