@@ -17,6 +17,7 @@ Shader "Sunscar/Ground"
         _DetailAlbedoMapScale ("Detail albedo strength", Range(0, 2)) = 0.8
         _DetailNormalMapScale ("Detail normal strength", Range(0, 2)) = 0.8
         _MacroTile ("Macro noise tile (m)", Float) = 38
+        _MacroContrast ("Baked macro map contrast", Range(0, 1)) = 1
         _MacroVar ("Macro value variation", Range(0, 1)) = 0.22
         _DryColor ("Dry patch colour", Color) = (0.55, 0.47, 0.30, 1)
         _DryAmt ("Dry patch amount", Range(0, 1)) = 0.3
@@ -50,7 +51,7 @@ Shader "Sunscar/Ground"
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST, _DetailAlbedoMap_ST, _DetailNormalMap_ST, _Noise_ST;
                 half4 _BaseColor, _DryColor, _PatchColor, _Grade;
-                float _Tile, _Tile2Mul, _DetailAlbedoMapScale, _DetailNormalMapScale, _MacroTile, _MacroVar, _DryAmt, _PatchAmt, _Sat, _Smoothness;
+                float _Tile, _Tile2Mul, _DetailAlbedoMapScale, _DetailNormalMapScale, _MacroTile, _MacroContrast, _MacroVar, _DryAmt, _PatchAmt, _Sat, _Smoothness;
             CBUFFER_END
             struct A { float4 p : POSITION; float3 n : NORMAL; float2 uv : TEXCOORD0; };
             struct V { float4 p : SV_POSITION; float3 w : TEXCOORD0; float3 n : TEXCOORD1; float2 uv : TEXCOORD2; float fog : TEXCOORD3; };
@@ -65,6 +66,9 @@ Shader "Sunscar/Ground"
                 float3 wp = i.w; float3 n0 = normalize(i.n);
                 float2 xz = wp.xz;
                 half3 macro = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb * _BaseColor.rgb;
+                // RW1b (A072): the baked macro map's dark blotches compressed toward its low-mip mean (per track)
+                half3 macroMean = SAMPLE_TEXTURE2D_LOD(_BaseMap, sampler_BaseMap, i.uv, 6).rgb * _BaseColor.rgb;
+                macro = lerp(macroMean, macro, _MacroContrast);
 
                 // ---- macro overlay: two noise octaves in world space (38 m and ~160 m) ----
                 half4 n1 = SAMPLE_TEXTURE2D(_Noise, sampler_Noise, xz / _MacroTile);
@@ -74,7 +78,9 @@ Shader "Sunscar/Ground"
                 half lumM = dot(macro, half3(0.3, 0.59, 0.11));
                 half dry = saturate((n2.b - 0.45) * 3.0 + (n1.a - 0.5)) * _DryAmt;
                 alb = lerp(alb, _DryColor.rgb * (lumM / max(1e-3, dot(_DryColor.rgb, half3(0.3, 0.59, 0.11)))) * (0.85 + 0.3 * n1.g), dry);
-                half bare = saturate((n1.b - 0.62) * 5.0) * saturate((n2.r - 0.4) * 4.0) * _PatchAmt;
+                // RW1b (A072): soft wide-falloff bare patches from a rotated third sample (no hard-edged leopard print, no repeat)
+                half4 n3 = SAMPLE_TEXTURE2D(_Noise, sampler_Noise, mul(float2x2(0.6018, 0.7986, -0.7986, 0.6018), xz) / (_MacroTile * 1.7) + 0.61);
+                half bare = smoothstep(0.42, 0.78, (n1.b + n3.g) * 0.5) * smoothstep(0.3, 0.7, n2.r) * _PatchAmt;
                 alb = lerp(alb, _PatchColor.rgb * (0.9 + 0.2 * n1.r), bare);
 
                 // ---- detail at two scales, blended by a 30 m mask: no grid repeat ----
@@ -85,7 +91,9 @@ Shader "Sunscar/Ground"
                 half d1 = SAMPLE_TEXTURE2D(_DetailAlbedoMap, sampler_DetailAlbedoMap, u1).r;
                 half d2 = SAMPLE_TEXTURE2D(_DetailAlbedoMap, sampler_DetailAlbedoMap, u2).r;
                 half d = lerp(d1, d2, m * 0.85);
-                alb *= lerp(1.0, d * 2.0, _DetailAlbedoMapScale);
+                // RW1b (A072/A069): detail contrast fades with distance (the detail map's dark blotches printed a camo pattern from height)
+                float camD = distance(_WorldSpaceCameraPos, wp);
+                alb *= lerp(1.0, d * 2.0, _DetailAlbedoMapScale * lerp(1.0, 0.3, saturate((camD - 35.0) / 160.0)));
 
                 // ---- per-track colour script ----
                 alb *= _Grade.rgb;

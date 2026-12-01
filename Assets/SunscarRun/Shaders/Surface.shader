@@ -41,6 +41,8 @@ Shader "Sunscar/Surface"
         _DirtH ("Dirt band height (m)", Float) = 0.5
         _DirtColor ("Dirt colour", Color) = (0.36, 0.27, 0.19, 1)
         _Sat ("Saturation", Range(0, 2)) = 1
+        _CellTint ("Per-cell (panel) tint variation", Range(0, 1)) = 0
+        _CellSize ("Tint cell size (m)", Float) = 2.6
     }
     SubShader
     {
@@ -70,7 +72,7 @@ Shader "Sunscar/Surface"
                 float4 _BaseMap_ST, _BumpMap_ST, _OcclusionMap_ST, _MetallicGlossMap_ST, _DetailAlbedoMap_ST, _DetailNormalMap_ST, _Noise_ST;
                 half4 _BaseColor, _DirtColor;
                 float _BumpScale, _OcclusionStrength, _Smoothness, _UseGlossMap, _DetailAlbedoMapScale, _DetailNormalMapScale;
-                float _Triplanar, _TriTile, _MacroMul, _MacroVar, _MacroTex, _Wear, _WearOff, _WearW, _Patch, _Crack, _Oil, _Streak, _DirtY, _DirtH, _Sat;
+                float _Triplanar, _TriTile, _MacroMul, _MacroVar, _MacroTex, _Wear, _WearOff, _WearW, _Patch, _Crack, _Oil, _Streak, _DirtY, _DirtH, _Sat, _CellTint, _CellSize;
             CBUFFER_END
             struct A { float4 p : POSITION; float3 n : NORMAL; float4 t : TANGENT; float2 uv : TEXCOORD0; half4 c : COLOR; };
             struct V { float4 p : SV_POSITION; float3 w : TEXCOORD0; float3 n : TEXCOORD1; float4 t : TEXCOORD2; float2 uv : TEXCOORD3; half4 c : TEXCOORD4; float fog : TEXCOORD5; };
@@ -119,6 +121,10 @@ Shader "Sunscar/Surface"
                 half4 nz = SAMPLE_TEXTURE2D(_Noise, sampler_Noise, nUV / 23.0);
                 half4 nm = SAMPLE_TEXTURE2D(_Noise, sampler_Noise, nUV / 97.0 + 0.53);
                 alb *= 1.0 + ((nz.r - 0.5) * 0.5 + (nm.g - 0.5) * 0.8) * _MacroVar;
+                // RW1b (A083/A075): per-cell (≈ per-panel) value + warm/cool shift, so repeated panels never match
+                float2 cellId = floor(wp.xz / max(0.1, _CellSize));
+                half ch = frac(sin(dot(cellId, float2(12.9898, 78.233))) * 43758.5453), ch2 = frac(ch * 7.13 + 0.31);
+                alb *= lerp(half3(1, 1, 1), (0.8 + 0.32 * ch) * lerp(half3(1.04, 0.98, 0.9), half3(0.95, 0.98, 1.03), ch2), _CellTint);
 
                 // ---- detail (URP Lit convention: detail uv = base uv x detail ST) ----
                 float2 uvD = uvB * _DetailAlbedoMap_ST.xy + _DetailAlbedoMap_ST.zw;
