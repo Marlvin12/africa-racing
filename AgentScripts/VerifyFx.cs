@@ -163,4 +163,37 @@ public static class VerifyFx
         float gOn = nOn > 0 ? on / (float)nOn : -1, gOff = nOff > 0 ? off / (float)nOff : -1;
         return $"{{\"check\":\"FxGC\",\"pass\":{(gOn - gOff <= 64 ? "true" : "false")},\"metrics\":{{\"gcOn\":{F(gOn)},\"gcOff\":{F(gOff)},\"delta\":{F(gOn - gOff)},\"systems\":{systems},\"particles\":{particles}}}}}";
     }
+
+    // Frame time with every car's particle renderers on vs off (alternating 20-frame blocks, autopilot race running).
+    public static async Task<string> FrameAB(int frames = 400)
+    {
+        var rm = Object.FindFirstObjectByType<RaceManager>();
+        if (!rm || rm.State != RaceState.Running)
+        {
+            GameSession.Difficulty = Difficulty.Medium; rm.Restart(); await Task.Delay(400); await Wait(1.3f);
+            rm = Object.FindFirstObjectByType<RaceManager>();
+            var auto = rm.car.gameObject.AddComponent<AIDriver>();
+            auto.profile = AIDriverProfile.PlayerBrain(); auto.line = Object.FindFirstObjectByType<RacingLine>(); auto.manager = rm;
+            await Wait(0.1f); rm.StartRace();
+            while (rm.State == RaceState.Countdown) await Task.Delay(10);
+            await Wait(3f);
+        }
+        var rs = Object.FindObjectsByType<CarController>(FindObjectsSortMode.None).SelectMany(c => c.GetComponentsInChildren<ParticleSystemRenderer>()).ToList();
+        var on = new System.Collections.Generic.List<float>(); var off = new System.Collections.Generic.List<float>();
+        int last = Time.frameCount, k = 0;
+        while (on.Count + off.Count < frames)
+        {
+            await Task.Delay(1);
+            if (Time.frameCount == last) continue;
+            last = Time.frameCount;
+            bool blockOn = (k / 20) % 2 == 0; int inBlk = k % 20; k++;
+            foreach (var r in rs) r.enabled = blockOn;
+            if (inBlk < 3) continue;
+            (blockOn ? on : off).Add(Time.unscaledDeltaTime * 1000f);
+        }
+        foreach (var r in rs) r.enabled = true;
+        float P95(System.Collections.Generic.List<float> l) { var o = l.OrderBy(x => x).ToList(); return o[(int)(o.Count * 0.95f)]; }
+        int parts = Object.FindObjectsByType<ParticleSystem>(FindObjectsSortMode.None).Sum(p => p.particleCount);
+        return $"{{\"check\":\"FrameAB\",\"pass\":true,\"metrics\":{{\"meanOn\":{F(on.Average())},\"p95On\":{F(P95(on))},\"meanOff\":{F(off.Average())},\"p95Off\":{F(P95(off))},\"renderers\":{rs.Count},\"particles\":{parts},\"scene\":\"{rm.gameObject.scene.name}\"}}}}";
+    }
 }

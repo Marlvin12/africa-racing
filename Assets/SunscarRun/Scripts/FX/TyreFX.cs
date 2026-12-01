@@ -7,7 +7,7 @@ using UnityEngine;
 // B16 (A113-A115): smoke and dust use the F5 4×4 flipbook (FxRes.Smoke, soft particles): smoke white-grey with lift and
 // lateral spread on drift; the car's dust plume tinted per track/surface, larger and longer-lived with speed, raised to
 // the rear, plus a grit roost on dirt. Skid strips fade in/out over their end quads; width follows slip. Particle caps:
-// smoke 160, dust 200, grit 90 per car.
+// smoke 160, dust 150, grit 90 per car.
 [RequireComponent(typeof(CarController))]
 public class TyreFX : MonoBehaviour
 {
@@ -78,7 +78,7 @@ public class TyreFX : MonoBehaviour
         main.startSize = new ParticleSystem.MinMaxCurve(1.1f, 2.0f);
         main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
         main.gravityModifier = -0.04f;   // the plume rises off the road instead of lying on it as flat smudges
-        main.maxParticles = 200;
+        main.maxParticles = 150;
         main.startColor = Palette.WithAlpha(dustBase, 0.5f);
         var shape = d.shape; shape.shapeType = ParticleSystemShapeType.Box; var sc = shape.scale; sc.y = 0.3f; shape.scale = sc;
         var inh = d.inheritVelocity; inh.enabled = true; inh.mode = ParticleSystemInheritVelocityMode.Initial; inh.curveMultiplier = 0.55f;
@@ -95,7 +95,7 @@ public class TyreFX : MonoBehaviour
         FxRes.Flipbook(d);
         var r = d.GetComponent<ParticleSystemRenderer>();
         r.sharedMaterial = FxRes.Smoke; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; r.receiveShadows = false;
-        r.maxParticleSize = 1.2f;
+        r.maxParticleSize = 0.6f;   // overdraw cap: a puff never covers more than 60 % of the screen height
         d.Play();
         if (FxRes.Grit) grit = BuildGrit();
     }
