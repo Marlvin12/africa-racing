@@ -32,6 +32,8 @@ public class PodiumConfetti : MonoBehaviour
         canvas.GetComponent<GraphicRaycaster>().enabled = false;
         var c = canvas.gameObject.AddComponent<PodiumConfetti>();
         c.loop = loop;
+        // AddComponent ran OnEnable before loop was set, so it never subscribed: the podium burst never fired (R10).
+        if (loop && c.isActiveAndEnabled) loop.StateChanged += c.OnState;
         return c;
     }
 
