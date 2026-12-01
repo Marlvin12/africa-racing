@@ -52,6 +52,7 @@ public class SpeedBlurVolume : MonoBehaviour
         Blur = mb;
         var rp = GraphicsSettings.currentRenderPipeline;
         Supported = p.motionBlur && !(rp && !string.IsNullOrEmpty(p.blurOffOnPipeline) && rp.name.Contains(p.blurOffOnPipeline));
+        if (rp && rp.name.Contains("PC_Low")) Supported = false;   // PERF2: LOW preset has no motion blur
         volume.weight = 0f;
     }
 
