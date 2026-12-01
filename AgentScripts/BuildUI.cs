@@ -87,7 +87,10 @@ public static class BuildUI
     // Resources/UI/TrackShots/<id>.png (800x450 hero frame from behind/above the grid, rendered by an editor camera).
     static readonly string[,] Tracks = { { "mbare", "MbareStreet" }, { "savanna", "SavannaCircuit" }, { "vicfalls", "VictoriaFalls" }, { "capetown", "CapeTown" } };
 
-    public static string BakeTracks()
+    // B18a (A131): the TrackShots are now chase frames captured in Play from the current scenery (savanna d 60, mbare d 1250,
+    // vicfalls d 1900, capetown d 600; HUD off, 1600x900 -> 800x450) because an Edit-mode render misses runtime dressing.
+    // BakeTracks therefore re-bakes only the maps unless shots = true.
+    public static string BakeTracks(bool shots = false)
     {
         var log = new StringBuilder();
         Directory.CreateDirectory(Root + "/TrackMaps"); Directory.CreateDirectory(Root + "/TrackShots");
@@ -99,6 +102,7 @@ public static class BuildUI
             if (!path || path.points.Length < 2) { log.AppendLine(id + ": no TrackPath"); continue; }
             var map = MinimapView.BakeTexture(path.points, 512, out _, 10f, 18f);
             File.WriteAllBytes($"{Root}/TrackMaps/{id}.png", map.EncodeToPNG());
+            if (!shots) { log.AppendLine($"{id}: map"); continue; }
             // hero frame: 14 m behind + 6 m above the grid's lead car (the player car), looking 40 m down the road
             var rm = Object.FindFirstObjectByType<RaceManager>();
             Transform car = rm && rm.car ? rm.car.transform : null;
