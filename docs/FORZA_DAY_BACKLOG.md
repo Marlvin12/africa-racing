@@ -117,7 +117,7 @@ Covers BP **P0-1**, **P0-5**, plus WL #1 and #2.
 
 **Cap:** 120 min.
 
-### [x] F2: HUD legibility + toast discipline — DONE SHA_F2 (self: P0-4 a–d PASS, P1-5 one-toast PASS; lit ABS/TCS chip not captured; QuickWins.LapToasts TT half fails on owner TT record, pre-existing)
+### [x] F2: HUD legibility + toast discipline — DONE 58540ffd (self: P0-4 a–d PASS, P1-5 one-toast PASS; lit ABS/TCS chip not captured; QuickWins.LapToasts TT half fails on owner TT record, pre-existing)
 
 Covers BP **P0-4** and **P1-5** (the toast part), plus WL #12.
 
