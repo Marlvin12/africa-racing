@@ -88,7 +88,7 @@ Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 
 **Cap:** 90 min.
 
-### [ ] F1: Screen ownership (results + pre-race)
+### [x] F1: Screen ownership (results + pre-race) — DONE 709b3896 (self: P0-1 a–e PASS, P0-5 a–d PASS; CLEAN RACE + UNLOCKED not built: no system yet)
 
 Covers BP **P0-1**, **P0-5**, plus WL #1 and #2.
 
