@@ -7011,14 +7011,17 @@ public static class BuildScene
                 }));
                 foreach (int side in new[] { 1, -1 })
                 {
-                    var pts = bankRows.Where(q => q.z * side > 0f).OrderBy(q => q.z).ToList(); if (pts.Count < 3) continue;
+                    var pts = bankRows.Where(q => q.z * side > 0f && q.x < 1060f).OrderBy(q => q.z).ToList(); if (pts.Count < 3) continue;
                     var bv = new List<Vector3>(); var buv = new List<Vector2>(); var bt = new List<int>(); float al = 0f;
                     for (int k = 0; k < pts.Count; k++)
                     {
                         var tg = pts[Mathf.Min(k + 1, pts.Count - 1)] - pts[Mathf.Max(k - 1, 0)];
                         var nrm = new Vector3(tg.z, 0, -tg.x).normalized; if (nrm.z * side > 0f) nrm = -nrm;   // toward the river
                         if (k > 0) al += Vector3.Distance(pts[k], pts[k - 1]);
-                        bv.Add(pts[k] - nrm * 8f + Vector3.up * 0.012f); bv.Add(pts[k] + Vector3.up * 0.012f); bv.Add(pts[k] + nrm * 18f + Vector3.up * (VfRiverY + 0.08f));
+                        // F-A133: the feather is transparent (no fog), so out past the ±1 km terrain it read from S8 as a dark ruler-straight
+                        // spit across the haze to x 1700 → it narrows to nothing over x 880-1040 (the fogged ground carries the bank on)
+                        float fw = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(880f, 1040f, pts[k].x));
+                        bv.Add(pts[k] - nrm * 8f * fw + Vector3.up * 0.012f); bv.Add(pts[k] + Vector3.up * 0.012f); bv.Add(pts[k] + nrm * 18f * fw + Vector3.up * (VfRiverY + 0.08f + (1f - fw) * 0.5f));
                         buv.Add(new Vector2(0f, al / 20f)); buv.Add(new Vector2(0.3f, al / 20f)); buv.Add(new Vector2(1f, al / 20f));
                         if (k > 0) { int q0 = (k - 1) * 3, q1 = k * 3; for (int j = 0; j < 2; j++) bt.AddRange(new[] { q0 + j, q1 + j, q1 + j + 1, q0 + j, q1 + j + 1, q0 + j + 1 }); }
                     }
@@ -7161,15 +7164,11 @@ public static class BuildScene
             CliffGo("Falls Wall", fv, fuv, ft, new[] { gFalls });
             VfSheet("Lip Sill", gz, fpath.Count, 3, (i, j) => { var p = fpath[i]; float lx = VfLipX(p.z); return j == 0 ? p : j == 1 ? new Vector3(lx + 2f, p.y, p.z) : new Vector3(lx + 10f, p.y - 2.6f, p.z); },
                 (i, j) => new Vector2(fpath[i].z, j * 5f), null, null, matRimRock, true);
-            // FIX2 (A133, S8): the east end of the First Gorge was a hard dark box corner from the air → a vegetated talus slope
-            // closes it: from the rim at z ≈ −452 it falls in a curve to the pool under the last cataract, ragged at the top edge
-            VfSheet("East End Talus", gz, 7, 14, (j, i) =>
-            {
-                float u = i / 13f, t = j / 6f, x = Mathf.Lerp(VfRimX(VfGorgeZ0) - 10f, VfLipX(VfGorgeZ0) + 8f, u);
-                float z = VfGorgeZ0 - 16f + 42f * Mathf.Pow(t, 0.8f) + 5f * Mathf.Sin(x / 11f) * (1f - t) + 9f * Mathf.Sin(u * Mathf.PI) * t;
-                float y = Mathf.Lerp(1.2f, -42f, Mathf.Pow(t, 1.1f)) + 2.5f * Mathf.Sin(x / 7f + t * 4f) * t;   // into the gorge mist (fog floor hides the foot)
-                return new Vector3(x, y, z);
-            }, (j, i) => new Vector2(i * 0.35f, j * 0.35f), null, null, Mat("VfEndTalus", Palette.Hex("#7A7650"), null, Vector2.one, 0.1f), true);   // sun-dried scrub, lighter than the rim rock (the dark box corner)
+            // FIX2 (A133, S8): the east end of the First Gorge was a hard dark box corner from the air → a talus slope closes it.
+            // F-A133: R13 read that slope as a PALE flat trapezoid with straight edges → a scree slope in the gorge's own scan rock:
+            // finer grid, gullies down the fall line, boulder noise, a ragged (noise, not sine) top edge, wet moss from the spray
+            var matScree = VfScanMat("VfEndScree", null, 1f, 0.9f, false); matScree.SetFloat("_MossAmt", 0.45f); matScree.SetFloat("_Detail", 0.7f); EditorUtility.SetDirty(matScree); AssetDatabase.SaveAssetIfDirty(matScree);
+            VfSheet("East End Talus", gz, 13, 30, (j, i) => VfTalusP(i / 29f, j / 12f), (j, i) => { var p = VfTalusP(i / 29f, j / 12f); return new Vector2(p.x, p.z - p.y); }, null, null, matScree, true);
             VfScanSkin(gz, path, pn, grp, fpath, capY, log);
             log.AppendLine($"gorges: rim cliffs {cv.Count} verts along {path.Count} rim points, falls wall {fv.Count} verts; First Gorge z {VfGorgeZ0:F0}..{VfGorgeZ1:F0} closed at both ends, depth {VfGorgeDepth:F0} m, lip {VfLipY:F0} m; outlet x {VfOutletX0:F0}..rim |z| < {VfOutletZ:F0}");
 
@@ -7239,35 +7238,40 @@ public static class BuildScene
                 float z = IR(-400f, 372f); if (VfWaterAt(z) < 0.3f) continue;
                 vfIslands.Add((new Vector3(VfLipX(z) + IR(3f, 9f), VfRiverY, z), IR(5f, 12f), IR(3f, 6f), IR(0.4f, 0.9f), 3)); k++;
             }
-            var iv = new List<Vector3>(); var it = new[] { new List<int>(), new List<int>() };
-            // B18b (A133): islands were flat discs from S8 (0.6-1.5 m high, flat top to 55 % radius) → low wooded mounds: a dome
-            // profile, 3x the height on river islands (1.4x on the named ones), noisy crown, 24 segments
-            float[] rr = { 0f, 0.3f, 0.58f, 0.8f, 0.95f, 1f, 1.06f }, hh = { 1f, 0.92f, 0.7f, 0.42f, 0.16f, 0.04f, -1f };
-            for (int k = 0; k < vfIslands.Count; k++) { var e = vfIslands[k]; e.h *= e.kind == 0 ? 3f : e.kind == 3 ? 1f : 1.4f; vfIslands[k] = e; }   // dressing reads the new h
+            var iv = new List<Vector3>(); var it = new[] { new List<int>(), new List<int>(), new List<int>() };
+            // B18b (A133): islands were flat discs from S8 → domes. F-A133: R13 still read them as flat plates with dark rims (the
+            // steep under-water skirt) → low wooded mounds: teardrop outline (blunt upstream, tapered downstream, ragged edge,
+            // VfIsleR), taller (river islands 3x + 6 % of their width), a profile the tree dressing sits on (1 − 0.9 r²), and a
+            // pale reed bed instead of the dark skirt: reed tops 1.4 m above the water just inside the shore, sloping into it
+            float[] rr = { 0f, 0.3f, 0.55f, 0.75f, 0.88f, 0.97f, 1.05f, 1.12f };
+            for (int k = 0; k < vfIslands.Count; k++) { var e = vfIslands[k]; e.h = e.kind == 0 ? e.h * 3f + 0.06f * e.wid : e.kind == 3 ? e.h : e.h * 1.4f + 0.03f * e.wid; vfIslands[k] = e; }   // dressing reads the new h
             foreach (var isl in vfIslands)
             {
-                const int segs = 24; int q = iv.Count, sm = isl.kind == 3 ? 1 : 0;
+                bool islet = isl.kind == 3; int segs = islet ? 24 : 40, q = iv.Count, sm = islet ? 1 : 0;
                 iv.Add(isl.c + Vector3.up * isl.h);
                 for (int r = 1; r < rr.Length; r++)
                     for (int s = 0; s < segs; s++)
                     {
-                        float a = s * Mathf.PI * 2f / segs, wob = 0.85f + 0.3f * VfN(isl.c.x * 0.07f + s * 0.9f, isl.c.z * 0.05f + r * 0.3f);
-                        float bump = 0.8f + 0.4f * VfN(isl.c.x * 0.11f + s * 1.3f, isl.c.z * 0.09f + r * 0.7f);
-                        iv.Add(isl.c + new Vector3(Mathf.Cos(a) * isl.len / 2f * rr[r] * wob, hh[r] > 0f ? isl.h * hh[r] * (r < rr.Length - 2 ? bump : 1f) : hh[r], Mathf.Sin(a) * isl.wid / 2f * rr[r] * wob));
+                        float an = s * Mathf.PI * 2f / segs, f = islet ? 0.85f + 0.3f * VfN(isl.c.x * 0.07f + s * 0.9f, isl.c.z * 0.05f) : VfIsleR(isl.c, an);
+                        float reedW = 0.85f + 0.4f * VfN(isl.c.x * 0.1f + s * 0.7f, 5.3f), rad = r < 5 ? rr[r] : 0.88f + (rr[r] - 0.88f) * reedW;
+                        float bump = 0.85f + 0.3f * VfN(isl.c.x * 0.11f + s * 1.3f, isl.c.z * 0.09f + r * 0.7f);
+                        float y = islet ? (r < 5 ? isl.h * (1f - 0.9f * rr[r] * rr[r]) : r == 5 ? isl.h * 0.12f : r == 6 ? 0.04f : -1f)
+                                        : r < 5 ? isl.h * (1f - 0.9f * rr[r] * rr[r]) * (r > 0 && r < 4 ? bump : 1f) : r == 5 ? 0.05f * isl.h + 1.1f + 0.5f * reedW : r == 6 ? 0.45f : -0.9f;
+                        iv.Add(isl.c + new Vector3(Mathf.Cos(an) * isl.len / 2f * rad * f, y, Mathf.Sin(an) * isl.wid / 2f * rad * f));
                     }
                 for (int s = 0; s < segs; s++) it[sm].AddRange(new[] { q, q + 1 + (s + 1) % segs, q + 1 + s });
                 for (int r = 1; r < rr.Length - 1; r++)
                     for (int s = 0; s < segs; s++)
                     {
                         int a1 = q + 1 + (r - 1) * segs + s, a2 = q + 1 + (r - 1) * segs + (s + 1) % segs, b1 = a1 + segs, b2 = a2 + segs;
-                        it[sm].AddRange(new[] { a1, a2, b2, a1, b2, b1 });
+                        it[!islet && r >= 4 ? 2 : sm].AddRange(new[] { a1, a2, b2, a1, b2, b1 });
                     }
             }
-            var im = new Mesh { name = "VfIslands" }; im.SetVertices(iv); im.subMeshCount = 2; im.SetTriangles(it[0], 0); im.SetTriangles(it[1], 1); im.RecalculateNormals(); im.RecalculateBounds();
+            var im = new Mesh { name = "VfIslands" }; im.SetVertices(iv); im.subMeshCount = 3; im.SetTriangles(it[0], 0); im.SetTriangles(it[1], 1); im.SetTriangles(it[2], 2); im.RecalculateNormals(); im.RecalculateBounds();
             var igo = new GameObject("Zambezi Islands (rock)"); igo.transform.SetParent(gz);
             igo.AddComponent<MeshFilter>().sharedMesh = SaveMesh(im, "VfIslands");
             var imr = igo.AddComponent<MeshRenderer>(); imr.shadowCastingMode = ShadowCastingMode.Off;
-            imr.sharedMaterials = new[] { Mat("VfIsland", Palette.Hex("#566033"), null, Vector2.one, 0.08f), Mat("VfIslet", Palette.Hex("#A39A88"), null, Vector2.one, 0.25f) };
+            imr.sharedMaterials = new[] { Mat("VfIsland", Palette.Hex("#566033"), null, Vector2.one, 0.08f), Mat("VfIslet", Palette.Hex("#A39A88"), null, Vector2.one, 0.25f), Mat("VfReeds", Palette.Hex("#6F7536"), null, Vector2.one, 0.15f) };
             // --- the far side: a low riverine tree line along both banks and across the far reach, a faint line of hills behind ---
             Material Unlit(string name, Color c) { var m = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = name }; m.SetColor("_BaseColor", c); m.SetFloat("_Cull", 0f); return Save(m, name); }
             var matTree = Unlit("VfTreeLine", Palette.Hex("#42592F")); var matHills = Unlit("VfFarHills", Palette.Hex("#8C9CA0"));
@@ -7276,8 +7280,17 @@ public static class BuildScene
             // FIX-R12 (A133): no cross-river segment at x 1700 any more (the river now runs on into the haze); south bank separate
             var bankS = new List<Vector3>();
             for (float x = 1700f; x >= 840f; x -= 3f) bankS.Add(new Vector3(x, 0, -412f - 0.25f * (x - VfTrenchX1) - 6f));
-            VfSheet("Far Bank Tree Line S", gz, bankS.Count, 2, (i, j) => bankS[i] + Vector3.up * (j == 0 ? VfRiverY - 0.5f : 7f + 6f * VfN(i * 0.11f, 2.9f) + 3f * VfN(i * 0.47f, 5.8f)), (i, j) => new Vector2(i, j), null, null, matTree);
-            VfSheet("Far Bank Tree Line", gz, bank.Count, 2, (i, j) => bank[i] + Vector3.up * (j == 0 ? VfRiverY - 0.5f : 7f + 6f * VfN(i * 0.11f, 2.2f) + 3f * VfN(i * 0.47f, 5.1f)), (i, j) => new Vector2(i, j), null, null, matTree);
+            // F-A133: from S8 the north line read as a long straight spit with a spike at its x 1700 end → the bank meanders
+            // (±20 m, two scales), the trees stand in clumps with gaps, and the line sinks to nothing over x 1000-1300 (haze)
+            Vector3 BankP(List<Vector3> b, int i, int j, float sgn, float seed)
+            {
+                var p = b[i]; float x = p.x;
+                p.z += sgn * (40f * (VfN(x * 0.005f, seed) - 0.5f) + 12f * (VfN(x * 0.03f, seed + 3f) - 0.5f));
+                float clump = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.32f, 0.52f, VfN(x * 0.025f, seed + 7f))), fade = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1000f, 1300f, x));
+                return p + Vector3.up * (j == 0 ? VfRiverY - 0.5f : VfRiverY - 0.5f + clump * fade * (8f + 6f * VfN(i * 0.11f, seed) + 3f * VfN(i * 0.47f, seed + 2.9f)));
+            }
+            VfSheet("Far Bank Tree Line S", gz, bankS.Count, 2, (i, j) => BankP(bankS, i, j, -1f, 2.9f), (i, j) => new Vector2(i, j), null, null, matTree);
+            VfSheet("Far Bank Tree Line", gz, bank.Count, 2, (i, j) => BankP(bank, i, j, 1f, 2.2f), (i, j) => new Vector2(i, j), null, null, matTree);
             // FIX-R12 (A133): the pale far-hills strip at x 2150 read as a ribbon across the far water from S8 → dropped (the haze is the horizon)
             // VfSheet("Far Hills", gz, 60, 2, (i, j) => new Vector3(2150f + 120f * Mathf.Sin(i * 0.4f), j == 0 ? -4f : 18f + 20f * VfN(i * 0.21f, 7.7f), -1700f + i * 58f), (i, j) => new Vector2(i, j), null, null, matHills);
             log.AppendLine($"river: Zambezi above the falls y {VfRiverY} from the lip to x 1700 (banks diverging), {vfIslands.Count(x => x.kind < 3)} islands + {vfIslands.Count(x => x.kind == 3)} lip islets, far-bank tree line {bank.Count} posts, Leg A + First Gorge water at y {ry:F0}");
@@ -7393,6 +7406,23 @@ public static class BuildScene
     static float VfBump(float z, float a, float b) { if (z <= a || z >= b) return 0f; float s = Mathf.Sin(Mathf.PI * (z - a) / (b - a)); return s * s; }
     static float VfWin(float z, float a, float b, float e) => VfS(a - e, a + e, z) * (1f - VfS(b - e, b + e, z));
     static float VfN(float a, float b) => Mathf.PerlinNoise(a + 1031.7f, b + 517.3f);
+    // F-A133: the east-end scree slope (u across the gorge, t down the slope)
+    static Vector3 VfTalusP(float u, float t)
+    {
+        float x = Mathf.Lerp(VfRimX(VfGorgeZ0) - 10f, VfLipX(VfGorgeZ0) + 8f, u);
+        x += 6f * (VfN(u * 5f, t * 3f + 2.2f) - 0.5f) * Mathf.Sin(u * Mathf.PI);
+        float rag = 14f * (VfN(x * 0.07f, 3.1f) - 0.5f) + 6f * (VfN(x * 0.23f, 8.7f) - 0.5f);   // ragged top edge in plan
+        float z = VfGorgeZ0 - 16f + 42f * Mathf.Pow(t, 0.8f) + rag * (1f - t) + 9f * Mathf.Sin(u * Mathf.PI) * t;
+        float gully = Mathf.Abs(Mathf.Sin(x / 8.5f + 2.5f * VfN(x * 0.04f, t * 1.5f)));
+        float y = Mathf.Lerp(1.2f, -42f, Mathf.Pow(t, 1.1f)) - 4.5f * gully * Mathf.Sin(t * Mathf.PI) + 3.2f * (VfN(x * 0.21f, z * 0.21f) - 0.5f) * t + 1.6f * (VfN(x * 0.6f, z * 0.6f) - 0.5f) * t;
+        return new Vector3(x, y, z);
+    }
+    // F-A133: river-island outline (radial factor at angle a): blunt upstream (+x), tapered downstream, two-scale ragged edge
+    static float VfIsleR(Vector3 c, float a)
+    {
+        float down = Mathf.Max(0f, -Mathf.Cos(a));
+        return (1f - 0.38f * down * down) * (0.82f + 0.32f * VfN(c.x * 0.07f + Mathf.Cos(a) * 1.6f, c.z * 0.05f + Mathf.Sin(a) * 1.6f) + 0.14f * (VfN(c.x * 0.3f + a * 2.9f, c.z * 0.2f) - 0.5f));
+    }
 
     static float VfRimSpec(float z)
     {
@@ -8503,7 +8533,7 @@ public static class BuildScene
                 for (int k = 0; k < cnt; k++)
                 {
                     float a = Rnd(0f, Mathf.PI * 2f), rr = Mathf.Sqrt(Rnd(0f, 1f)) * 0.72f;
-                    Vector3 p = isl.c + new Vector3(Mathf.Cos(a) * isl.len / 2f * rr, isl.h * (1f - 0.9f * rr * rr) - 0.2f, Mathf.Sin(a) * isl.wid / 2f * rr);   // B18b: on the dome
+                    float fo = VfIsleR(isl.c, a); Vector3 p = isl.c + new Vector3(Mathf.Cos(a) * isl.len / 2f * rr * fo, isl.h * (1f - 0.9f * rr * rr) - 0.2f, Mathf.Sin(a) * isl.wid / 2f * rr * fo);   // B18b: on the dome; F-A133: inside the teardrop outline
                     if (p.x < VfLipX(p.z) + 7f) continue;
                     if (haveCanopy && havePalm)
                     {   // riverine palm forest: date palm clumps, waterberry, a few tall palms as exclamation marks on the skyline
@@ -13861,6 +13891,8 @@ public static class HDVisuals
             new B11Surf { mat = "VfForestFloor", macroVar = 0.5f, macroTex = 0.3f, macroMul = 8f, canopy = 0.7f, khaki = 0.5f, khakiColour = Pal("#6A5E40"), sat = 0.95f },
             // B18b (A133): islands read as flat single-colour discs → the same canopy clumps on the (now domed) islands
             new B11Surf { mat = "VfIsland", macroVar = 0.5f, canopy = 1f, sat = 0.9f },
+            // F-A133: the islands' reed beds (pale olive, broken up so the ring is not one flat band)
+            new B11Surf { mat = "VfReeds", macroVar = 0.55f, macroTex = 0.5f, macroMul = 3f, sat = 0.8f },
         },
         ["capetown"] = new[]
         {
