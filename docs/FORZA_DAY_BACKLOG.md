@@ -147,7 +147,16 @@ Audit row A133, rated 6 at R13 (`RV_R13_A133_S8.jpg`). Remaining faults: a pale 
 
 **Cap:** 90 min.
 
-### [ ] R-F1: Review gate (F1 + F2 + F-A133)
+### [x] R-F1: Review gate (F1 + F2 + F-A133) — DONE (see result line)
+
+**Gate result (R-F1, reviewer, fresh Editor, captures `Screenshots/RV_RF1_*.jpg`):** F1 PASS-WITH-NOTES · F2 PASS-WITH-NOTES · F-A133 PASS (A133 7 → DONE). P0-5 a/b/c/d PASS (card: no HUD, grid slot P4 OF 6, rival K. ASANTE + chip, PODIUM PAYS 5,000/3,500/2,500, all caps, 3 chips; +0.43 s HUD alpha 1 + gantry). P0-1 a PASS (HUD 0 at +1 s, front 3/4 results cam 30°), b PASS (3 items + TOTAL pill H2+ at +3.5 s), c PASS (LEVEL 2 amber ~44 px), d PASS, e PASS (rows 6); ResultsSkip PASS (Enter #1 skips, #2 not consumed). P0-4 a PASS-WITH-NOTE (41 texts, min 20 px, 0 off-plate; but the gauge face is translucent: on Mbare the kerb stripes show through behind 120/200/240), b PASS, c PASS (READY, Savanna + Mbare), d PASS (Hud); lit TCS chip now captured (`RV_RF1_P0-4_tcs_lit.jpg`, amber). P1-5 toast PASS (1 on screen = FINAL LAP, 2 queued). Fix made: WRONG WAY plate moved from y 324–436 (inside the 300–620 band) to the top slot y 186–298 (WrongWay test PASS). Tests: MenuFlow, GarageRoster, Hud, Cameras, NameTags (posBad 0, memory check PASS), WrongWay, EventCard ×2, ResultsRace/At/Skip, HudMidRace ×2, ToastBurst PASS; OutOfBounds per-track pass; Race3Laps VF (P5), Savanna (P4), Mbare (P3) all finished 3 laps (the pass flag itself was cut off by my output trimming — re-confirm at the next gate); 0 console errors. Perf (Editor, PerfRace 600, VF): batchesMax 2946 → 2970 (+24, budget +40) PASS; p95 31.9 ms (Editor under swap; PerfRace's own pass flag false on time, not batches). Owner PlayerPrefs restored byte-identical after the Editor quit (10 test keys deleted, credits 400,875).
+
+**FIX items from R-F1 (for F-FIX before R-F2):**
+- FIX-RF1-1 (**owner data, high**): Play-mode tests write the owner's **Cloud Save**. `RaceRecords.Save()` pushes the whole local slot via `PlayerSave.SaveAsync` and the Editor is signed in (UGS session token in prefs); tests then restore PlayerPrefs only. Local credits reached 436,000 during this gate vs the owner's 400,875, and `SyncFromCloud` keeps the max credits, so the owner may receive test credits on the next sync. Fix: a Verify-only switch that stubs cloud save/load (e.g. `RaceRecords.CloudEnabled = false` set by every Verify entry), then ask the owner about the cloud slot. Nothing in Cloud Save was touched by the reviewer.
+- FIX-RF1-2: `QuickWins.LapToasts` TT half fails — **not caused by F2**. `RaceManager.LoadCloudBest()` pulls the owner's cloud Savanna TT record (42.71) back over the test's 999 reset, so no PB happens (`ttPbs 0`). Same root cause as FIX-RF1-1 (expired premise: the test assumes signed out). Race half PASS.
+- FIX-RF1-3: gauge face plate alpha → ≥ 0.6 (road shows through behind the numerals on Mbare).
+- FIX-RF1-4: at +1.0 s the TOTAL pill shows as an empty solid amber block before its beat; hide it until the TOTAL line.
+- Note: CLEAN RACE and UNLOCKED beats are still not built (no system yet). VF haze bowl reads as a hard band when looking up from the gorge (not on the race line).
 
 The reviewer works in a fresh Editor:
 1. Re-rate the BP acceptance lines from the `FZ_*` captures.

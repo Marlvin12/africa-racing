@@ -24,7 +24,8 @@ public class WrongWayWarning : MonoBehaviour
 
     public static WrongWayWarning Create(Transform canvas, RaceManager loop, CarController car, TrackPath path)
     {
-        var plate = UIShapes.Glass(canvas, "Wrong Way", new Vector2(0.5f, 0.5f), new Vector2(0f, 160f), new Vector2(560f, 112f), 0.82f);
+        // R-F1: top slot y 186-298 (the call-out slot), clear of the y 300-620 vanishing-point band (BP P1-5).
+        var plate = UIShapes.Glass(canvas, "Wrong Way", new Vector2(0.5f, 1f), new Vector2(0f, -186f), new Vector2(560f, 112f), 0.82f);
         UIShapes.Img(plate.transform, "Rail", new Vector2(0.5f, 1f), Vector2.zero, new Vector2(560f, 4f), PaletteUI.Redline);
         var a = UIShapes.RT(plate.transform, "Label", new Vector2(0.5f, 1f), new Vector2(0f, -8f), new Vector2(540f, 70f));
         var label = UIShapes.Text(a, "WRONG WAY", UITheme.Role.H1, TextAlignmentOptions.Center, PaletteUI.Redline);
