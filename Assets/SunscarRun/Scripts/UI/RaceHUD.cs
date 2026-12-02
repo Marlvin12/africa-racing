@@ -73,6 +73,25 @@ public class RaceHUD : MonoBehaviour
     readonly string[] gapCache = new string[1000];
     float boardNext;
 
+    // ---- F1 (BP P0-1/P0-5): one owner for the race HUD. Hidden (alpha 0) on the pre-race event card and on results;
+    // shown for Countdown/Running with a 0.22 s fade per corner, 0.04 s stagger (TL, TC, TR, BR, BL). ----
+    CanvasGroup hudGroup;
+    readonly CanvasGroup[] hudCorners = new CanvasGroup[5];
+    RectTransform cornerTL, cornerTC, cornerTR, cornerBR, cornerBL;
+    bool hudShown;
+    float hudRevealAt = -10f;
+    CanvasGroup gantryGroup;
+    /// <summary>Tests: how visible the race HUD is (master alpha × the least-revealed corner), 0..1.</summary>
+    public float HudAlpha
+    {
+        get
+        {
+            if (!hudGroup) return 0f;
+            float m = 1f; foreach (var c in hudCorners) if (c) m = Mathf.Min(m, c.alpha);
+            return hudGroup.alpha * m;
+        }
+    }
+
     // ---- minimap ----
     MinimapView minimap;
     Transform hudRoot;   // the HUD canvas (the RaceHUD object may carry other children, e.g. the engine synth)
@@ -82,9 +101,19 @@ public class RaceHUD : MonoBehaviour
     readonly Image[] pods = new Image[3], podGlow = new Image[3];
     float gantryHideAt = -1f;
 
-    // ---- intro card (`panel`: Verify.RaceShot hides it by reflection) ----
+    // ---- event card (`panel`: Verify.RaceShot hides it by reflection) ----
     GameObject panel;
-    TMP_Text panelTitle, panelBody, panelHint, panelCaption;
+    RectTransform panelRt;
+    CanvasGroup panelGroup;
+    Vector2 panelHome;
+    bool introSliding;
+    TMP_Text panelTitle, panelCaption;
+    readonly TMP_Text[] colHead = new TMP_Text[3], colValue = new TMP_Text[3], colSub = new TMP_Text[3];
+    Image rivalChip;
+    /// <summary>Tests: the event card as shown ("TITLE|META|HEAD:VALUE:SUB|..."), empty when hidden.</summary>
+    public string IntroCardText => panel && panel.activeSelf
+        ? panelTitle.text + "|" + panelCaption.text + "|" + string.Join("|", System.Array.ConvertAll(new[] { 0, 1, 2 }, i => colHead[i].text + ":" + colValue[i].text + ":" + colSub[i].text))
+        : "";
 
     // ---- pause rail ----
     GameObject pauseRoot;
@@ -117,32 +146,51 @@ public class RaceHUD : MonoBehaviour
         bool tt = loop && loop.TimeTrial;
         bool race = tracker && !tt;
 
+        // F1: every race-HUD plate lives under one CanvasGroup, split per screen corner for the staggered reveal
+        var grp = UIShapes.RT(root, "Race HUD", new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+        UIShapes.Stretch(grp);
+        hudGroup = grp.gameObject.AddComponent<CanvasGroup>();
+        hudGroup.alpha = loop ? 0f : 1f; hudGroup.blocksRaycasts = false; hudGroup.interactable = false;
+        RectTransform Corner(int i, string n)
+        {
+            var rt = UIShapes.RT(grp, n, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            UIShapes.Stretch(rt);
+            var cg = hudCorners[i] = rt.gameObject.AddComponent<CanvasGroup>();
+            cg.blocksRaycasts = false; cg.interactable = false;
+            return rt;
+        }
+        cornerBL = Corner(4, "Bottom Left");   // minimap + rewind chip (drawn first: under everything)
+        cornerTL = Corner(0, "Top Left");
+        cornerTC = Corner(1, "Top Centre");
+        cornerTR = Corner(2, "Top Right");
+        cornerBR = Corner(3, "Bottom Right");
+
         // Top-centre slanted banner
-        banner = SlantBanner.Create(root, new Vector2(0.5f, 1f), new Vector2(0f, -40f),
+        banner = SlantBanner.Create(cornerTC, new Vector2(0.5f, 1f), new Vector2(0f, -40f),
             race ? new[] { "POSITION", "LAP", "TIME" } : new[] { "LAP", "TIME", "BEST" }, 200f, 84f);
         if (race) { posText = banner.Value(0); lapText = banner.Value(1); timeText = banner.Value(2); }
         else { lapText = banner.Value(0); timeText = banner.Value(1); ttBestText = banner.Value(2); ttBestText.fontSize = 36f; }
         timeText.fontSize = 40f;
 
         // Delta chip under the banner
-        var chip = UIShapes.Glass(root, "Delta Chip", new Vector2(0.5f, 1f), new Vector2(0f, -136f), new Vector2(220f, 44f), 0.8f);
+        var chip = UIShapes.Glass(cornerTC, "Delta Chip", new Vector2(0.5f, 1f), new Vector2(0f, -136f), new Vector2(220f, 44f), 0.8f);
         splitGroup = chip.gameObject.AddComponent<CanvasGroup>(); splitGroup.alpha = 0f;
         splitText = UIShapes.Text(chip.transform, "", UITheme.Role.Number, TextAlignmentOptions.Center);
         splitText.fontSize = 30f;
 
         // Top-left leaderboard (Circuit Race)
-        if (race) BuildBoard(root);
+        if (race) BuildBoard(cornerTL);
 
         // Top-right BEST / LAST plate + toasts
-        var tr = UIShapes.Glass(root, "Lap Plate", new Vector2(1f, 1f), new Vector2(-UITheme.HudGutter, -40f), new Vector2(300f, 84f), 0.72f, 0f, true);
+        var tr = UIShapes.Glass(cornerTR, "Lap Plate", new Vector2(1f, 1f), new Vector2(-UITheme.HudGutter, -40f), new Vector2(300f, 84f), 0.72f, 0f, true);
         bestText = Txt(tr.transform, "Best", new Vector2(0f, 1f), new Vector2(20f, -10f), new Vector2(270f, 34f), "BEST LAP --:--.--", UITheme.Role.H3, TextAlignmentOptions.Left);
         bestText.fontSize = 28f; bestText.characterSpacing = 1f;
         lastText = Txt(tr.transform, "Last", new Vector2(0f, 0f), new Vector2(20f, 10f), new Vector2(270f, 28f), "LAST LAP --:--.--", UITheme.Role.Caption, TextAlignmentOptions.Left, PaletteUI.TextDim);
         lastText.characterSpacing = 4f;
-        toasts[0] = Toast.Create(root, new Vector2(1f, 1f), new Vector2(-UITheme.HudGutter, -140f));
-        toasts[1] = Toast.Create(root, new Vector2(1f, 1f), new Vector2(-UITheme.HudGutter, -216f));
+        toasts[0] = Toast.Create(cornerTR, new Vector2(1f, 1f), new Vector2(-UITheme.HudGutter, -140f));
+        toasts[1] = Toast.Create(cornerTR, new Vector2(1f, 1f), new Vector2(-UITheme.HudGutter, -216f));
 
-        BuildCluster(root);
+        BuildCluster(cornerBR);
 
         // Minimap is built in Start (the racers list is final after RaceManager.Start).
 
@@ -221,6 +269,7 @@ public class RaceHUD : MonoBehaviour
     {
         var g = UIShapes.Glass(root, "Light Gantry", new Vector2(0.5f, 1f), new Vector2(0f, -150f), new Vector2(420f, 110f), 0.8f);
         gantry = g.gameObject;
+        gantryGroup = gantry.AddComponent<CanvasGroup>();
         for (int i = 0; i < pods.Length; i++)
         {
             var x = (i - 1) * 120f;
@@ -235,18 +284,27 @@ public class RaceHUD : MonoBehaviour
 
     void BuildIntroCard(Transform root)
     {
-        // B17 A125 (§8.2-A44): lower-third card (was a 960x440 block over the car): title, caption, 3 key hints, prompt.
-        // The full control list lives in the pause screen's CONTROLS panel.
-        var card = UIShapes.Glass(root, "Intro Card", new Vector2(0.5f, 0f), new Vector2(0f, 104f), new Vector2(960f, 192f), 0.72f, 0f, true);
-        panel = card.gameObject;
-        panelTitle = Txt(card.transform, "Title", new Vector2(0f, 1f), new Vector2(44f, -14f), new Vector2(880f, 64f), "", UITheme.Role.Display, TextAlignmentOptions.TopLeft);
+        // F1 (BP P0-5): the event card, a broadcast lower-third that owns the screen until GO (the race HUD is hidden behind
+        // it): track name, a meta line, then three facts: YOUR GRID SLOT · RIVAL (livery chip) · PODIUM PAYS. The controls
+        // are the key-hint chips under it; the full control list lives in the pause screen's CONTROLS panel.
+        panelHome = new Vector2(0f, 124f);
+        var card = UIShapes.Glass(root, "Intro Card", new Vector2(0.5f, 0f), panelHome, new Vector2(1280f, 262f), 0.8f, 0f, true);
+        panel = card.gameObject; panelRt = card.rectTransform;
+        panelGroup = panel.AddComponent<CanvasGroup>();
+        panelTitle = Txt(card.transform, "Title", new Vector2(0f, 1f), new Vector2(44f, -14f), new Vector2(1190f, 64f), "", UITheme.Role.Display, TextAlignmentOptions.TopLeft);
         panelTitle.enableAutoSizing = true; panelTitle.fontSizeMin = 36f; panelTitle.fontSizeMax = 58f;
-        panelCaption = Txt(card.transform, "Caption", new Vector2(0f, 1f), new Vector2(48f, -80f), new Vector2(880f, 26f), "", UITheme.Role.Caption, TextAlignmentOptions.TopLeft, PaletteUI.Amber);
-        UIShapes.FlagStripe(card.transform, new Vector2(0f, 1f), new Vector2(48f, -110f), 200f);
-        panelBody = Txt(card.transform, "Body", new Vector2(0f, 1f), new Vector2(48f, -120f), new Vector2(880f, 32f), "", UITheme.Role.Body, TextAlignmentOptions.TopLeft, PaletteUI.TextDim);
-        panelBody.textWrappingMode = TextWrappingModes.NoWrap; panelBody.fontSize = 24f;
-        panelHint = Txt(card.transform, "Hint", new Vector2(0f, 0f), new Vector2(48f, 14f), new Vector2(880f, 34f), "", UITheme.Role.H3, TextAlignmentOptions.BottomLeft);
-        panelHint.fontSize = 26f;
+        panelCaption = Txt(card.transform, "Caption", new Vector2(0f, 1f), new Vector2(48f, -82f), new Vector2(1190f, 26f), "", UITheme.Role.Caption, TextAlignmentOptions.TopLeft, PaletteUI.Amber);
+        UIShapes.FlagStripe(card.transform, new Vector2(0f, 1f), new Vector2(48f, -116f), 200f);
+        float[] x = { 48f, 388f, 868f }, w = { 300f, 440f, 380f };
+        for (int i = 0; i < 3; i++)
+        {
+            float pad = i == 1 ? 22f : 0f;   // the rival column starts after its livery chip
+            colHead[i] = Txt(card.transform, "Head " + i, new Vector2(0f, 1f), new Vector2(x[i], -134f), new Vector2(w[i], 24f), "", UITheme.Role.Caption, TextAlignmentOptions.TopLeft, PaletteUI.TextDim);
+            colValue[i] = Txt(card.transform, "Value " + i, new Vector2(0f, 1f), new Vector2(x[i] + pad, -156f), new Vector2(w[i] - pad, 56f), "", UITheme.Role.H2, TextAlignmentOptions.Left);
+            colSub[i] = Txt(card.transform, "Sub " + i, new Vector2(0f, 1f), new Vector2(x[i] + pad, -212f), new Vector2(w[i] - pad, 26f), "", UITheme.Role.Caption, TextAlignmentOptions.TopLeft, PaletteUI.TextDim);
+            if (i > 0) UIShapes.Img(card.transform, "Divider " + i, new Vector2(0f, 1f), new Vector2(x[i] - 22f, -134f), new Vector2(1f, 104f), PaletteUI.A(PaletteUI.Text, 0.14f));
+        }
+        rivalChip = UIShapes.Img(card.transform, "Rival Livery", new Vector2(0f, 1f), new Vector2(x[1], -162f), new Vector2(8f, 74f), PaletteUI.Amber, UIShapes.Rounded(), true);
         panel.SetActive(false);
     }
 
@@ -308,8 +366,8 @@ public class RaceHUD : MonoBehaviour
         var path = tracker && tracker.path ? tracker.path : FindFirstObjectByType<TrackPath>();
         if (path && path.Count > 2)
         {
-            minimap = MinimapView.Create(hudRoot, new Vector2(0f, 0f), new Vector2(UITheme.HudGutter, UITheme.HudGutter), path, 220f);
-            minimap.transform.SetSiblingIndex(1);
+            minimap = MinimapView.Create(cornerBL, new Vector2(0f, 0f), new Vector2(UITheme.HudGutter, UITheme.HudGutter), path, 220f);
+            minimap.transform.SetSiblingIndex(0);
             if (list != null)
                 foreach (var r in list)
                     if (r) minimap.AddRacer(r.transform, liveries.TryGetValue(r, out var c) ? c : PaletteUI.Text, r.isPlayer);
@@ -330,6 +388,7 @@ public class RaceHUD : MonoBehaviour
         loop.ResultsChanged += OnResultsChanged;
         loop.SplitPassed += OnSplit;
         loop.PauseSelectionChanged += OnPauseSelection;
+        loop.ResultsSkip = SkipResults;
     }
 
     void OnDisable()
@@ -343,6 +402,7 @@ public class RaceHUD : MonoBehaviour
         loop.ResultsChanged -= OnResultsChanged;
         loop.SplitPassed -= OnSplit;
         loop.PauseSelectionChanged -= OnPauseSelection;
+        if (loop.ResultsSkip == (System.Func<bool>)SkipResults) loop.ResultsSkip = null;
     }
 
     void OnDestroy() { if (nitro) nitro.Denied -= OnNitroDenied; UnhookRewind(); }
@@ -376,7 +436,7 @@ public class RaceHUD : MonoBehaviour
         rewindReadout = Txt(vig, "Readout", new Vector2(0.5f, 0.5f), new Vector2(0f, 150f), new Vector2(800f, 90f), "", UITheme.Role.Display, TextAlignmentOptions.Center, PaletteUI.SpeedArc);
 
         // "REWIND x3" chip, bottom-left above the minimap (Circuit Race only)
-        var chip = UIShapes.Glass(root, "Rewind Chip", new Vector2(0f, 0f), new Vector2(UITheme.HudGutter, UITheme.HudGutter + 236f), new Vector2(220f, 42f), 0.78f);
+        var chip = UIShapes.Glass(cornerBL, "Rewind Chip", new Vector2(0f, 0f), new Vector2(UITheme.HudGutter, UITheme.HudGutter + 236f), new Vector2(220f, 42f), 0.78f);
         rewindChipGroup = chip.gameObject.AddComponent<CanvasGroup>(); rewindChipGroup.alpha = 0f;
         rewindChipText = UIShapes.Text(chip.transform, "", UITheme.Role.H3, TextAlignmentOptions.Center);
         rewindChipText.fontSize = 24f; rewindChipText.characterSpacing = 3f;
@@ -455,11 +515,11 @@ public class RaceHUD : MonoBehaviour
                 ShowIntro();
                 break;
             case RaceState.Countdown:
-                panel.SetActive(false); PauseMenuText = "";
+                HideIntro(true); PauseMenuText = "";
                 hints.gameObject.SetActive(false);
                 break;
             case RaceState.Running:
-                panel.SetActive(false); PauseMenuText = "";
+                HideIntro(false); PauseMenuText = "";
                 hints.gameObject.SetActive(false);
                 break;
             case RaceState.Finished:
@@ -562,26 +622,98 @@ public class RaceHUD : MonoBehaviour
 
     string TrackName => loop.track ? loop.track.displayName : "Savanna Circuit";
 
-    string MedalLine()
-    {
-        var m = RaceRecords.Medals(loop.TrackId);
-        return m.Length < 3 ? "BEAT YOUR BEST" : $"GOLD {m[0]:0.0}  ·  SILVER {m[1]:0.0}  ·  BRONZE {m[2]:0.0} S";
-    }
-
     static readonly string[] DiffNames = { "EASY", "MEDIUM", "HARD" };
 
     void ShowIntro()
     {
         panel.SetActive(true);
+        introSliding = false;
+        UITween.Kill(panelRt, UITween.Ch.Pos); UITween.Kill(panelGroup, UITween.Ch.Alpha);
+        panelRt.anchoredPosition = panelHome; panelGroup.alpha = 1f;
         panelTitle.text = TrackName.ToUpperInvariant();
         int d = Mathf.Clamp((int)loop.Difficulty, 0, DiffNames.Length - 1);
-        panelCaption.text = loop.TimeTrial
-            ? $"TIME TRIAL  ·  {(loop.Unlimited ? "UNLIMITED LAPS" : loop.laps + (loop.laps == 1 ? " LAP" : " LAPS"))}  ·  {MedalLine()}"
-            : $"RACE  ·  {loop.laps} {(loop.laps == 1 ? "LAP" : "LAPS")}  ·  {DiffNames[d]}  ·  {Mathf.Max(1, loop.Racers.Count)} CARS  ·  PODIUM P1–P{loop.podiumPlaces}";
-        panelBody.text = "<color=#F2F2F2>W/S</color>  drive      <color=#F2F2F2>A/D</color>  steer      <color=#F2F2F2>SHIFT</color>  boost      <size=80%>all controls in pause (ESC)</size>";
-        panelHint.text = "PRESS  ENTER  TO RACE";
+        string laps = loop.Unlimited ? "UNLIMITED LAPS" : loop.laps + (loop.laps == 1 ? " LAP" : " LAPS");
+        int cars = Mathf.Max(1, loop.Racers.Count);
+        rivalChip.gameObject.SetActive(false);
+        for (int i = 0; i < 3; i++) colHead[i].text = colValue[i].text = colSub[i].text = "";
+        if (loop.TimeTrial)
+        {
+            panelCaption.text = $"TIME TRIAL  ·  {laps}";
+            colHead[0].text = "YOUR BEST LAP";
+            colValue[0].text = RaceManager.FormatTime(loop.BestLap);
+            colSub[0].text = loop.Medal > 0 ? RaceRecords.MedalName(loop.Medal) + " MEDAL HELD" : "THIS TRACK  ·  THIS CAR";
+            var m = RaceRecords.Medals(loop.TrackId);
+            if (m.Length >= 3)
+            {
+                colHead[1].text = "MEDAL TIMES";
+                colValue[1].text = $"{m[0]:0.0}  /  {m[1]:0.0}  /  {m[2]:0.0}";
+                colSub[1].text = "GOLD  /  SILVER  /  BRONZE  ·  SECONDS";
+            }
+            colHead[2].text = "MEDALS PAY";
+            colValue[2].text = $"{RaceManager.MedalPayout(3):N0}  /  {RaceManager.MedalPayout(2):N0}  /  {RaceManager.MedalPayout(1):N0}";
+            colValue[2].color = PaletteUI.Amber;
+            colSub[2].text = "CR  ·  FIRST TIME EACH";
+        }
+        else
+        {
+            panelCaption.text = $"RACE  ·  {laps}  ·  {DiffNames[d]}  ·  {cars} CARS  ·  PODIUM P1–P{loop.podiumPlaces}";
+            // grid slot = order along the start line's forward axis (the GridIntro order); rival = the car directly ahead
+            var grid = new List<Racer>();
+            foreach (var r in loop.Racers) if (r) grid.Add(r);
+            var start = loop.checkpoints != null && loop.checkpoints.Length > 0 ? loop.checkpoints[0].transform : null;
+            Vector3 fwd = start ? start.forward : (car ? car.transform.forward : Vector3.forward);
+            grid.Sort((a, b) => Vector3.Dot(b.transform.position, fwd).CompareTo(Vector3.Dot(a.transform.position, fwd)));   // front first
+            int slot = grid.IndexOf(loop.PlayerRacer);
+            if (slot >= 0)
+            {
+                colHead[0].text = "YOUR GRID SLOT";
+                colValue[0].text = $"P{slot + 1}<size=60%><color=#B8BEC8>  OF {grid.Count}</color></size>";
+                colSub[0].text = slot == 0 ? "POLE POSITION" : "STANDING START";
+                var rival = grid.Count > 1 ? grid[slot > 0 ? slot - 1 : 1] : null;
+                if (rival)
+                {
+                    colHead[1].text = slot > 0 ? "RIVAL  ·  AHEAD OF YOU" : "RIVAL  ·  ON YOUR TAIL";
+                    colValue[1].text = ShortName(rival.driverName);
+                    colSub[1].text = ((rival.number > 0 ? "#" + rival.number + "  ·  " : "") + (string.IsNullOrEmpty(rival.team) ? "PRIVATEER" : rival.team)).ToUpperInvariant();
+                    var paint = rival.GetComponentInChildren<CarPaint>();
+                    rivalChip.color = paint ? paint.color : PaletteUI.Amber;
+                    rivalChip.gameObject.SetActive(true);
+                }
+            }
+            if (loop.mode == RaceMode.CircuitRace)
+            {
+                var pays = new List<string>();
+                for (int p = 1; p <= Mathf.Min(3, loop.podiumPlaces); p++) pays.Add(RaceManager.PodiumPayout(loop.Difficulty, p).ToString("N0"));
+                colHead[2].text = "PODIUM PAYS";
+                colValue[2].text = string.Join("  /  ", pays);
+                colValue[2].color = PaletteUI.Amber;
+                colSub[2].text = "CR  ·  P1  /  P2  /  P3";
+            }
+        }
         hints.gameObject.SetActive(true);
-        hints.SetHints((KeyHintBar.Act.Select, "START"), (KeyHintBar.Act.Pause, "PAUSE"));
+        hints.SetHints((KeyHintBar.Act.Select, "START RACE"), (KeyHintBar.Act.Nitro, "BOOST"), (KeyHintBar.Act.Pause, "PAUSE  ·  CONTROLS"));
+    }
+
+    /// <summary>"Tendai Moyo" → "T. MOYO" (a single name stays whole).</summary>
+    static string ShortName(string n)
+    {
+        n = (n ?? "").Trim();
+        int sp = n.LastIndexOf(' ');
+        return (sp > 0 ? n.Substring(0, 1) + ". " + n.Substring(sp + 1) : n).ToUpperInvariant();
+    }
+
+    // F1: Enter → the card drops out of frame (0.22 s) while the HUD fades in behind it.
+    void HideIntro(bool slide)
+    {
+        if (!panel.activeSelf || introSliding) return;
+        if (!slide) { panel.SetActive(false); return; }
+        introSliding = true;
+        UITween.Alpha(panelGroup, 0f, UITheme.TMed, Ease.InCubic);
+        UITween.Move(panelRt, panelHome + new Vector2(0f, -320f), UITheme.TMed, Ease.InCubic, () =>
+        {
+            panel.SetActive(false); introSliding = false;
+            panelRt.anchoredPosition = panelHome; panelGroup.alpha = 1f;
+        });
     }
 
     // ================= pause =================
@@ -660,8 +792,41 @@ public class RaceHUD : MonoBehaviour
     readonly TMP_Text[,] cells = new TMP_Text[MaxRows, 6];
     readonly Image[] flChip = new Image[MaxRows];
     float resultsShownAt = -1f;
-    bool rewarded, cashDone, levelSting;
+    bool rewarded, cashDone, levelSting, resultsSkipped;
     int cashShown = -1;
+    // F1 (BP P0-1): the "Kombi rank" tally: each line item drops in like a destination board, then TOTAL (pill pulses),
+    // then the XP bar / LEVEL UP. Enter jumps to the end state (RaceManager.ResultsSkip); the next Enter = RACE AGAIN.
+    const int MaxItems = 5;
+    const float RewardsH = 520f;
+    const float ItemsStart = 0.9f, ItemGap = 0.45f, ItemIn = 0.22f, ItemCount = 0.3f, TotalCount = 0.8f, XpFill = 1.0f;
+    struct RewardItem { public string label; public int amount; public bool earned; }
+    readonly List<RewardItem> items = new List<RewardItem>();
+    readonly RectTransform[] itemRt = new RectTransform[MaxItems];
+    readonly CanvasGroup[] itemGroup = new CanvasGroup[MaxItems];
+    readonly TMP_Text[] itemLabel = new TMP_Text[MaxItems], itemValue = new TMP_Text[MaxItems];
+    readonly int[] itemShown = new int[MaxItems];
+    readonly bool[] itemCued = new bool[MaxItems];
+    Image totalPill;
+    TMP_Text totalLabel;
+    string vsLast = ""; Color vsLastColor;
+    ResultsCam resultsCam;
+    float TotalAt => ItemsStart + items.Count * ItemGap + 0.1f;
+    float XpAt => TotalAt + TotalCount + 0.25f;
+    float RevealEnd => XpAt + XpFill + 0.1f;
+    /// <summary>Tests: the staged reward lines as shown ("LABEL=VALUE", hidden ones skipped) and the reveal clock (s).</summary>
+    public string RewardItemsText
+    {
+        get
+        {
+            var parts = new List<string>();
+            for (int i = 0; i < items.Count && i < MaxItems; i++) if (itemGroup[i].alpha > 0.5f) parts.Add(itemLabel[i].text + "=" + itemValue[i].text);
+            if (totalPill && totalPill.gameObject.activeSelf && cashShown >= 0 && Time.unscaledTime - resultsShownAt >= TotalAt) parts.Add("TOTAL=" + rewardBig.text);
+            return string.Join("|", parts);
+        }
+    }
+    public float ResultsClock => resultsShownAt < 0f ? -1f : Time.unscaledTime - resultsShownAt;
+    public Camera ResultsCamera => resultsCam ? resultsCam.Camera : null;
+    public string LevelTextShown => levelText ? levelText.text : "";
     struct XpAward { public int xpGained, levelBefore, levelAfter; public float before01, after01; public int LevelUps => levelAfter - levelBefore; }
     XpAward award;
     /// <summary>The credits line on the results screen (count-up), for tests.</summary>
@@ -712,18 +877,34 @@ public class RaceHUD : MonoBehaviour
             flChip[r] = chip;
         }
 
-        // Rewards card (right)
-        var rw = UIShapes.Glass(rr, "Rewards", new Vector2(1f, 1f), new Vector2(-UITheme.Gutter, -284f), new Vector2(560f, h), 0.78f, 0f, true);
+        // Rewards card (right): line items, TOTAL pill, credits line (CreditsText), "+X vs last time", level + XP bar
+        var rw = UIShapes.Glass(rr, "Rewards", new Vector2(1f, 1f), new Vector2(-UITheme.Gutter, -284f), new Vector2(560f, RewardsH), 0.8f, 0f, true);
         rewardsRt = rw.rectTransform;
         Txt(rw.transform, "Head", new Vector2(0f, 1f), new Vector2(28f, -12f), new Vector2(500f, 26f), "REWARDS", UITheme.Role.Caption, TextAlignmentOptions.Left, PaletteUI.TextDim);
-        rewardBig = Txt(rw.transform, "Big", new Vector2(0f, 1f), new Vector2(28f, -44f), new Vector2(504f, 96f), "", UITheme.Role.Display, TextAlignmentOptions.Left, PaletteUI.Amber);
-        rewardBig.fontSize = 84f;
-        creditsText = Txt(rw.transform, "Credits", new Vector2(0f, 1f), new Vector2(28f, -146f), new Vector2(504f, 80f), "", UITheme.Role.Body, TextAlignmentOptions.TopLeft);
-        creditsText.font = UITheme.HeadingFont; creditsText.fontSize = 26f; creditsText.textWrappingMode = TextWrappingModes.Normal;
-        rewardNote = Txt(rw.transform, "Note", new Vector2(0f, 1f), new Vector2(28f, -232f), new Vector2(504f, 60f), "", UITheme.Role.Body, TextAlignmentOptions.TopLeft, PaletteUI.TextDim);
-        rewardNote.fontSize = 22f; rewardNote.textWrappingMode = TextWrappingModes.Normal;
-        levelText = Txt(rw.transform, "Level", new Vector2(0f, 0f), new Vector2(28f, 44f), new Vector2(300f, 40f), "", UITheme.Role.H2, TextAlignmentOptions.BottomLeft);
-        xpText = Txt(rw.transform, "XP", new Vector2(1f, 0f), new Vector2(-28f, 48f), new Vector2(220f, 28f), "", UITheme.Role.Caption, TextAlignmentOptions.BottomRight, PaletteUI.TextDim);
+        for (int i = 0; i < MaxItems; i++)
+        {
+            var row = UIShapes.Img(rw.transform, "Item " + i, new Vector2(0f, 1f), new Vector2(20f, -46f - i * 46f), new Vector2(520f, 40f),
+                                   PaletteUI.A(PaletteUI.GlassRaised, 0.7f), UIShapes.Rounded(), true);
+            itemRt[i] = row.rectTransform;
+            itemGroup[i] = row.gameObject.AddComponent<CanvasGroup>(); itemGroup[i].alpha = 0f;
+            UIShapes.Img(row.transform, "Tab", new Vector2(0f, 0.5f), Vector2.zero, new Vector2(4f, 40f), PaletteUI.Amber);
+            itemLabel[i] = Txt(row.transform, "Label", new Vector2(0f, 0.5f), new Vector2(18f, 0f), new Vector2(330f, 40f), "", UITheme.Role.Caption, TextAlignmentOptions.Left);
+            itemLabel[i].fontSize = 22f;
+            itemValue[i] = Txt(row.transform, "Value", new Vector2(1f, 0.5f), new Vector2(-16f, 0f), new Vector2(170f, 40f), "", UITheme.Role.H3, TextAlignmentOptions.Right, PaletteUI.Amber);
+            itemValue[i].font = UITheme.HeadingFont; itemValue[i].fontSize = 30f;
+        }
+        totalLabel = Txt(rw.transform, "Total Label", new Vector2(0f, 1f), new Vector2(28f, -300f), new Vector2(120f, 30f), "TOTAL", UITheme.Role.H3, TextAlignmentOptions.Left);
+        totalPill = UIShapes.Img(rw.transform, "Total Pill", new Vector2(1f, 1f), new Vector2(-20f, -276f), new Vector2(370f, 78f), PaletteUI.CashPill, UIShapes.Rounded(), true);
+        totalPill.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+        totalPill.rectTransform.anchoredPosition = new Vector2(-20f - 185f, -276f - 39f);
+        rewardBig = Txt(totalPill.transform, "Big", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(350f, 78f), "", UITheme.Role.Display, TextAlignmentOptions.Center, PaletteUI.TextOnLight);
+        rewardBig.fontSize = 60f;
+        creditsText = Txt(rw.transform, "Credits", new Vector2(0f, 1f), new Vector2(28f, -366f), new Vector2(504f, 28f), "", UITheme.Role.Caption, TextAlignmentOptions.TopLeft, PaletteUI.TextDim);
+        creditsText.fontSize = 22f;
+        rewardNote = Txt(rw.transform, "Vs Last", new Vector2(0f, 1f), new Vector2(28f, -398f), new Vector2(504f, 28f), "", UITheme.Role.Caption, TextAlignmentOptions.TopLeft, PaletteUI.TextDim);
+        rewardNote.fontSize = 22f;
+        levelText = Txt(rw.transform, "Level", new Vector2(0f, 0f), new Vector2(28f, 42f), new Vector2(330f, 52f), "", UITheme.Role.H2, TextAlignmentOptions.BottomLeft);
+        xpText = Txt(rw.transform, "XP", new Vector2(1f, 0f), new Vector2(-28f, 48f), new Vector2(180f, 28f), "", UITheme.Role.Caption, TextAlignmentOptions.BottomRight, PaletteUI.TextDim);
         var xpBack = UIShapes.Img(rw.transform, "XP Back", new Vector2(0f, 0f), new Vector2(28f, 24f), new Vector2(504f, 10f), PaletteUI.A(PaletteUI.Text, 0.15f), UIShapes.Rounded(), true);
         xpFill = UIShapes.Img(xpBack.transform, "XP Fill", new Vector2(0f, 0.5f), Vector2.zero, new Vector2(504f, 10f), PaletteUI.Amber, UIShapes.Rounded());
         xpFill.type = Image.Type.Filled; xpFill.fillMethod = Image.FillMethod.Horizontal; xpFill.fillAmount = 0f;
@@ -756,12 +937,14 @@ public class RaceHUD : MonoBehaviour
         if (first)
         {
             resultsShownAt = Time.unscaledTime;
-            cashShown = -1; cashDone = false; levelSting = false;
+            cashShown = -1; cashDone = false; levelSting = false; resultsSkipped = false;
             gantry.SetActive(false);
-            bigText.text = ""; subText.text = "";
+            bigText.text = ""; subText.text = ""; hintText.text = "";
             UITween.Punch(resultsTitle.transform, 1.25f, 0.35f);
             int p = loop.PlayerRacer ? loop.PlayerRacer.FinishPosition : 0;
-            if ((!loop.TimeTrial && p >= 1 && p <= loop.podiumPlaces) || loop.NewMedal) UISfx.Play(UISfx.Cue.StingPodium);
+            // WL #2: a distinct sting per podium place (the steel-drum StingPodium, a whole step lower per place)
+            if (!loop.TimeTrial && p >= 1 && p <= loop.podiumPlaces) UISfx.Play(UISfx.Cue.StingPodium, 1f, p == 1 ? 1f : p == 2 ? 0.891f : 0.794f);
+            else if (loop.NewMedal) UISfx.Play(UISfx.Cue.StingPodium);
             if (loop.NewBest) UISfx.Play(UISfx.Cue.StingRecord);
             if (!rewarded)
             {
@@ -769,8 +952,12 @@ public class RaceHUD : MonoBehaviour
                 award = new XpAward { levelBefore = PlayerLevel.Level, before01 = PlayerLevel.Progress01, xpGained = Mathf.Max(0, loop.CreditsEarned) / 10 };
                 PlayerLevel.Award(loop.CreditsEarned);
                 award.levelAfter = PlayerLevel.Level; award.after01 = PlayerLevel.Progress01;
+                VsLastTime();
             }
+            BuildRewardItems();
+            if (!resultsCam && car) resultsCam = ResultsCam.Begin(transform, car.transform);
             levelText.text = $"LEVEL {award.levelBefore}";
+            levelText.color = PaletteUI.Text;
             xpText.text = $"+{award.xpGained:N0} XP";
             xpFill.fillAmount = award.before01;
             hints.gameObject.SetActive(true);
@@ -819,6 +1006,84 @@ public class RaceHUD : MonoBehaviour
         }
     }
 
+    // WL #2: "+X vs last time", per track + mode (PlayerPrefs sunscar.lastPayout.<track>.<mode>).
+    void VsLastTime()
+    {
+        string key = $"sunscar.lastPayout.{loop.TrackId}.{loop.ModeId}";
+        bool had = PlayerPrefs.HasKey(key);
+        int prev = PlayerPrefs.GetInt(key, 0), now = Mathf.Max(0, loop.CreditsEarned);
+        PlayerPrefs.SetInt(key, now);   // saved with PlayerLevel's next Save (and on quit)
+        PlayerPrefs.Save();
+        int d = now - prev;
+        if (!had) { vsLast = "FIRST PAYOUT ON THIS TRACK"; vsLastColor = PaletteUI.TextDim; }
+        else if (d > 0) { vsLast = $"+{d:N0} CR VS LAST TIME"; vsLastColor = PaletteUI.Positive; }
+        else if (d < 0) { vsLast = $"-{-d:N0} CR VS LAST TIME"; vsLastColor = PaletteUI.Negative; }
+        else { vsLast = "SAME PAYOUT AS LAST TIME"; vsLastColor = PaletteUI.TextDim; }
+    }
+
+    // Line items from RaceManager.CreditItems: the place award splits into POSITION (base) + DIFFICULTY ×n (the
+    // multiplier's share); bonuses keep their own line; a race always lists FASTEST LAP (— when missed).
+    void BuildRewardItems()
+    {
+        items.Clear();
+        RewardItem? diff = null;
+        bool fastest = false;
+        foreach (var (why, amount) in loop.CreditItems)
+        {
+            if (!loop.TimeTrial && why.Length >= 2 && why[0] == 'P' && char.IsDigit(why[1]) && int.TryParse(why.Substring(1), out int p))
+            {
+                int b = RaceManager.PlaceBase(p);
+                items.Add(new RewardItem { label = $"POSITION  ·  P{p}", amount = b, earned = true });
+                int d = Mathf.Clamp((int)loop.Difficulty, 0, DiffNames.Length - 1);
+                diff = new RewardItem { label = $"DIFFICULTY  ×{RaceManager.DifficultyMult(loop.Difficulty):0.0#}  ·  {DiffNames[d]}", amount = amount - b, earned = true };
+                continue;
+            }
+            fastest |= why == "fastest lap";
+            items.Add(new RewardItem { label = why.ToUpperInvariant(), amount = amount, earned = true });
+        }
+        if (!loop.TimeTrial && !fastest) items.Insert(Mathf.Min(1, items.Count), new RewardItem { label = "FASTEST LAP", earned = false });
+        if (diff.HasValue) items.Add(diff.Value);
+        if (loop.TimeTrial)
+        {
+            if (!items.Exists(x => x.label == "PERSONAL BEST")) items.Add(new RewardItem { label = "PERSONAL BEST", earned = false });
+            if (!items.Exists(x => x.label.EndsWith("MEDAL"))) items.Add(new RewardItem { label = "NEW MEDAL", earned = false });
+        }
+        if (items.Count > MaxItems) items.RemoveRange(MaxItems, items.Count - MaxItems);
+        for (int i = 0; i < MaxItems; i++)
+        {
+            bool on = i < items.Count;
+            itemRt[i].gameObject.SetActive(on);
+            itemGroup[i].alpha = 0f; itemShown[i] = int.MinValue; itemCued[i] = false;
+            if (!on) continue;
+            itemLabel[i].text = items[i].label;
+            itemLabel[i].color = items[i].earned ? PaletteUI.Text : PaletteUI.TextMute;
+            itemValue[i].color = !items[i].earned ? PaletteUI.TextMute : items[i].amount < 0 ? PaletteUI.Negative : PaletteUI.Amber;
+            itemValue[i].text = "";
+        }
+        rewardBig.text = ""; creditsText.text = ""; rewardNote.text = "";
+        totalPill.transform.localScale = Vector3.one;
+        // the TOTAL block sits right under the last line item; the card shrinks to fit (level + XP stay at its foot)
+        float dy = (MaxItems - Mathf.Max(3, items.Count)) * 46f;
+        rewardsRt.sizeDelta = new Vector2(rewardsRt.sizeDelta.x, RewardsH - dy);
+        ((RectTransform)totalLabel.rectTransform.parent).anchoredPosition = new Vector2(28f, -300f + dy);   // Txt = text in a holder RT
+        totalPill.rectTransform.anchoredPosition = new Vector2(-205f, -315f + dy);
+        ((RectTransform)creditsText.rectTransform.parent).anchoredPosition = new Vector2(28f, -366f + dy);
+        ((RectTransform)rewardNote.rectTransform.parent).anchoredPosition = new Vector2(28f, -398f + dy);
+    }
+
+    /// <summary>Enter during the reveal: jump to its end state. False once the reveal is over (Enter = RACE AGAIN).</summary>
+    bool SkipResults()
+    {
+        if (!resultsPanel || !resultsPanel.activeSelf || resultsShownAt < 0f) return false;
+        if (Time.unscaledTime - resultsShownAt >= RevealEnd) return false;
+        resultsShownAt = Time.unscaledTime - RevealEnd - 0.01f;
+        resultsSkipped = true;
+        UISfx.Play(UISfx.Cue.Confirm);
+        return true;
+    }
+
+    static string Signed(int v) => v < 0 ? $"-{-v:N0}" : $"+{v:N0}";
+
     void AnimateResults()
     {
         if (!resultsPanel || !resultsPanel.activeSelf || resultsShownAt < 0f) return;
@@ -832,13 +1097,33 @@ public class RaceHUD : MonoBehaviour
             var rt = rowBg[i].rectTransform;
             rt.anchoredPosition = new Vector2(12f + (1f - e) * 120f, rt.anchoredPosition.y);
         }
-        // credits count-up (0 → earned over 1.2 s), CashTick per shown change (UISfx rate-limits to 20 Hz), CashTotal at the end
-        int earned = loop.CreditsEarned;
-        float kc = Mathf.Clamp01((t - 0.6f) / 1.2f);
-        int shown = Mathf.RoundToInt(earned * Ease.OutCubic(kc));
-        if (shown != cashShown)
+        // line items: each drops in like a rank destination board (scale-y flap + slide), then counts up with CashTick
+        for (int i = 0; i < items.Count && i < MaxItems; i++)
         {
-            if (cashShown >= 0 && shown > 0) UISfx.Play(UISfx.Cue.CashTick);
+            float ti = ItemsStart + i * ItemGap;
+            float k = Mathf.Clamp01((t - ti) / ItemIn);
+            if (k <= 0f) continue;
+            itemGroup[i].alpha = Mathf.Clamp01(k * 2f);
+            float e = Ease.OutBack(k, 1.6f);
+            itemRt[i].localScale = new Vector3(1f, Mathf.Max(0.05f, e), 1f);
+            itemRt[i].anchoredPosition = new Vector2(20f + (1f - Ease.OutCubic(k)) * 60f, itemRt[i].anchoredPosition.y);
+            if (!itemCued[i]) { itemCued[i] = true; if (!resultsSkipped) UISfx.Play(UISfx.Cue.TileSlide, 0.7f); }
+            var it = items[i];
+            int v = it.earned ? Mathf.RoundToInt(it.amount * Ease.OutCubic(Mathf.Clamp01((t - ti - 0.08f) / ItemCount))) : 0;
+            if (v != itemShown[i])
+            {
+                if (itemShown[i] != int.MinValue && v != 0 && !resultsSkipped) UISfx.Play(UISfx.Cue.CashTick, 0.6f);
+                itemShown[i] = v;
+                itemValue[i].text = !it.earned ? "—" : Signed(v);
+            }
+        }
+        // TOTAL: counts 0 → earned, CashTotal + pill pulse at the end; CreditsText keeps its "CREDITS +x CR · TOTAL y CR" format
+        int earned = loop.CreditsEarned;
+        float kc = Mathf.Clamp01((t - TotalAt) / TotalCount);
+        int shown = t < TotalAt ? -1 : Mathf.RoundToInt(earned * Ease.OutCubic(kc));
+        if (shown >= 0 && shown != cashShown)
+        {
+            if (cashShown >= 0 && shown > 0 && !resultsSkipped) UISfx.Play(UISfx.Cue.CashTick);
             cashShown = shown;
             rewardBig.text = $"+{shown:N0} CR";
             string line = $"CREDITS  +{shown:N0} CR   ·   TOTAL {loop.CreditsBefore + shown:N0} CR";
@@ -847,12 +1132,12 @@ public class RaceHUD : MonoBehaviour
         if (kc >= 1f && !cashDone)
         {
             cashDone = true;
-            if (earned > 0) { UISfx.Play(UISfx.Cue.CashTotal); UITween.Punch(rewardBig.transform, 1.12f, 0.25f); }
-            rewardNote.text = "";   // the note already rides on the credits line (CreditsText format kept for Verify)
-            if (loop.CreditsNote.Length > 0) creditsText.text += $"\n<size=22>{loop.CreditsNote}</size>";
+            if (earned > 0) UISfx.Play(UISfx.Cue.CashTotal);
+            UITween.Punch(totalPill.transform, 1.12f, 0.3f);
+            rewardNote.text = vsLast; rewardNote.color = vsLastColor;
         }
-        // XP bar: fills from the old progress, wraps on each level-up (sting + punch)
-        float kx = Mathf.Clamp01((t - 1.9f) / 1.0f);
+        // XP bar: fills from the old progress, wraps on each level-up (sting + punch, LEVEL in amber H2)
+        float kx = Mathf.Clamp01((t - XpAt) / XpFill);
         if (kx > 0f)
         {
             int ups = award.LevelUps;
@@ -865,7 +1150,7 @@ public class RaceHUD : MonoBehaviour
             if (lvl > award.levelBefore && !levelSting)
             {
                 levelSting = true;
-                levelText.text = $"LEVEL {award.levelAfter}";
+                levelText.text = $"LEVEL {award.levelAfter}  <size=60%>LEVEL UP</size>";
                 levelText.color = PaletteUI.Amber;
                 UISfx.Play(UISfx.Cue.StingLevelUp);
                 UITween.Punch(levelText.transform, 1.3f, 0.3f);
@@ -945,7 +1230,7 @@ public class RaceHUD : MonoBehaviour
         AnimateResults();
 
         if (gantryHideAt > 0f && Time.unscaledTime > gantryHideAt) { gantryHideAt = -1f; gantry.SetActive(false); }
-        if (panel.activeSelf) panelHint.alpha = 0.55f + 0.45f * (0.5f + 0.5f * Mathf.Cos(Time.unscaledTime * Mathf.PI * 2f / 1.6f));
+        UpdateHudGroup(dt);
 
         bool stuck = loop.State == RaceState.Running && loop.StuckSeconds > loop.stuckHintAfter;
         int hint = stuck ? Mathf.CeilToInt(loop.autoResetAfter - loop.StuckSeconds) : int.MinValue;
@@ -964,6 +1249,22 @@ public class RaceHUD : MonoBehaviour
     }
 
     float posFlash;
+
+    // F1: the HUD shows only while racing (Countdown / Running, pause included): hidden behind the event card and the
+    // results. On: master alpha 1, corners fade in 0.22 s each, 0.04 s apart; the gantry follows. Off: 0.22 s fade.
+    void UpdateHudGroup(float dt)
+    {
+        bool want = loop.State == RaceState.Countdown || loop.State == RaceState.Running;
+        if (want != hudShown)
+        {
+            hudShown = want;
+            if (want) { hudRevealAt = Time.unscaledTime; hudGroup.alpha = 1f; foreach (var c in hudCorners) c.alpha = 0f; }
+        }
+        if (!hudShown) { hudGroup.alpha = Mathf.MoveTowards(hudGroup.alpha, 0f, dt / UITheme.TMed); return; }
+        float t = Time.unscaledTime - hudRevealAt;
+        for (int i = 0; i < hudCorners.Length; i++) hudCorners[i].alpha = Ease.OutCubic(Mathf.Clamp01((t - i * UITheme.Stagger) / UITheme.TMed));
+        if (gantryGroup) gantryGroup.alpha = Mathf.Clamp01((t - 0.16f) / UITheme.TFast);
+    }
 
     // Writes "<mspace>m:ss.cc</mspace>" (or --:--.--) into a reused char buffer: no garbage.
     void SetTime(TMP_Text label, float t, bool small)

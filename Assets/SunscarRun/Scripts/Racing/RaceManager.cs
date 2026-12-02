@@ -69,6 +69,11 @@ public class RaceManager : MonoBehaviour
     public int CreditsEarned { get; private set; }
     public int CreditsBefore { get; private set; }
     public string CreditsNote { get; private set; } = "";
+    /// <summary>F1 (BP P0-1): every Earn() of this race in order, for the staged results reveal ("P3" = place award).</summary>
+    /// <summary>F1: the results screen's skip hook. Returns true when it consumed Enter (reveal jumped to its end state);
+    /// the next Enter takes the default action (RACE AGAIN).</summary>
+    public Func<bool> ResultsSkip;
+    public readonly List<(string why, int amount)> CreditItems = new List<(string, int)>();
     public float StuckSeconds { get; private set; }      // how long the player car has been crawling
     public float stuckHintAfter = 2f, autoResetAfter = 6f;
     public int FinishedCount { get; private set; }
@@ -242,6 +247,7 @@ public class RaceManager : MonoBehaviour
             if (SunscarInput.Down.WasPressedThisFrame() || SunscarInput.DownAlt.WasPressedThisFrame()) PauseMove(1);
         }
         if (State == RaceState.Ready && startPressed) StartRace();
+        else if (over && startPressed && !restartPressed && ResultsSkip != null && ResultsSkip()) { }   // F1: 1st Enter ends the reveal
         else if (over && (restartPressed || startPressed)) Restart();
         else if (restartPressed && Paused) Restart();
         else if (startPressed && Paused) { PauseActivate(PauseItems[Mathf.Clamp(PauseIndex, 0, PauseItems.Length - 1)]); return; }
@@ -413,9 +419,19 @@ public class RaceManager : MonoBehaviour
     bool raceLapRecord;
     float recordAtStart;
 
+    /// <summary>Place award before the difficulty multiplier (P1 5,000 · P2 3,500 · P3 2,500 · …).</summary>
+    public static int PlaceBase(int place) => PlaceCredits[Mathf.Clamp(place, 1, PlaceCredits.Length) - 1];
+    public static float DifficultyMult(Difficulty d) => d == Difficulty.Easy ? 0.75f : d == Difficulty.Hard ? 1.5f : 1f;
+    /// <summary>Credits a Circuit Race pays for finishing in <paramref name="place"/> at difficulty <paramref name="d"/>
+    /// (the pre-race event card's PODIUM PAYS line and SaveRace use the same numbers).</summary>
+    public static int PodiumPayout(Difficulty d, int place) => Mathf.RoundToInt(PlaceBase(place) * DifficultyMult(d));
+    /// <summary>Time Trial: credits for first reaching medal 1 bronze · 2 silver · 3 gold.</summary>
+    public static int MedalPayout(int medal) => MedalCredits[Mathf.Clamp(medal, 0, MedalCredits.Length - 1)];
+
     void Earn(int amount, string why)
     {
         if (amount <= 0) return;
+        CreditItems.Add((why, amount));
         CreditsEarned += amount;
         RaceRecords.AddCredits(amount);
         CreditsNote += (CreditsNote.Length > 0 ? "  ·  " : "") + $"{why} +{amount:N0}";
@@ -474,9 +490,8 @@ public class RaceManager : MonoBehaviour
     {
         var rec = RaceRecords.GetOrAdd(TrackId, ModeId, GameSession.CarId);
         if (BestRace > 0f && (rec.bestRace <= 0f || BestRace < rec.bestRace)) rec.bestRace = BestRace;
-        float mult = Difficulty == Difficulty.Easy ? 0.75f : Difficulty == Difficulty.Hard ? 1.5f : 1f;
         int p = Mathf.Clamp(PlayerRacer.FinishPosition, 1, PlaceCredits.Length);
-        Earn(Mathf.RoundToInt(PlaceCredits[p - 1] * mult), $"P{p}");
+        Earn(PodiumPayout(Difficulty, p), $"P{p}");
         float fastest = float.MaxValue;
         foreach (var r in racers) if (r && r.Laps.BestLap > 0f) fastest = Mathf.Min(fastest, r.Laps.BestLap);
         if (PlayerLaps.BestLap > 0f && PlayerLaps.BestLap <= fastest) Earn(500, "fastest lap");

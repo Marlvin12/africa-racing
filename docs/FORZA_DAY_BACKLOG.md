@@ -33,7 +33,10 @@ These are the same as the overnight and day runs, plus the lessons from Dec 1.
 **The owner's app**
 - If `pgrep -x "Sunscar Run"` finds it running, the owner is playing. Pause all Play and builds, and never quit the app.
 
-**Disk**
+**Disk** (owner rule, Dec 2)
+- A watcher runs every 3 min: below 5 GB it cleans caches itself; if still below 2.5 GB it creates `~/Desktop/Code/africa_racing/.DISK_PAUSE`. **Before any Unity step (Play, build, perf, BuildScene) check for that file; if it exists, stop and report.**
+- After every app build, delete `Library/Bee` and `Library/PlayerDataCache`.
+- Screenshots are JPG, never PNG.
 - Below 5 GB free: run `bash AgentScripts/disk_guardian.sh`.
 - Below 3 GB: commit and hold for an Editor restart.
 - Below 2 GB: no Unity work.
@@ -62,7 +65,14 @@ Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
 
 ## Queue
 
-### [ ] FZ-PREP: Unity-free staging (runs in parallel with F1, no Editor)
+### [x] FZ-PREP: Unity-free staging (DONE ~06:40 Dec 2; 6 files + 58 headless checks in AgentScripts/Staging/Forza, `zsh check.sh`)
+
+**Notes for builders (from FZ-PREP):**
+- F5: all 8 cars share GT3R physics → use `CarRating.ComputeSpec` with the menu specs (ratings: gt3r A 653, m4gt3 A 658, p930 C 422, r34 B 439, e36 C 413, one1 S 914, chiron S 859, ek9 D 253).
+- F5: Hard pays ×1.5, so the label is "+50 %", not the plan's "+20 %". Assist bonuses: ABS/TCS off +5 % each, stability low +5 %/off +10 %, manual +10 %, Pro limited rewind +10 % (Pro total +40 %).
+- F3: Barlow has no ▲▼◆ → use a fallback font or chevron icons. The braking-line toggle reuses the existing assist setting.
+- F2: keep setting `RaceHUD.LastToast` when a toast is pushed.
+- F7: `ChainReadout.Bind(DriftScoring)` replaces DriftHUD's combo box and popups.
 
 **Goal:** write the C# skeletons for F3 and F5 in `AgentScripts/Staging/Forza/`, so those batches start from compiled code.
 
