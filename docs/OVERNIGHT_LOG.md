@@ -1,13 +1,14 @@
 # Campaign summary — Dec 1
 
-**The game is built and ready to play:** `open Builds/SunscarRun.app` (2,048.5 MB, built 12:16 CST from HEAD db915b69 plus docs; 5 scenes, 0 build errors). Window 1920×1080, fullscreen from Settings; controls as in the Day summary below. **Local progress is reset:** 0 credits, level 1, no records, no ghosts, no bought paints, default car and paint, 3 laps; settings untouched. **Cloud Save was not touched** (see owner decisions).
+**The game is built and ready to play:** `open Builds/SunscarRun.app` (2,056.3 MB, rebuilt 19:31 CST by the R13 mini-gate from HEAD 3e5693d6 = FIX2; 5 scenes, 0 build errors; replaces the FINAL app df8176dd). Window 1920×1080, fullscreen from Settings; controls as in the Day summary below. **Local progress = the owner's own play since the 12:2x reset** (records on all 4 tracks, 400,875 credits); R13 snapshot-restored it around every test and the re-export is identical. **Cloud Save was not touched** (see owner decisions).
 
 ## Final totals
-- **147 DONE = 131 of 133 A-rows + 16 P/W rows.**
-- **Two rows stay below 7 (TODO, not fixed: campaign deadline):**
-  - **A089 pedestrians, 6** (`Screenshots/FN_A089_peds_side.jpg`): the luggage sacks read as striped pillows, one pink shirt still has brown blotches, and there are only 3 scanned bodies, so poses repeat in one frame.
-  - **A133 Victoria Falls aerial (S8), 6** (`Screenshots/FN_A133_S8.jpg`): from 420 m up, the river plane ends in a straight edge, the spray plume is flat cards and the east gorge end is a hard corner. This view is never seen from the race line, where the falls pass (VF-03, VF-04).
-- Gated this pass: A127 7 and A128 7 (borderline), both DONE (`FN_A128_flats_close.jpg`, `FINAL_MB-08.jpg`).
+- **148 DONE = 132 of 133 A-rows + 16 P/W rows** (after the R13 mini-gate, 19:4x).
+- **R13 gated FIX2:** A089 pedestrians **7 (borderline), DONE** (`Screenshots/RV_R13_A089_peds_side.jpg`, same angle as `FN_A089_peds_side.jpg`): plain woven bales instead of striped pillows, flat shirt colours with no blotches, no repeated pose in a frame; weak: crowd bodies lower-poly than the scans, a foot sinks into a bag.
+- **One row stays below 7 (TODO, not fixed: campaign over):**
+  - **A133 Victoria Falls aerial (S8), 6** (`Screenshots/RV_R13_A133_S8.jpg`): the river now melts into the haze and the plume reads as soft volume, but the east gorge end is a pale flat wedge with straight edges, the islands are flat plates, and a thin straight spit sits in the haze. This view is never seen from the race line, where the falls pass (VF-03, VF-04).
+- No regressions at S4, S6 or chase on any track (`RV_R13_*_chase_*.jpg`).
+- Gated in FINAL: A127 7 and A128 7 (borderline), both DONE (`FN_A128_flats_close.jpg`, `FINAL_MB-08.jpg`).
 - §9 final checklist: **65 of 65 shots** captured (`Screenshots/FINAL_<id>.jpg`).
   - Verdicts: 48 pass, 14 partial, 3 fail.
   - The 3 fails are the high aerials: MB-11, SV-07 and VF-08.
@@ -53,17 +54,20 @@
   - Minimap and 3-letter name tags; menu previews show the current scenery.
   - Captures: `FINAL_UI-02.jpg`, `FINAL_UI-05.jpg`.
 
-## Perf (final player build, Medium preset, AC power, `-perfTag FINAL`, 35 s per track)
+## Perf (R13 player build, Medium preset, AC power, Editor closed, `-perfTag R13`, 35 s per track)
 | Track | avg fps | p95 frame | p99 | hitches > 25 ms | GPU p95 |
 |---|---|---|---|---|---|
-| Victoria Falls | 60.0 | 16.7 ms | 17.5 ms | 1 (max 33.4 ms, none > 33.4) | 14.8 ms |
-| Mbare | 60.0 | 16.7 ms | 17.4 ms | 0 | 14.1 ms |
-| Cape Town | 60.0 | 16.7 ms | 17.0 ms | 0 | 14.6 ms |
-| Savanna | 60.0 | 16.7 ms | 17.4 ms | 0 | 14.6 ms |
+| Victoria Falls | 60.0 | 16.7 ms | 17.6 ms | 1 (max 33.3 ms) | 14.0 ms |
+| Mbare | 60.0 | 16.7 ms | 17.4 ms | 0 | 14.6 ms |
+| Cape Town | 59.9 | 16.7 ms | 17.5 ms | 5 (1 > 33 ms, max 34.4 ms) | 13.5 ms |
+| Savanna | 60.0 | 16.7 ms | 17.4 ms | 1 (max 33.4 ms) | 14.2 ms |
 
-The perf run did not change PlayerPrefs (re-checked afterwards).
+FINAL build for comparison: 60.0 fps on all four, p95 16.7 ms, hitches 1/0/0/0. The perf run did not change PlayerPrefs (re-checked afterwards).
 
-## Tests (fresh Editor, HEAD db915b69)
+## Tests
+- **R13 (fresh Editor, HEAD 3e5693d6):** Race3Laps `[420,2,3]` Savanna PASS (P3 132.7 s), Cape Town PASS (P2 335.9 s), 0 resets, 0 progress faults (FIX2 passed Mbare + VF); Hud PASS; MenuFlow PASS (fresh MainMenu, pointer parked); console 0 errors.
+
+**FINAL (fresh Editor, HEAD db915b69):**
 - **Race3Laps `[420,2,3]`: 4/4 PASS.**
 
   | Track | Player finish | Time |
@@ -87,14 +91,13 @@ The perf run did not change PlayerPrefs (re-checked afterwards).
 - **Physics test caveat:** a physics run straight after the screenshot session failed 4 of 11. The rerun on a fresh session passed. This points to test state; game code has not changed since R12.
 
 ## Known issues
-- A089 and A133, as above.
+- A133, as above (A089 passed at R13).
 - High aerial views are washed out by haze (MB-11, SV-07).
 - The VF and CT sea/river planes show hard edges from altitude (VF-08, CT-07).
 - Fynbos cross-cards show their planes at 5 m (CT-10).
 - One Bo-Kaap house side has no door (CT-09).
 - The Mbare grandstand back tiers are cards.
 - Scrape sparks are faint in stills.
-- Only 3 pedestrian bodies.
 - App size is 2.0 GB (the < 600 MB goal from the B18 rider was not met).
 - The Victoria Falls perf run had one 33 ms frame in 35 s.
 
@@ -647,3 +650,6 @@ Owner's ask: plan the game from docs/GDD_SunscarRun.md with agents, then build a
 - 18:50 Dec 1 — Campaign heartbeat: owner playing; FIX2 paused. 100%; charged; disk 4.1Gi.
 - 19:03 Dec 1 — owner done playing (perf.log: Mbare/VF on High 85–90 fps, CT/Mbare on Low 60 fps, one 133 ms hitch on Mbare). FIX2 resumed (cap 75 min) → then R13 mini-gate + rebuild.
 - 19:2x Dec 1 — FIX2 READY-FOR-REVIEW (d8a385f4, 3e2038dd + this commit): A089 7, A133 7 (self). A089: flat garment tint from a mesh region mask (no texel hue test), plain one-colour woven bags in 3 shapes, groups = 1 scan + 4 Low Detail Crowd bodies (CC BY, credited) at feet-together clip phases + mirroring, coincident slots stepped apart. A133: fog-colour haze floor + bowl past 3 km (race far clip 2 km), plume cards fade from high above + 48 soft-particle crown puffs, east-end talus + rim mist. Perf (same session, 600 frames): Mbare batchesMax 2201 → 2229 (≤ 2233), VF 2948 → 2946. Tests: Race3Laps [420,2,3] Mbare PASS, VF PASS (permFails 0); OutOfBounds PASS (4 tracks); VerifyPhysics.All 11/11 PASS (fresh Savanna Play, merged scratch, removed); console 0 new errors. Captures Screenshots/CMP_FIX2_A089_{peds_side,peds_close,peds_kombi_rank}.png, CMP_FIX2_A133_{S8,S4,S6,chase_2483,chase_400}.png. PlayerPrefs: snapshot before tests, tests added sunscar.xp/level and changed records.v2 → restored to the snapshot (owner's records intact, laps idx 1); no other deletes. Churn reverted (TMP font, ProjectSettings, QualitySettings, 97 ID-reorder/_EMISSION mats, SpeedBlurProfile). Weak: crowd figures lower-poly than scans; a few edge-on streaks high in the plume; narrow darker rim strip at the gorge's east corner.
+- 19:2x Dec 1 — FIX2 done (d8a385f4, 3e2038dd, 3e5693d6): A089 + A133 READY-FOR-REVIEW (self 7), tests pass, owner prefs snapshot-restored; stopped at disk 1.8G → Editor restarted, 3.9Gi. R13 mini-gate started (re-rate 2 rows, quick regression, rebuild if passed, perf, summary update, push). Research: FORZA_WHY_PLAYERS_LOVE_IT.md done; FORZA_UI_BENCHMARK_PLAN.md running (for tomorrow's goals).
+- 19:20 Dec 1 — Campaign heartbeat: R13 running. 100%; charged; disk 3.9Gi.
+- 19:4x Dec 1 — R13 mini-gate done: A089 7 (borderline) DONE, A133 6 stays TODO (pale flat talus wedge, flat-plate islands, straight spit at S8; river edge + plume fixed). No regressions (S4/S6/chase ×4 tracks). Race3Laps Savanna P3 132.7 s + Cape Town P2 335.9 s PASS, Hud PASS, MenuFlow PASS, 0 console errors. Rebuilt Builds/SunscarRun.app 2,056.3 MB (56 s, 0 errors) from 3e5693d6. Player perf Medium: VF 60.0 / Mbare 60.0 / CT 59.9 / Savanna 60.0 fps, p95 16.7 ms everywhere. Owner PlayerPrefs snapshot-restored (identical; the Editor re-wrote test keys on quit → restored again). Totals 148 DONE = 132/133 A + 16 P/W. Captures Screenshots/RV_R13_*.jpg. Editor closed; campaign over.
