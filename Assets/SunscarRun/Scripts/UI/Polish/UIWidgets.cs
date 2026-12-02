@@ -70,7 +70,7 @@ public class SlantBanner : MonoBehaviour
         {
             var cell = UIShapes.RT(plate.transform, "Cell " + i, new Vector2(0f, 0.5f), new Vector2(i * cellWidth, 0f), new Vector2(cellWidth, height));
             var cRt = UIShapes.RT(cell, "Caption", new Vector2(0.5f, 1f), new Vector2(0f, -8f), new Vector2(cellWidth, 22f));
-            b.captions.Add(UIShapes.Text(cRt, cellCaptions[i], UITheme.Role.Micro, TextAlignmentOptions.Center, PaletteUI.TextDim));
+            b.captions.Add(UIShapes.Text(cRt, cellCaptions[i], UITheme.Role.Caption, TextAlignmentOptions.Center, PaletteUI.TextDim));   // F2: Caption 20 floor (no Micro in the HUD)
             var vRt = UIShapes.RT(cell, "Value", new Vector2(0.5f, 0f), new Vector2(0f, 6f), new Vector2(cellWidth, 52f));
             var v = UIShapes.Text(vRt, "-", UITheme.Role.Number, TextAlignmentOptions.Center);
             v.fontSize = 44f;
@@ -119,13 +119,13 @@ public class Toast : MonoBehaviour
 
     public static Toast Create(Transform canvas, Vector2 anchor, Vector2 pos)
     {
-        var plate = UIShapes.Glass(canvas, "Toast", anchor, pos, new Vector2(380f, 64f), 0.8f, 0f, true);
+        var plate = UIShapes.Glass(canvas, "Toast", anchor, pos, new Vector2(380f, 72f), 0.8f, 0f, true);   // F2: 72 tall so title and sub never touch
         var t = plate.gameObject.AddComponent<Toast>();
         t.rt = plate.rectTransform; t.chip = plate; t.home = t.rt.anchoredPosition;
         t.cg = plate.gameObject.AddComponent<CanvasGroup>(); t.cg.alpha = 0f;
         var a = UIShapes.RT(plate.transform, "Title", new Vector2(0f, 1f), new Vector2(20f, -6f), new Vector2(340f, 32f));
         t.title = UIShapes.Text(a, "", UITheme.Role.H3, TextAlignmentOptions.TopLeft);
-        var b = UIShapes.RT(plate.transform, "Sub", new Vector2(0f, 0f), new Vector2(20f, 6f), new Vector2(340f, 22f));
+        var b = UIShapes.RT(plate.transform, "Sub", new Vector2(0f, 0f), new Vector2(20f, 8f), new Vector2(340f, 22f));
         t.sub = UIShapes.Text(b, "", UITheme.Role.Caption, TextAlignmentOptions.BottomLeft, PaletteUI.TextDim);
         return t;
     }
@@ -141,6 +141,11 @@ public class Toast : MonoBehaviour
         UISfx.Play(UISfx.Cue.PanelOpen, 0.7f);
         hideAt = Time.unscaledTime + seconds;
     }
+
+    /// <summary>F2: the ToastQueue owns the timing (Show with seconds = infinity, then Hide).</summary>
+    public void Hide() { hideAt = -1f; if (cg) UITween.Alpha(cg, 0f, UITheme.TMed); }
+    /// <summary>Tests: on screen (alpha above half).</summary>
+    public bool Showing => cg && cg.alpha > 0.5f;
 
     void Update() { if (hideAt > 0f && Time.unscaledTime > hideAt) { hideAt = -1f; UITween.Alpha(cg, 0f, UITheme.TMed); } }
 }

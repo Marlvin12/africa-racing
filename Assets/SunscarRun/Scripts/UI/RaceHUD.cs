@@ -34,11 +34,29 @@ public class RaceHUD : MonoBehaviour
 
     // ---- top-right ----
     TMP_Text bestText, lastText;
-    Toast[] toasts = new Toast[2];
-    int nextToast;
+    // F2 (BP P1-5, WL #12): one toast on screen. ToastQueue picks it (FINAL LAP > FASTEST LAP > NEW RECORD > callouts,
+    // repeats collapse "×2", nothing but FINAL LAP during the final lap's last sector); this one Toast widget shows it.
+    Toast toast;
+    ToastQueue toastQ;
+    /// <summary>Tests: the queue (Visible / PendingCount / ShownCount).</summary>
+    public ToastQueue Toasts => toastQ;
+    sealed class ToastView : IToastView
+    {
+        readonly Toast w;
+        public ToastView(Toast w) { this.w = w; }
+        public void Show(ToastItem item, bool refreshed)
+        {
+            if (!w) return;
+            w.Show(item.Title, item.SubWithCount, item.Accent is Color c ? c : PaletteUI.Text, float.PositiveInfinity);
+        }
+        public void Hide() { if (w) w.Hide(); }
+    }
 
     // ---- centre ----
     TMP_Text bigText, subText, hintText;
+    CanvasGroup callGroup;
+    GameObject hintPlateGo;
+    const float CallTop = 190f, CallFont = 72f;
     float bigTimer, bigPunch;
 
     // ---- cluster ----
@@ -47,8 +65,11 @@ public class RaceHUD : MonoBehaviour
     RectTransform gaugeRt;
     Vector2 gaugeHome;
     Image nitroRing, nitroTrack;
-    TMP_Text manualText, absText, tcsText;
-    float absHold, tcsHold, nitroDeniedFlash, speedShake;
+    TMP_Text manualText;
+    HudStatusStrip strip;
+    /// <summary>F2 (BP P0-4): the ABS · TCS · BOOST strip under the gauge (BoostText reads READY / CHARGING / EMPTY / BOOST).</summary>
+    public HudStatusStrip StatusStrip => strip;
+    float nitroDeniedFlash, speedShake;
     int shownManual = -1;
     NitroSystem nitro;
     ImpactFX impact;
@@ -187,17 +208,24 @@ public class RaceHUD : MonoBehaviour
         bestText.fontSize = 28f; bestText.characterSpacing = 1f;
         lastText = Txt(tr.transform, "Last", new Vector2(0f, 0f), new Vector2(20f, 10f), new Vector2(270f, 28f), "LAST LAP --:--.--", UITheme.Role.Caption, TextAlignmentOptions.Left, PaletteUI.TextDim);
         lastText.characterSpacing = 4f;
-        toasts[0] = Toast.Create(cornerTR, new Vector2(1f, 1f), new Vector2(-UITheme.HudGutter, -140f));
-        toasts[1] = Toast.Create(cornerTR, new Vector2(1f, 1f), new Vector2(-UITheme.HudGutter, -216f));
+        toast = Toast.Create(cornerTR, new Vector2(1f, 1f), new Vector2(-UITheme.HudGutter, -140f));
+        toastQ = new ToastQueue(new ToastView(toast), () => AccessibilitySettings.NotifySeconds);
 
         BuildCluster(cornerBR);
 
         // Minimap is built in Start (the racers list is final after RaceManager.Start).
 
         // Centre call-outs
-        bigText = Txt(root, "Big", new Vector2(0.5f, 0.5f), new Vector2(0f, 120f), new Vector2(1600f, 240f), "", UITheme.Role.Hero, TextAlignmentOptions.Center);
-        subText = Txt(root, "Sub", new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(1600f, 60f), "", UITheme.Role.H3, TextAlignmentOptions.Center, PaletteUI.TextDim);
-        hintText = Txt(root, "Stuck Hint", new Vector2(0.5f, 0f), new Vector2(0f, 150f), new Vector2(1400f, 50f), "", UITheme.Role.H3, TextAlignmentOptions.Center, PaletteUI.Amber);
+        // F2 (BP P0-4 + P1-5): call-outs sit on a glass plate above the road's vanishing point (screen y 190-294 of 1080,
+        // clear of the y 300-620 band); the stuck hint gets its own plate. Nothing sits directly on the road.
+        var call = UIShapes.Glass(root, "Call Plate", new Vector2(0.5f, 1f), new Vector2(0f, -CallTop), new Vector2(640f, 104f), 0.8f);
+        callGroup = call.gameObject.AddComponent<CanvasGroup>(); callGroup.alpha = 0f; callGroup.blocksRaycasts = false;
+        bigText = Txt(call.transform, "Big", new Vector2(0.5f, 1f), new Vector2(0f, -2f), new Vector2(620f, 72f), "", UITheme.Role.Display, TextAlignmentOptions.Center);
+        bigText.fontSize = CallFont;
+        subText = Txt(call.transform, "Sub", new Vector2(0.5f, 0f), new Vector2(0f, 6f), new Vector2(620f, 28f), "", UITheme.Role.Caption, TextAlignmentOptions.Center, PaletteUI.TextDim);
+        var hintPlate = UIShapes.Glass(root, "Stuck Hint Plate", new Vector2(0.5f, 0f), new Vector2(0f, 150f), new Vector2(1040f, 56f), 0.8f);
+        hintPlateGo = hintPlate.gameObject; hintPlateGo.SetActive(false);
+        hintText = Txt(hintPlate.transform, "Stuck Hint", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1000f, 50f), "", UITheme.Role.H3, TextAlignmentOptions.Center, PaletteUI.Amber);
 
         BuildGantry(root);
         BuildIntroCard(root);
@@ -235,7 +263,8 @@ public class RaceHUD : MonoBehaviour
 
     void BuildCluster(Transform root)
     {
-        gauge = CircularGauge.Create(root, new Vector2(1f, 0f), new Vector2(-UITheme.HudGutter - 12f, UITheme.HudGutter + 12f), 300f, GameSettings.MphOn ? 200f : 300f);
+        // F2: the gauge sits higher so the status strip (and the bigger gear ring) fit under it
+        gauge = CircularGauge.Create(root, new Vector2(1f, 0f), new Vector2(-UITheme.HudGutter - 12f, UITheme.HudGutter + StripLift), 300f, GameSettings.MphOn ? 200f : 300f);
         gauge.SetUnits(GameSettings.MphOn);   // Settings → Display → Units
         gaugeRt = (RectTransform)gauge.transform;
         gaugeHome = gaugeRt.anchoredPosition;
@@ -243,14 +272,12 @@ public class RaceHUD : MonoBehaviour
         nitroTrack = NitroArc(gaugeRt, "Nitro Track", PaletteUI.A(PaletteUI.Text, 0.12f));
         nitroTrack.fillAmount = NitroSweep / 360f;
         nitroRing = NitroArc(gaugeRt, "Nitro Ring", PaletteUI.Nitro);
-        var boostRt = UIShapes.RT(gaugeRt, "Boost Label", new Vector2(0.5f, 0.5f), new Vector2(-150f, -170f), new Vector2(90f, 20f));
-        UIShapes.Text(boostRt, "BOOST", UITheme.Role.Micro, TextAlignmentOptions.Right, PaletteUI.TextDim);
-        // M badge right of the gear ring; ABS / TCS pips left of the dial
-        manualText = Txt(gaugeRt, "Manual", new Vector2(0.5f, 0.5f), new Vector2(52f, -129f), new Vector2(40f, 30f), "", UITheme.Role.H3, TextAlignmentOptions.Center, PaletteUI.Amber);
-        absText = Txt(root, "ABS", new Vector2(1f, 0f), new Vector2(-370f, 92f), new Vector2(60f, 24f), "ABS", UITheme.Role.Caption, TextAlignmentOptions.Right, PaletteUI.Amber);
-        tcsText = Txt(root, "TCS", new Vector2(1f, 0f), new Vector2(-370f, 62f), new Vector2(60f, 24f), "TCS", UITheme.Role.Caption, TextAlignmentOptions.Right, PaletteUI.Amber);
-        absText.characterSpacing = tcsText.characterSpacing = 4f;
+        // M badge right of the gear ring (on the dial's glass)
+        manualText = Txt(gaugeRt, "Manual", new Vector2(0.5f, 0.5f), new Vector2(66f, -118f), new Vector2(40f, 30f), "", UITheme.Role.H3, TextAlignmentOptions.Center, PaletteUI.Amber);
+        // F2 (BP P0-4): ABS · TCS · BOOST chips on one glass plate under the gauge (replaces the floating pips + Micro label)
+        strip = HudStatusStrip.Create(root, new Vector2(1f, 0f), new Vector2(-UITheme.HudGutter - 12f, UITheme.HudGutter - 22f));
         if (car) { nitro = car.Nitro ? car.Nitro : car.GetComponent<NitroSystem>(); impact = car.GetComponent<ImpactFX>(); }
+        if (car) strip.SetAssists(car.abs, car.tractionControl);
         if (nitro) nitro.Denied += OnNitroDenied;
         UpdateCluster(0f);
     }
@@ -482,6 +509,8 @@ public class RaceHUD : MonoBehaviour
         splitText.color = float.IsNaN(delta) ? PaletteUI.Text : kind == 2 ? PaletteUI.Purple : kind == 1 ? PaletteUI.Positive : PaletteUI.Negative;
         splitTimer = 3f;
         UITween.Punch(splitText.transform, 1.15f, 0.2f);
+        // WL #12: no toasts in the final lap's last sector (FINAL LAP excepted); released on the line
+        if (toastQ != null && !loop.Unlimited && loop.Lap >= loop.laps && sector >= RaceRecords.Sectors - 1) toastQ.Hold = true;
     }
 
     void OnPauseSelection()
@@ -546,7 +575,8 @@ public class RaceHUD : MonoBehaviour
         for (int i = 0; i < pods.Length; i++) { pods[i].color = PodOff; podGlow[i].color = PaletteUI.A(PaletteUI.Redline, 0f); }
         gantryHideAt = Time.unscaledTime + 0.6f;
         bigText.color = PaletteUI.Positive;
-        bigText.fontSize = UITheme.Hero * 1.4f;
+        bigText.fontSize = CallFont;
+        gantryHideAt = Time.unscaledTime + 0.05f;   // F2: GO! takes the gantry's place (one layer at a time)
         Call("GO!", "", 0.8f, 1.6f);
     }
 
@@ -561,11 +591,12 @@ public class RaceHUD : MonoBehaviour
         bool best = t > 0f && Mathf.Approximately(t, loop.BestLap);
         if (!loop.TimeTrial && n < loop.laps)
         {
-            bigText.color = PaletteUI.Text; bigText.fontSize = UITheme.Hero;
+            bigText.color = PaletteUI.Text; bigText.fontSize = CallFont;
             Call(n + 1 == loop.laps ? "FINAL LAP" : "LAP " + (n + 1), "LAP TIME " + RaceManager.FormatTime(t), 1.6f, 1.35f);
             if (n + 1 == loop.laps) ShowToast("FINAL LAP", "LAST TIME AROUND", PaletteUI.Text);
         }
         _ = best;
+        if (toastQ != null) toastQ.Hold = false;
         LapToast(t);
     }
 
@@ -606,13 +637,19 @@ public class RaceHUD : MonoBehaviour
     public string LastToast { get; private set; } = "";
 #endif
 
+    /// <summary>Pushes a toast into the queue (one on screen; see ToastQueue for priority, collapse and hold).</summary>
     public void ShowToast(string title, string sub, Color accent)
     {
-        var t = toasts[nextToast]; nextToast = (nextToast + 1) % toasts.Length;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
         LastToast = title + "|" + sub;
 #endif
-        if (t) t.Show(title, sub, accent);
+        toastQ?.Push(title, sub, accent, Time.unscaledTime);
+    }
+
+    /// <summary>Tests: Toast widgets in this HUD currently on screen (the queue keeps it at ≤ 1).</summary>
+    public int ToastsOnScreen
+    {
+        get { int n = 0; foreach (var t in GetComponentsInChildren<Toast>(true)) if (t.Showing) n++; return n; }
     }
 
     void Call(string big, string sub, float seconds, float punch)
@@ -939,7 +976,7 @@ public class RaceHUD : MonoBehaviour
             resultsShownAt = Time.unscaledTime;
             cashShown = -1; cashDone = false; levelSting = false; resultsSkipped = false;
             gantry.SetActive(false);
-            bigText.text = ""; subText.text = ""; hintText.text = "";
+            bigText.text = ""; subText.text = ""; hintText.text = ""; if (hintPlateGo) hintPlateGo.SetActive(false);
             UITween.Punch(resultsTitle.transform, 1.25f, 0.35f);
             int p = loop.PlayerRacer ? loop.PlayerRacer.FinishPosition : 0;
             // WL #2: a distinct sting per podium place (the steel-drum StingPodium, a whole step lower per place)
@@ -1227,6 +1264,11 @@ public class RaceHUD : MonoBehaviour
         if (board && Time.unscaledTime >= boardNext) { boardNext = Time.unscaledTime + 0.25f; RefreshBoard(); }
 
         UpdateCluster(dt);
+        if (toastQ != null)
+        {
+            if (toastQ.Hold && (loop.State != RaceState.Running)) toastQ.Hold = false;
+            toastQ.Tick(Time.unscaledTime);
+        }
         AnimateResults();
 
         if (gantryHideAt > 0f && Time.unscaledTime > gantryHideAt) { gantryHideAt = -1f; gantry.SetActive(false); }
@@ -1239,12 +1281,13 @@ public class RaceHUD : MonoBehaviour
             shownHint = hint;
             if (stuck) hintText.SetText("STUCK?  HOLD  S  TO REVERSE   ·   F  TO RESET   ({0})", hint);
             else hintText.text = "";
+            if (hintPlateGo) hintPlateGo.SetActive(stuck);
         }
 
         bigTimer -= dt;
         bigPunch = Mathf.MoveTowards(bigPunch, 0f, dt * 2.5f);
         float a = Mathf.Clamp01(bigTimer * 3f);
-        bigText.alpha = a; subText.alpha = a;
+        if (callGroup) callGroup.alpha = a;
         bigText.rectTransform.localScale = Vector3.one * (1f + bigPunch * bigPunch);
     }
 
@@ -1345,10 +1388,8 @@ public class RaceHUD : MonoBehaviour
         ShiftLightOn = d != null && gear > 0 && gear < d.GearCount && car.Rpm >= d.config.autoUpRpm - 400f;
 
         UpdateNitro(dt);
-        absHold = car.AbsActive ? 0.15f : absHold - dt;
-        tcsHold = car.TcsActive ? 0.15f : tcsHold - dt;
-        absText.alpha = absHold > 0f ? 1f : 0.2f;
-        tcsText.alpha = tcsHold > 0f ? 1f : 0.2f;
+        if (car.abs != stripAbs || car.tractionControl != stripTcs) { stripAbs = car.abs; stripTcs = car.tractionControl; strip.SetAssists(stripAbs, stripTcs); }
+        strip.Tick(dt, car.AbsActive, car.TcsActive, NitroBarFill, car.config ? car.config.nitroMinActivation : 0.1f, nitro && nitro.Active);
 
         // big hit (v_n > 15 m/s): 0.15 s dial shake (GDD §6.2 — racing has no hit-stop)
         float since = impact ? Time.time - impact.LastBigHitTime : 10f;
@@ -1356,6 +1397,9 @@ public class RaceHUD : MonoBehaviour
         gaugeRt.anchoredPosition = gaugeHome + (speedShake > 0f
             ? new Vector2(Mathf.Sin(Time.unscaledTime * 90f), Mathf.Cos(Time.unscaledTime * 70f)) * 8f * speedShake : Vector2.zero);
     }
+
+    bool stripAbs = true, stripTcs = true;
+    const float StripLift = 44f;   // gauge bottom above the HUD gutter (the status strip + gear ring sit under it)
 
     void OnNitroDenied() => nitroDeniedFlash = 0.4f;
 

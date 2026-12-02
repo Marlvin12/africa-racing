@@ -166,6 +166,99 @@ public static class VerifyForza
         return Result(check, pass, m);
     }
 
+    // ================= F2 / P0-4: HUD legibility =================
+    /// Starts a 3-lap Medium race on autopilot, drives `seconds` of game time, fills the boost tank (READY) and freezes
+    /// the frame (timeScale 0; the HUD runs on unscaled time) for the capture. Call Unfreeze() afterwards.
+    /// Pass = every visible HUD text ≥ Caption 20 px (cap height ≥ 14 px) and centred on a plate of alpha ≥ 0.6, the
+    /// status strip reads READY and the gear text is H1.
+    public static async Task<string> HudMidRace(string scene = "SavannaCircuit", float seconds = 14f)
+    {
+        RequirePlay();
+        var rm = await Load(scene, RaceMode.CircuitRace, Difficulty.Medium, 3);
+        var a = rm.car.GetComponent<AIDriver>() ?? rm.car.gameObject.AddComponent<AIDriver>();
+        a.profile = AIDriverProfile.PlayerBrain(); a.line = Object.FindFirstObjectByType<RacingLine>(); a.manager = rm; a.enabled = true;
+        await WaitGame(0.1f);
+        rm.StartRace();
+        while (rm.State == RaceState.Countdown) await Task.Delay(10);
+        await WaitGame(seconds);
+        var nitro = rm.car.Nitro ? rm.car.Nitro : rm.car.GetComponent<NitroSystem>();
+        if (nitro) nitro.SetTank(1f);
+        Time.timeScale = 0f;
+        await WaitReal(0.5f);
+        var hud = Object.FindFirstObjectByType<RaceHUD>();
+        return Result("HudMidRace", Legibility(hud, out var m) && hud.StatusStrip && hud.StatusStrip.BoostText == "READY", m.Add("scene", scene).Add("raceTime", rm.RaceTime));
+    }
+
+    /// Loads a race scene fresh (3-lap Medium Circuit Race, no autopilot) for the Verify.cs checks.
+    public static async Task<string> LoadRace(string scene = "SavannaCircuit")
+    {
+        RequirePlay();
+        Time.timeScale = 1f;
+        var rm = await Load(scene, RaceMode.CircuitRace, Difficulty.Medium, 3);
+        return Result("LoadRace", rm, new Json().Add("scene", scene).Add("state", rm ? rm.State.ToString() : "none"));
+    }
+
+    public static string Unfreeze() { Time.timeScale = 1f; return Result("Unfreeze", true, new Json()); }
+
+    static bool Legibility(RaceHUD hud, out Json m)
+    {
+        m = new Json();
+        var group = hud.transform.GetComponentInChildren<Canvas>().transform.Find("Race HUD");
+        var plates = new List<(Rect r, string n)>();
+        foreach (var img in group.GetComponentsInChildren<UnityEngine.UI.Image>())
+            if (img.isActiveAndEnabled && img.color.a >= 0.6f && img.rectTransform.rect.width >= 30f) plates.Add((ScreenRect(img.rectTransform), img.name));
+        int texts = 0, small = 0, bare = 0; float minFont = 999f; string smallAt = "", bareAt = "";
+        foreach (var t in group.GetComponentsInChildren<TMPro.TMP_Text>())
+        {
+            if (!t.isActiveAndEnabled || string.IsNullOrWhiteSpace(t.text) || t.alpha < 0.1f) continue;
+            bool shown = true; foreach (var cg in t.GetComponentsInParent<CanvasGroup>()) if (cg.alpha < 0.05f) { shown = false; break; }
+            if (!shown) continue;
+            texts++;
+            float size = t.fontSize * Scale(t);
+            if (size < minFont) minFont = size;
+            if (size < UITheme.Caption - 0.01f) { small++; if (smallAt.Length < 120) smallAt += t.name + ":" + size.ToString("0") + " "; }
+            var c = ScreenRect(t.rectTransform).center;
+            bool on = false; foreach (var p in plates) if (p.r.Contains(c)) { on = true; break; }
+            if (!on) { bare++; if (bareAt.Length < 120) bareAt += t.name + " "; }
+        }
+        var gearRing = hud.GetComponentsInChildren<RectTransform>(true);
+        float gearFont = 0f;
+        foreach (var rt in gearRing) if (rt.name == "Gear Ring") { var g = rt.GetComponentInChildren<TMPro.TMP_Text>(); if (g) gearFont = g.fontSize; }
+        var strip = hud.StatusStrip;
+        m.Add("texts", texts).Add("minFontPx", minFont).Add("below20", small).Add("below20At", smallAt).Add("offPlate", bare).Add("offPlateAt", bareAt)
+         .Add("gearFont", gearFont).Add("boost", strip ? strip.BoostText : "none").Add("absLit", strip && strip.AbsLit).Add("tcsLit", strip && strip.TcsLit)
+         .Add("hudAlpha", hud.HudAlpha).Add("nitroBarFill", hud.NitroBarFill);
+        return texts > 10 && small == 0 && bare == 0 && gearFont >= UITheme.H1 - 0.01f && hud.HudAlpha > 0.99f;
+    }
+
+    // canvas-space px at the 1920×1080 reference: the canvas scale factor divided out
+    static float Scale(Component c) { var cv = c.GetComponentInParent<Canvas>().rootCanvas; return c.transform.lossyScale.y / cv.transform.lossyScale.y; }
+    static Rect ScreenRect(RectTransform rt)
+    {
+        var w = new Vector3[4]; rt.GetWorldCorners(w);
+        var cv = rt.GetComponentInParent<Canvas>().rootCanvas; float k = cv.transform.lossyScale.y;
+        return Rect.MinMaxRect(w[0].x / k, w[0].y / k, w[2].x / k, w[2].y / k);
+    }
+
+    // ================= F2 / P1-5: one toast =================
+    /// Pushes NEW LAP RECORD, a rival callout and FINAL LAP in the same frame (race running, see HudMidRace), then one
+    /// more FINAL LAP (a repeat → "×2"). Pass = exactly one Toast widget on screen and it is FINAL LAP; the others wait.
+    public static async Task<string> ToastBurst()
+    {
+        RequirePlay();
+        var hud = Object.FindFirstObjectByType<RaceHUD>();
+        hud.ShowToast("NEW LAP RECORD", "1:02.31  -0.40", PaletteUI.Amber);
+        hud.ShowToast("KAS  0.8 S BEHIND", "DEFEND", PaletteUI.Negative);
+        hud.ShowToast("FINAL LAP", "LAST TIME AROUND", PaletteUI.Text);
+        await WaitReal(0.6f);
+        int onScreen = hud.ToastsOnScreen;
+        var q = hud.Toasts;
+        string vis = q.Visible != null ? q.Visible.Title : "";
+        bool pass = onScreen == 1 && vis == "FINAL LAP" && q.PendingCount >= 1;
+        return Result("ToastBurst", pass, new Json().Add("onScreen", onScreen).Add("visible", vis).Add("pending", q.PendingCount)
+            .Add("shown", q.ShownCount).Add("lastToast", hud.LastToast));
+    }
+
     /// Puts the records, level and XP back exactly as they were before ResultsRace.
     public static string ResultsRestore()
     {

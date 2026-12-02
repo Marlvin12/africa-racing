@@ -21,6 +21,7 @@ public class CircularGauge : MonoBehaviour
 
     Image speedTrack, speedArc, tachTrack, tachArc, redArc, needle, gearRing;
     TMP_Text speedText, unitText, gearText;
+    public const float GearRingD = 80f;
     RectTransform needlePivot;
     GaugeNeedle needleSpring;   // PH1/P002 (was an explicit Euler spring: unstable for frames > 46 ms)
     int shownSpeed = -1, shownGear = int.MinValue;
@@ -89,8 +90,8 @@ public class CircularGauge : MonoBehaviour
             if (major && kmh > 0 && kmh < maxSpeedKmh)
             {
                 var nrt = UIShapes.RT(root, "Num " + kmh, new Vector2(0.5f, 0.5f), dir * (r - 26f), new Vector2(48f, 24f));
-                var n = UIShapes.Text(nrt, kmh.ToString(), UITheme.Role.Micro, TextAlignmentOptions.Center, PaletteUI.TextDim);
-                n.fontSize = 15f; n.characterSpacing = 0f;
+                var n = UIShapes.Text(nrt, kmh.ToString(), UITheme.Role.Caption, TextAlignmentOptions.Center, PaletteUI.TextDim);
+                n.characterSpacing = 0f;   // F2 (BP P0-4): Caption 20 floor, no Micro in the HUD
             }
         }
 
@@ -107,13 +108,14 @@ public class CircularGauge : MonoBehaviour
         speedText = UIShapes.Text(sRt, "0", UITheme.Role.Number, TextAlignmentOptions.Center);
         speedText.fontSize = d * 0.22f;
         var uRt = UIShapes.RT(root, "Unit", new Vector2(0.5f, 0.5f), new Vector2(0f, -d * 0.25f), new Vector2(d * 0.5f, 24f));
-        unitText = UIShapes.Text(uRt, "KM/H", UITheme.Role.Micro, TextAlignmentOptions.Center, PaletteUI.TextDim);
+        unitText = UIShapes.Text(uRt, "KM/H", UITheme.Role.Caption, TextAlignmentOptions.Center, PaletteUI.TextDim);
 
-        // gear: amber ring in the open bottom gap of the 270° dial (6 o'clock), under the digits
-        gearRing = UIShapes.Img(root, "Gear Ring", new Vector2(0.5f, 0.5f), new Vector2(0f, -d * 0.43f), new Vector2(64f, 64f), PaletteUI.Amber, UIShapes.Ring(true));
-        UIShapes.Img(gearRing.transform, "Gear Face", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(56f, 56f), PaletteUI.A(PaletteUI.Glass, 0.9f), UIKit.Circle());
-        gearText = UIShapes.Text(gearRing.transform, "N", UITheme.Role.H2, TextAlignmentOptions.Center);
-        gearText.fontSize = 40f;
+        // gear: amber ring in the open bottom gap of the 270° dial (6 o'clock), under the digits.
+        // F2 (BP P0-4): the digit is H1 white inside a bigger ring (flashes Redline at the shift point).
+        gearRing = UIShapes.Img(root, "Gear Ring", new Vector2(0.5f, 0.5f), new Vector2(0f, -d * 0.43f), new Vector2(GearRingD, GearRingD), PaletteUI.Amber, UIShapes.Ring(true));
+        UIShapes.Img(gearRing.transform, "Gear Face", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(GearRingD - 8f, GearRingD - 8f), PaletteUI.A(PaletteUI.Glass, 0.9f), UIKit.Circle());
+        gearText = UIShapes.Text(gearRing.transform, "N", UITheme.Role.H1, TextAlignmentOptions.Center, PaletteUI.Text);
+        gearText.fontSize = UITheme.H1;
         needleSpring.Snap(StartDeg);
     }
 

@@ -4,7 +4,8 @@ using UnityEngine;
 // D7 quick win 3: rival callouts, Circuit Race only. "TENDAI  0.8 S BEHIND · DEFEND" when an armed rival closes inside
 // 1.0 s from behind, "KWAME  0.9 S AHEAD · CHASE" when you close on the car ahead. Rules: RivalCalloutRules
 // (QuickWinRules.cs). Gaps use the leaderboard's formula (progress difference / max(15 m/s, the trailing car's speed)),
-// sampled at 4 Hz. It owns a third toast slot under the two RaceHUD toasts, so lap toasts never push it out.
+// sampled at 4 Hz. F2 (BP P1-5): callouts go through RaceHUD's ToastQueue at Callout priority (one toast on screen);
+// the own toast slot is only a fallback when there is no RaceHUD.
 public class RivalCallouts : MonoBehaviour
 {
     public RaceManager loop;
@@ -13,6 +14,7 @@ public class RivalCallouts : MonoBehaviour
     public float sampleEvery = 0.25f;
 
     Toast toast;
+    RaceHUD hud;
     readonly Dictionary<Racer, int> ids = new Dictionary<Racer, int>();
     readonly List<string> names = new List<string>();
     float next;
@@ -29,7 +31,8 @@ public class RivalCallouts : MonoBehaviour
         go.transform.SetParent(canvas, false);
         var c = go.AddComponent<RivalCallouts>();
         c.loop = loop; c.tracker = tracker;
-        c.toast = Toast.Create(canvas, new Vector2(1f, 1f), new Vector2(-UITheme.HudGutter, -292f));
+        c.hud = canvas.GetComponentInParent<RaceHUD>();
+        if (!c.hud) c.toast = Toast.Create(canvas, new Vector2(1f, 1f), new Vector2(-UITheme.HudGutter, -292f));
         return c;
     }
 
@@ -54,7 +57,9 @@ public class RivalCallouts : MonoBehaviour
         string title = $"{names[rival]}  {gap:0.0} S {(kind == CalloutKind.Behind ? "BEHIND" : "AHEAD")}";
         string sub = kind == CalloutKind.Behind ? "DEFEND" : "CHASE";
         LastCallout = title + "|" + sub;
-        if (toast) toast.Show(title, sub, kind == CalloutKind.Behind ? PaletteUI.Negative : PaletteUI.Positive, 2.4f);
+        var accent = kind == CalloutKind.Behind ? PaletteUI.Negative : PaletteUI.Positive;
+        if (hud) hud.ShowToast(title, sub, accent);
+        else if (toast) toast.Show(title, sub, accent, 2.4f);
     }
 
     /// <summary>Samples the gaps to the cars directly ahead / behind the player (sets GapAhead / GapBehind, -1 = none).
