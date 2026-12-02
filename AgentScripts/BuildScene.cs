@@ -6488,7 +6488,7 @@ public static class BuildScene
         var sun = sunGo.AddComponent<Light>();
         sun.type = LightType.Directional; sun.color = Palette.Mbare.SunLight; sun.intensity = 1.25f;
         sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.85f;
-        sunGo.transform.rotation = Quaternion.Euler(35f, 70f, 0f);
+        sunGo.transform.rotation = Quaternion.Euler(35f, 145f, 0f);   // TV-MB: yaw 70 → 145 = sun behind-left (55° off the axis) on the main/Musika straight (heading +x), so barrier shadows fall across the tar; pitch set by SkyPass
         var sky = new Material(Shader.Find("Skybox/Procedural")) { name = "MbareSky" };
         sky.SetColor("_SkyTint", Color.Lerp(Palette.Mbare.SkyTop, Palette.Mbare.Haze, 0.4f));
         sky.SetColor("_GroundColor", Palette.Mbare.Earth);
@@ -6516,9 +6516,13 @@ public static class BuildScene
         var tm = prof.Add<Tonemapping>(true); tm.mode.value = TonemappingMode.ACES;
         var bloom = prof.Add<Bloom>(true); RW1Bloom(bloom, 0.4f);   // RW1a: was intensity 0.4 / threshold 1.1 / scatter 0.6, no clamp (huge sun disc, lamp flare)
         var vig = prof.Add<Vignette>(true); vig.intensity.value = 0.24f; vig.color.value = Palette.Shadow;
-        var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 12f; ca.contrast.value = 10f; ca.postExposure.value = 0.05f;
+        // TV-MB (MB-G1): golden grade: cool shadows / warm highlights, saturation 12 → 4 (the accents carry colour), contrast 12, WB 10
+        var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 4f; ca.contrast.value = 12f; ca.postExposure.value = 0.05f;
         ca.colorFilter.overrideState = false; ca.hueShift.overrideState = false;
-        var wb = prof.Add<WhiteBalance>(true); wb.temperature.value = 15f; wb.tint.value = 4f;
+        var wb = prof.Add<WhiteBalance>(true); wb.temperature.value = 10f; wb.tint.value = 4f;
+        var st = prof.Add<SplitToning>(true); st.shadows.value = Palette.Hex("#3E5A7A"); st.highlights.value = Palette.Hex("#E8B27A"); st.balance.value = 15f;
+        var smh = prof.Add<ShadowsMidtonesHighlights>(true);
+        smh.shadows.value = new Vector4(0.96f, 0.99f, 1.06f, 0f); smh.midtones.value = new Vector4(1f, 1f, 1f, 0f); smh.highlights.value = new Vector4(1.05f, 1.0f, 0.95f, 0f);
         foreach (var c in prof.components) AssetDatabase.AddObjectToAsset(c, prof);
         EditorUtility.SetDirty(prof);
         return prof;
@@ -11419,11 +11423,15 @@ public static class BuildScene
         for (int o = 0; o < oct; o++) { float r = 1f - Mathf.Abs(2f * Mathf.PerlinNoise(x * f + seed + o * 5.7f, z * f + seed * 0.5f + o * 3.3f) - 1f); s += a * r * r; norm += a; a *= 0.5f; f *= 2.1f; }
         return s / norm;
     }
-    static Vector3 B05ToSun()
+    // TV-MB: the pitch comes from the track's HDVisuals.Skies entry (the final light: SkyPass runs after B05), not a hard-coded
+    // 37.8°. Savanna (matchElevation, sunElev 37.8) is unchanged; Mbare is now 21.5°. Yaw = the scene light (SkyPass keeps it).
+    static Vector3 B05ToSun(string track)
     {
         var l = RenderSettings.sun ? RenderSettings.sun : Object.FindObjectsByType<Light>(FindObjectsSortMode.None).FirstOrDefault(x => x.type == LightType.Directional);
         float yaw = l ? l.transform.eulerAngles.y : 135f;
-        return -(Quaternion.Euler(37.8f, yaw, 0f) * Vector3.forward);   // HDVisuals.Skies mbare/savanna: matchElevation 37.8°
+        var k = HDVisuals.Skies[track];
+        float pitch = k.matchElevation ? k.sunElev : k.sunPitch > 0f ? k.sunPitch : (l ? l.transform.eulerAngles.x : 37.8f);
+        return -(Quaternion.Euler(pitch, yaw, 0f) * Vector3.forward);
     }
 
     // Grid mesh over a parameter space (xz(i, j) = world xz), heights from a world height function. Vertex colour r = cavity
@@ -11681,6 +11689,28 @@ public static class BuildScene
         return Save(m, name);
     }
 
+    // TV-MB (MB-W1): a second CBD cluster on the vanishing point of the main/Musika straight (heading +x) [cheat: the real CBD is
+    // north of Mbare]. 8 towers (2 heroes > 100 m) + a crane, facade atlas, own haze lighter and bluer than the near walls.
+    public static GameObject TvMbCbdCluster(Transform parent, Vector3 c)
+    {
+        var mat = B05FacadeMat("MbdCbdMusika", B05Atlas(), Palette.Hex("#9DB0C3"), Palette.Hex("#8FA8BE"), 250f, 1300f, 0.36f, 0.15f);
+        var rng = new System.Random(2612);
+        float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+        Color[] tints = { Palette.Hex("#D8CFC0"), Palette.Hex("#C9C1B2"), Palette.Hex("#BDB7AA"), Palette.Hex("#D6C6A8"), Palette.Hex("#E0D8C8") };
+        var m = new B05Mesh();
+        B05Tower(m, c + new Vector3(-8f, 0, 12f), 26f, 24f, 118f, 6f, 4, new Vector2(2, 0), Palette.Hex("#D9D0BE"), rng);
+        B05Tower(m, c + new Vector3(30f, 0, -42f), 30f, 28f, 104f, -8f, 1, new Vector2(0, 1), Palette.Hex("#C9C1B2"), rng);
+        var spots = new[] { new Vector3(-40f, 0, -30f), new Vector3(10f, 0, 60f), new Vector3(55f, 0, 25f), new Vector3(-55f, 0, 45f), new Vector3(70f, 0, -75f), new Vector3(-20f, 0, -85f) };
+        foreach (var o in spots)
+            B05Tower(m, c + o + new Vector3(R(-6f, 6f), 0, R(-6f, 6f)), R(18f, 30f), R(14f, 24f), Mathf.Round(R(42f, 78f)), R(-12f, 12f), rng.NextDouble() < 0.3 ? 1 : rng.NextDouble() < 0.2 ? 3 : 0,
+                new Vector2(rng.Next(4), rng.Next(4)), tints[rng.Next(tints.Length)], rng);
+        var cp = c + new Vector3(-30f, 0, 30f); Color cy = Palette.Hex("#D9B23A");
+        m.Box(cp, 1.1f, 1.1f, 0f, 0f, 96f, new Vector2(-1, -1), 1f, 1f, cy, cy);
+        m.Box(cp + new Vector3(0, 0, -16f), 0.8f, 24f, 0f, 96f, 98f, new Vector2(-1, -1), 1f, 1f, cy, cy);
+        m.Box(cp + new Vector3(0, 0, 8f), 0.9f, 6f, 0f, 94f, 97f, new Vector2(-1, -1), 1f, 1f, new Color(0.45f, 0.45f, 0.44f), cy);
+        return B05Piece("CBD Skyline (Musika cluster)", parent, SaveMesh(m.Build("MbCbdMusika"), "MbCbdMusika"), mat, Vector3.zero);
+    }
+
     // one tower: kind 0 plain shaft + roof plant, 1 setback tiers, 2 pyramid crown, 3 slab with a mast, 4 hero RBZ-style
     static void B05Tower(B05Mesh m, Vector3 p, float w, float d, float h, float yaw, int kind, Vector2 cl, Color tint, System.Random rng, bool plant = true)
     {
@@ -11747,7 +11777,7 @@ public static class BuildScene
         var log = new StringBuilder();
         b05Gran = new Dictionary<(Material, int), Material>(); b05Noise = null;
         var back = GameObject.Find("Backdrop").transform;
-        Vector3 toSun = B05ToSun();
+        Vector3 toSun = B05ToSun("mbare");
         Color haze = Palette.Hex("#C8D2D2");   // = SceneryV2 mbare fog
         // ---- Harare Kopje: granite dome 330 x 230 m, ~78 m, crowned with boulder stacks; scrub (msasa) on the gentle slopes ----
         Vector3 kc = new Vector3(-640f, -6f, 560f);
@@ -11954,7 +11984,7 @@ public static class BuildScene
         if (b05Gran == null) b05Gran = new Dictionary<(Material, int), Material>();
         b05Noise = null;
         var root = new GameObject("Backdrop (B05)").transform;
-        Vector3 toSun = B05ToSun();
+        Vector3 toSun = B05ToSun("savanna");
         Color haze = Palette.Hex("#CAD4D2");   // = SceneryV2 savanna fog
         // ---- escarpment rings ----
         System.Func<float, float, float> Ring(float r0, float rc, float r1, float hBase, float hMin, float hMax, float seed, float y0)
@@ -13658,7 +13688,7 @@ public static class TrackViews
     // ---------------- 0.2 view audit ----------------
     public static readonly Dictionary<string, (string label, string[] names)[]> Landmarks = new Dictionary<string, (string, string[])[]>
     {
-        ["mbare"] = new[] { ("Kopje", new[] { "Harare Kopje (granite dome)" }), ("CBD", new[] { "CBD Skyline (main cluster)", "CBD Skyline (far band)" }), ("Rufaro floodlights", new[] { "Floodlight Masts" }) },
+        ["mbare"] = new[] { ("Kopje", new[] { "Harare Kopje (granite dome)" }), ("CBD", new[] { "CBD Skyline (main cluster)", "CBD Skyline (far band)", "CBD Skyline (Musika cluster)" }), ("Rufaro floodlights", new[] { "Floodlight Masts" }), ("Far kopje", new[] { "Far Kopje (balancing rocks)" }) },
         ["savanna"] = new[] { ("kopje 0", new[] { "Kopje 0 (granite dome)" }), ("kopje 1", new[] { "Kopje 1 (granite dome)" }), ("kopje 2", new[] { "Kopje 2 (granite dome)" }), ("kopje 3", new[] { "Kopje 3 (granite dome)" }) },
         ["vicfalls"] = new[] { ("plume", new[] { "Plume", "Plume Crown", "Plume Card River", "Plume Card Chasm" }), ("bridge", new[] { "Zambezi Bridge" }), ("baobab", new[] { "baobab" }) },
         ["capetown"] = new[] { ("Table Mountain", new[] { "Table Mountain" }), ("Lion's Head", new[] { "Lion's Head" }), ("clock tower", new[] { "Clock Tower" }) },
@@ -13781,7 +13811,7 @@ public static class TrackViews
     }
 
     // ---------------- 0.3 far silhouette band + skirt ----------------
-    static Material FarMat(string name, float fogFrac, bool skirt, Color fogTint)
+    static Material FarMat(string name, float fogFrac, bool skirt, Color fogTint, float sceneFog = 1f)
     {
         Directory.CreateDirectory(Dir);
         string p = $"{Dir}/{name}.mat";
@@ -13790,6 +13820,7 @@ public static class TrackViews
         if (!m) { m = new Material(sh); AssetDatabase.CreateAsset(m, p); }
         m.shader = sh;
         m.SetFloat("_FogBias", fogFrac);
+        m.SetFloat("_SceneFog", sceneFog);
         m.SetColor("_FogTint", fogTint);
         m.SetFloat("_Skirt", skirt ? 1f : 0f);
         m.SetFloat("_SrcBlend", skirt ? (float)BlendMode.SrcAlpha : (float)BlendMode.One);
@@ -13828,7 +13859,8 @@ public static class TrackViews
     /// (deg, 0 = +z, 90 = +x). Height = crest(θ) × a ridge profile across the strip (rises to the crest at 65 %, back
     /// slope to 55 % at rMax). Vertex colour: top-lit gradient shade→lit, plus a sun-side tint. Unlit, no shadows/probes.
     public static GameObject Band(string name, Vector3 center, float rMin, float rMax, float angle0, float angle1,
-                                  System.Func<float, float> crest, Color colourLit, Color colourShade, float fogFrac, Transform parent = null)
+                                  System.Func<float, float> crest, Color colourLit, Color colourShade, float fogFrac, Transform parent = null,
+                                  float sceneFog = 1f, System.Func<float, float, Color> tint = null)
     {
         int nu = Mathf.Clamp(Mathf.CeilToInt(Mathf.Abs(angle1 - angle0) * Mathf.Deg2Rad * rMax / 12f), 16, 900), nv = 10;
         var v = new Vector3[(nu + 1) * (nv + 1)]; var col = new Color[v.Length]; var tri = new List<int>();
@@ -13849,6 +13881,7 @@ public static class TrackViews
                 // the inner face (towards the circuit) is what the player sees; sun-side = its facing towards the sun
                 float facing = Mathf.Clamp01(Vector3.Dot(-dir, sunFlat) * 0.5f + 0.5f);
                 Color c = Color.Lerp(colourShade, colourLit, 0.55f * top + 0.45f * facing);
+                if (tint != null) { var tc = tint(th, top); c = Color.Lerp(c, tc, tc.a); }   // TV-MB: per-angle flecks (a = weight)
                 c.a = 1f; col[i * (nv + 1) + j] = c;
             }
         }
@@ -13860,12 +13893,12 @@ public static class TrackViews
             }
         var m = new Mesh { name = name, indexFormat = v.Length > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
         m.vertices = v; m.colors = col; m.SetTriangles(tri, 0); m.RecalculateBounds();
-        return FarPiece(name, m, FarMat("FarBand_" + name.Replace(' ', '_').Replace("(", "").Replace(")", ""), fogFrac, false, new Color(0, 0, 0, 0)), parent);
+        return FarPiece(name, m, FarMat("FarBand_" + name.Replace(' ', '_').Replace("(", "").Replace(")", ""), fogFrac, false, new Color(0, 0, 0, 0), sceneFog), parent);
     }
 
     /// Horizon skirt: an open cylinder of `radius` around `center`, from 6 m below ground to `height`, coloured
     /// colourBottom with alpha 1 at the foot fading to 0 at the top. Drawn after the skybox (Transparent-50, ZWrite off).
-    public static GameObject Skirt(string name, Vector3 center, float radius, float height, Color colourBottom, Transform parent = null)
+    public static GameObject Skirt(string name, Vector3 center, float radius, float height, Color colourBottom, Transform parent = null, float sceneFog = 1f)
     {
         int nu = 128, nv = 6;
         var v = new Vector3[(nu + 1) * (nv + 1)]; var col = new Color[v.Length]; var tri = new List<int>();
@@ -13883,7 +13916,7 @@ public static class TrackViews
         for (int i = 0; i < nu; i++)
             for (int j = 0; j < nv; j++) { int a = i * (nv + 1) + j, b = a + nv + 1; tri.AddRange(new[] { a, b, a + 1, a + 1, b, b + 1 }); }
         var m = new Mesh { name = name }; m.vertices = v; m.colors = col; m.SetTriangles(tri, 0); m.RecalculateBounds();
-        return FarPiece(name, m, FarMat("Skirt_" + name.Replace(' ', '_'), 1f, true, new Color(colourBottom.r, colourBottom.g, colourBottom.b, 1f)), parent);
+        return FarPiece(name, m, FarMat("Skirt_" + name.Replace(' ', '_'), 1f, true, new Color(colourBottom.r, colourBottom.g, colourBottom.b, 1f), sceneFog), parent);
     }
 
     // ---------------- 0.4 height fog ----------------
@@ -13940,7 +13973,14 @@ public static class TrackViews
         ta.sunColor = sun ? sun.color : Color.white;
         ta.volumeDensity = 0f;
         EditorUtility.SetDirty(ta);
-        log.AppendLine($"TrackAtmosphere {track}: fog colour #{ColorUtility.ToHtmlStringRGB(ta.fogColor)}, density 0 (neutral)");
+        if (track == "mbare")
+        {   // TV-MB (MB-A1): warm dust low down (falloff 25 m), cool exp² above it (SceneryV2 mbare fog)
+            ta.fogColor = Palette.Hex("#D9C3A0"); ta.density = MbFogDensity; ta.baseHeight = 0f; ta.falloff = 25f; ta.maxOpacity = 0.85f;
+            ta.inscatter = 0.6f; ta.sunColor = Palette.Hex("#F2C48A"); ta.startDistance = 20f;
+            EditorUtility.SetDirty(ta);
+        }
+        log.AppendLine($"TrackAtmosphere {track}: fog colour #{ColorUtility.ToHtmlStringRGB(ta.fogColor)}, density {ta.density}");
+        if (track == "mbare") log.AppendLine(MbareViews());
         if (track == "savanna")
         {
             var old = GameObject.Find("TV Test Band"); if (old) Object.DestroyImmediate(old);
@@ -13957,7 +13997,209 @@ public static class TrackViews
         return log.ToString();
     }
 
+
+    // ---------------- TV-MB: Mbare views (MB-H1 bands + skirt, MB-W1 Musika CBD cluster, far kopje, MB-R1 roofscape) ----------------
+    public const float MbFogDensity = 0.0007f;           // MB-A1 height fog at y 0 (1/m), falloff 25 m
+    public const string MbRoot = "TV-MB Views";         // perf A/B toggle: Verify.PerfRace(offRoot: MbRoot)
+    static readonly Vector3 MbC = new Vector3(-25f, 0f, 200f);   // SceneryV2 mbare ground centre (ground ±800 m, 30 m rim from 520 m)
+    static readonly Vector3 MbMusikaCbd = new Vector3(1120f, 0f, -20f);
+    static readonly Vector3 MbFarKopje = new Vector3(-1086f, 0f, -985f);
+
+    static float Bump(float th, float at, float w) { float a = Mathf.DeltaAngle(th, at) / w; return Mathf.Exp(-a * a); }
+    static float Bearing(Vector3 from, Vector3 to) => Mathf.Atan2(to.x - from.x, to.z - from.z) * Mathf.Rad2Deg;
+
+    public static string MbareViews()
+    {
+        var log = new StringBuilder();
+        var old = GameObject.Find(MbRoot); if (old) Object.DestroyImmediate(old);
+        var root = new GameObject(MbRoot).transform;
+        float cbdBear = Bearing(MbC, MbMusikaCbd);
+        // MB-H1 near band: low suburb tree line on the 30 m ground rim, jacaranda flecks, water-tower / mast spikes; lower in front of
+        // the CBD far band (north) and the Musika cluster so the towers stand above it
+        float[] spikes = { 23f, 71f, 138f, 176f, 204f, 251f, 287f, 331f };
+        System.Func<float, float> nearCrest = th =>
+        {
+            float h = 30f + 14f + 8f * Mathf.PerlinNoise(th * 0.13f, 1.3f) + 4.5f * Mathf.PerlinNoise(th * 1.9f, 5.1f);
+            float lower = Mathf.Max(Bump(th, 0f, 38f) * 0.55f, Bump(th, cbdBear, 7f));
+            h = Mathf.Lerp(h, 33f + 2f * Mathf.PerlinNoise(th * 1.9f, 5.1f), lower);
+            foreach (var sp in spikes) if (Mathf.Abs(Mathf.DeltaAngle(th, sp)) < 0.45f) h += 13f;
+            return h;
+        };
+        var nearB = Band("Mbare Near Band (suburb tree line)", MbC, 820f, 1150f, 0f, 360f, nearCrest,
+            Palette.Hex("#5A6040"), Palette.Hex("#394030"), 0.36f, root, 0f,
+            (th, top) => Mathf.PerlinNoise(th * 1.7f, 9.2f) > 0.66f && top > 0.55f ? new Color(0.56f, 0.44f, 0.77f, 0.65f)
+                       : spikes.Any(sp => Mathf.Abs(Mathf.DeltaAngle(th, sp)) < 0.45f) && top > 0.8f ? new Color(0.62f, 0.6f, 0.57f, 0.8f) : new Color(0, 0, 0, 0));
+        // MB-H1 far band: low granite hills, 2-3 domes, cooler and lighter (65 % fog)
+        float farBear = Bearing(MbC, MbFarKopje);
+        System.Func<float, float> farCrest = th => 82f + 26f * Mathf.PerlinNoise(th * 0.07f, 2.2f) + 8f * Mathf.PerlinNoise(th * 0.8f, 6.6f)
+            + 38f * Bump(th, 152f, 5f) + 30f * Bump(th, 298f, 4f) + 24f * Bump(th, farBear + 9f, 3.5f);
+        var farB = Band("Mbare Far Band (granite hills)", MbC, 1350f, 1650f, 0f, 360f, farCrest,
+            Palette.Hex("#7A8290"), Palette.Hex("#565E6E"), 0.52f, root, 0f);
+        // far landmark: a granite kopje with balancing-rock stacks on the Flats / Kopje Corner bearing [cheat: Epworth is SE of the CBD]
+        var fk = FarKopje("Far Kopje (balancing rocks)", MbFarKopje, 230f, 150f, root);
+        // horizon skirt: haze glow behind the far band
+        var sk = Skirt("Mbare Horizon Skirt", MbC, 1690f, 95f, RenderSettings.fogColor, root, 0f);
+        // MB-W1
+        var cbd = BuildScene.TvMbCbdCluster(root, MbMusikaCbd);
+        // MB-R1
+        string roofs = Roofscape(root);
+        log.AppendLine($"TV-MB views: near band {nearB.GetComponent<MeshFilter>().sharedMesh.vertexCount} v, far band {farB.GetComponent<MeshFilter>().sharedMesh.vertexCount} v, far kopje {fk.GetComponent<MeshFilter>().sharedMesh.vertexCount} v (bearing {farBear:F0}), skirt r 1690, Musika CBD cluster at {MbMusikaCbd} (bearing {cbdBear:F0}, {cbd.GetComponent<MeshFilter>().sharedMesh.triangles.Length / 3} tris)");
+        log.AppendLine(roofs);
+        return log.ToString();
+    }
+
+    static GameObject FarKopje(string name, Vector3 c, float rad, float h, Transform parent)
+    {
+        var v = new List<Vector3>(); var col = new List<Color>(); var tri = new List<int>();
+        Vector3 sun = ToSun();
+        Color lit = Palette.Hex("#A0978A"), shade = Palette.Hex("#56524C");
+        void Ellipsoid(Vector3 o, Vector3 r, int nu, int nv, float seed)
+        {
+            int b = v.Count;
+            for (int j = 0; j <= nv; j++)
+                for (int i = 0; i <= nu; i++)
+                {
+                    float phi = j / (float)nv * Mathf.PI * 0.5f, th = i / (float)nu * Mathf.PI * 2f;   // upper half only
+                    float n = 1f + 0.12f * (Mathf.PerlinNoise(Mathf.Cos(th) * 2f + seed, Mathf.Sin(th) * 2f + phi * 2f) - 0.5f);
+                    var dir = new Vector3(Mathf.Cos(phi) * Mathf.Cos(th), Mathf.Sin(phi), Mathf.Cos(phi) * Mathf.Sin(th));
+                    float flat = Mathf.Pow(Mathf.Sin(phi), 0.7f);
+                    var p = o + new Vector3(dir.x * r.x * n, flat * r.y, dir.z * r.z * n);
+                    v.Add(p);
+                    var nrm = new Vector3(dir.x / r.x, dir.y / Mathf.Max(1f, r.y), dir.z / r.z).normalized;
+                    float k = Mathf.Clamp01(Vector3.Dot(nrm, sun) * 0.6f + 0.25f + 0.35f * dir.y);
+                    var cc = Color.Lerp(shade, lit, k); cc.a = 1f; col.Add(cc);
+                }
+            for (int j = 0; j < nv; j++)
+                for (int i = 0; i < nu; i++) { int a = b + j * (nu + 1) + i, d = a + nu + 1; tri.AddRange(new[] { a, d, a + 1, a + 1, d, d + 1 }); }
+        }
+        Ellipsoid(c + Vector3.down * 4f, new Vector3(rad, h, rad * 0.8f), 48, 14, 3.3f);
+        Ellipsoid(c + new Vector3(rad * 0.65f, -4f, -rad * 0.2f), new Vector3(rad * 0.6f, h * 0.62f, rad * 0.5f), 32, 10, 7.1f);
+        // boulder stacks on the crest (balancing rocks): 3 stacks of 2-3 rounded blocks
+        var rng = new System.Random(77);
+        float R(float a, float b2) => a + (float)rng.NextDouble() * (b2 - a);
+        foreach (var off in new[] { new Vector2(-30f, 10f), new Vector2(25f, -15f), new Vector2(80f, 20f) })
+        {
+            float y = h * (off.x > 60f ? 0.55f : 0.93f) - 6f;
+            for (int k = 0; k < 3; k++)
+            {
+                float s = R(9f, 16f) * (k == 2 ? 0.75f : 1f);
+                Ellipsoid(c + new Vector3(off.x, y, off.y), new Vector3(s * 1.2f, s * 1.5f, s), 12, 5, k * 1.7f + off.x);
+                y += s * 1.3f;
+            }
+        }
+        var m = new Mesh { name = name, indexFormat = v.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+        m.SetVertices(v); m.SetColors(col); m.SetTriangles(tri, 0); m.RecalculateBounds();
+        return FarPiece(name, m, FarMat("FarBand_Mbare_Far_Kopje", 0.42f, false, new Color(0, 0, 0, 0), 0f), parent);
+    }
+
+    // MB-R1: a continuous sawtooth of corrugated roofs (150 m from the circuit to the ground rim) on a jittered 12 × 18 m plot grid,
+    // 70/20/10 % galvanised / rust / painted, 1 plot in 6 a tree crown (mango, jacaranda, msasa). Unlit vertex colour (sun baked),
+    // scene fog on, no shadows, one merged mesh per quadrant.
+    static string Roofscape(Transform parent)
+    {
+        var tp = Object.FindFirstObjectByType<TrackPath>(); tp.Init();
+        var line = new List<Vector2>(); for (float d = 0; d < tp.Length; d += 8f) { var p = tp.PointAt(d); line.Add(new Vector2(p.x, p.z)); }
+        float TrackDist(Vector2 q) { float b = float.MaxValue; foreach (var p in line) b = Mathf.Min(b, (p - q).sqrMagnitude); return Mathf.Sqrt(b); }
+        var keepOut = new List<Bounds>();
+        foreach (var n in new[] { "Rufaro Stadium", "Grandstand", "CBD Skyline (main cluster)", "CBD Skyline (near blocks)", "Harare Kopje (granite dome)" })
+            foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsSortMode.None).Where(x => x.name == n))
+                foreach (var r in t.GetComponentsInChildren<Renderer>()) { var b = r.bounds; b.Expand(new Vector3(30f, 1000f, 30f)); keepOut.Add(b); }
+        Vector3 sun = ToSun();
+        var rng = new System.Random(1958);
+        float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+        var q = new (List<Vector3> v, List<Color> c)[4]; for (int i = 0; i < 4; i++) q[i] = (new List<Vector3>(), new List<Color>());
+        Color galv = Palette.Hex("#A3A8A8"), galv2 = Palette.Hex("#8E9496"), rust = Palette.Hex("#8C5236"), rust2 = Palette.Hex("#A0643E");
+        Color[] paint = { Palette.Hex("#4E7A5C"), Palette.Hex("#9A3E34"), Palette.Hex("#4B6C8E"), Palette.Hex("#B08A3A") };
+        Color[] wall = { Palette.Hex("#C9B79A"), Palette.Hex("#B9A88E"), Palette.Hex("#D2C3A6"), Palette.Hex("#A89A86") };
+        Color mango = Palette.Hex("#3E4A2A"), jac = Palette.Hex("#8F6FC4"), msasa = Palette.Hex("#7A6A3A");
+        Vector3 curC = Vector3.zero;
+        float Lit(Vector3 n) => 0.62f + 0.5f * Mathf.Max(0f, Vector3.Dot(n, sun)) + 0.08f * n.y;
+        void Tri(int qi, Vector3 a, Vector3 b, Vector3 c, Color col)
+        {
+            var n = Vector3.Cross(b - a, c - a).normalized;
+            Vector3 outv = (a + b + c) / 3f - curC; outv.y = Mathf.Max(0f, outv.y) * 0.25f;   // outward from the plot centre (walls), up (roofs)
+            if (Vector3.Dot(n, outv) < 0f) n = -n;
+            var cc = col * Lit(n); cc.a = 1f;
+            q[qi].v.Add(a); q[qi].v.Add(b); q[qi].v.Add(c); q[qi].c.Add(cc); q[qi].c.Add(cc); q[qi].c.Add(cc);
+        }
+        void Quad(int qi, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color col) { Tri(qi, a, b, c, col); Tri(qi, a, c, d, col); }
+        int nRoof = 0, nTree = 0, miss = 0, cells = 0;
+        const float PX = 12f, PZ = 18f, Lim = 785f;
+        for (float x = MbC.x - Lim; x < MbC.x + Lim; x += PX)
+            for (float z = MbC.z - Lim; z < MbC.z + Lim; z += PZ)
+            {
+                var c2 = new Vector2(x + R(-2.5f, 2.5f), z + R(-3.5f, 3.5f));
+                float td = TrackDist(c2);
+                if (td < 150f) continue;
+                cells++;
+                float keep = td < 330f ? 0.92f : td < 520f ? 0.6f : 0.42f;
+                if (rng.NextDouble() > keep) continue;
+                var p3 = new Vector3(c2.x, 0, c2.y);
+                if (keepOut.Any(b => b.Contains(p3 + Vector3.up * 5f))) continue;
+                float gy = 0f;
+                if (Physics.Raycast(p3 + Vector3.up * 400f, Vector3.down, out var hit, 600f, ~0, QueryTriggerInteraction.Ignore)) gy = hit.point.y; else miss++;
+                int qi = (c2.x >= MbC.x ? 1 : 0) + (c2.y >= MbC.z ? 2 : 0);
+                var b0 = new Vector3(c2.x, gy - 0.6f, c2.y);
+                curC = b0 + Vector3.up * 1.5f;
+                if (rng.NextDouble() < 1.0 / 6.0)
+                {   // tree crown: a squat octahedron
+                    double t = rng.NextDouble(); Color tc = t < 0.5 ? mango : t < 0.75 ? jac : msasa;
+                    float r = R(3.5f, 6f), hc = R(5f, 8f), cr = r * R(0.55f, 0.8f);
+                    var top = b0 + Vector3.up * (hc + cr); var bot = b0 + Vector3.up * (hc - cr * 0.6f);
+                    float yaw0 = R(0f, 90f);
+                    var ring = new Vector3[4]; for (int k = 0; k < 4; k++) { float a = (yaw0 + k * 90f) * Mathf.Deg2Rad; ring[k] = b0 + new Vector3(Mathf.Cos(a) * r, hc, Mathf.Sin(a) * r); }
+                    for (int k = 0; k < 4; k++) { Tri(qi, ring[k], ring[(k + 1) % 4], top, tc); Tri(qi, ring[(k + 1) % 4], ring[k], bot, tc * 0.8f); }
+                    nTree++; continue;
+                }
+                float w = R(7f, 10.5f), dd = R(5.5f, 8f), eave = R(3f, 4f), rise = R(0.9f, 1.8f), yaw = R(-12f, 12f) + (rng.NextDouble() < 0.5 ? 0f : 90f);
+                var qr = Quaternion.Euler(0, yaw, 0);
+                Vector3 P(float lx, float ly, float lz) => b0 + qr * new Vector3(lx, ly, lz);
+                double u = rng.NextDouble(); Color rc = u < 0.7 ? (rng.NextDouble() < 0.5 ? galv : galv2) : u < 0.9 ? (rng.NextDouble() < 0.5 ? rust : rust2) : paint[rng.Next(paint.Length)];
+                Color wc = wall[rng.Next(wall.Length)];
+                float hw = w * 0.5f, hd = dd * 0.5f;
+                var c00 = P(-hw, 0, -hd); var c10 = P(hw, 0, -hd); var c11 = P(hw, 0, hd); var c01 = P(-hw, 0, hd);
+                if (rng.NextDouble() < 0.6)
+                {   // gable: ridge along x
+                    float e = eave + 0.6f;
+                    var e00 = P(-hw, e, -hd); var e10 = P(hw, e, -hd); var e11 = P(hw, e, hd); var e01 = P(-hw, e, hd);
+                    var r0 = P(-hw - 0.3f, e + rise, 0); var r1 = P(hw + 0.3f, e + rise, 0);
+                    Quad(qi, c00, c10, e10, e00, wc); Quad(qi, c11, c01, e01, e11, wc);
+                    Quad(qi, c10, c11, e11, e10, wc * 0.92f); Quad(qi, c01, c00, e00, e01, wc * 0.92f);
+                    Tri(qi, e10, e11, P(hw, e + rise, 0), wc * 0.92f); Tri(qi, e01, e00, P(-hw, e + rise, 0), wc * 0.92f);
+                    var o00 = P(-hw - 0.3f, e - 0.25f, -hd - 0.5f); var o10 = P(hw + 0.3f, e - 0.25f, -hd - 0.5f); var o11 = P(hw + 0.3f, e - 0.25f, hd + 0.5f); var o01 = P(-hw - 0.3f, e - 0.25f, hd + 0.5f);
+                    Quad(qi, o00, o10, r1, r0, rc); Quad(qi, o11, o01, r0, r1, rc * 0.97f);
+                }
+                else
+                {   // mono-pitch (lean-to), high side at -z
+                    float e = eave + 0.6f, eh = e + rise;
+                    var e00 = P(-hw, eh, -hd); var e10 = P(hw, eh, -hd); var e11 = P(hw, e, hd); var e01 = P(-hw, e, hd);
+                    Quad(qi, c00, c10, e10, e00, wc); Quad(qi, c11, c01, e01, e11, wc);
+                    Quad(qi, c10, c11, e11, e10, wc * 0.92f); Quad(qi, c01, c00, e00, e01, wc * 0.92f);
+                    Quad(qi, P(-hw - 0.3f, eh + 0.05f, -hd - 0.4f), P(hw + 0.3f, eh + 0.05f, -hd - 0.4f), P(hw + 0.3f, e - 0.1f, hd + 0.5f), P(-hw - 0.3f, e - 0.1f, hd + 0.5f), rc);
+                }
+                nRoof++;
+            }
+        var mat = FarMat("Mbare_Roofscape", 0f, false, new Color(0, 0, 0, 0), 1f);
+        int tris = 0;
+        string[] qn = { "SW", "SE", "NW", "NE" };
+        for (int i = 0; i < 4; i++)
+        {
+            if (q[i].v.Count == 0) continue;
+            var m = new Mesh { name = "MbRoofscape" + qn[i], indexFormat = q[i].v.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+            m.SetVertices(q[i].v); m.SetColors(q[i].c); m.SetTriangles(Enumerable.Range(0, q[i].v.Count).ToArray(), 0); m.RecalculateBounds();
+            tris += q[i].v.Count / 3;
+            FarPiece($"Mbare Roofscape {qn[i]}", m, mat, parent);
+        }
+        return $"MB-R1 roofscape: {nRoof} roofs + {nTree} tree crowns over {cells} plots (150 m to the rim), {tris} tris in 4 quadrant meshes, ground raycast misses {miss}";
+    }
+
     /// Retrofit: opens each track scene, runs Apply, saves (no rebuild).
+    public static string ApplyMbare()
+    {
+        EditorSceneManager.OpenScene(Scenes["mbare"], OpenSceneMode.Single);
+        return Apply("mbare");
+    }
+
     public static string ApplyAll()
     {
         var sb = new StringBuilder();
@@ -14601,7 +14843,9 @@ public static class HDVisuals
         // tree line) for Savanna + Mbare; aristea_wreck = open Atlantic band (no near-field cliffs) for Cape Town, sun pitch kept
         // at 38 (HDRI sun 47.4 behind thin cloud); safari_sunset = hazy bushveld low sun for Victoria Falls, game pitch 15 + warm key.
         ["savanna"]  = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 1.2f, sunColour = new Color(1f, 0.97f, 0.92f) },
-        ["mbare"]    = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 1.2f, sunColour = new Color(1f, 0.97f, 0.92f), sunBlend = 0.2f },
+        // TV-MB (MB-L1): golden late-afternoon key, sun 21.5° (shadows ≥ 2.5× height), warm #FFD9A8; the HDRI's own sun disc stays at
+        // 37.8° behind the camera on the main/Musika straight (light yaw 145 in MbLighting). [cheat, small: real 16:45 sun is WSW, 20-28°]
+        ["mbare"]    = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 1.05f, sunColour = new Color(1f, 0.851f, 0.659f), sunBlend = 0.55f, matchElevation = false, sunPitch = 21.5f },
         // B04a (A010, F9): clear deep-blue dry-season sky, sun 18.5 deg; no near-field trees (R1 "Never" item with safari_sunset). The lower half is mirrored sky: the scene covers the horizon.
         ["vicfalls"] = new Sky { hdri = "syferfontein_18d_clear_puresky_2k.hdr", sunU = 0.5994f, sunElev = 18.5f, exposure = 1.0f, sunColour = new Color(1f, 0.94f, 0.84f), sunBlend = 0.5f, matchElevation = false, sunPitch = 20f },
         ["capetown"] = new Sky { hdri = "aristea_wreck_2k.hdr",   sunU = 0.6243f, sunElev = 47.4f, exposure = 0.95f, sunColour = new Color(1f, 0.98f, 0.96f), matchElevation = false, sunPitch = 38f },   // B03: 1.3 blew the sunward half white (R1)
@@ -14645,7 +14889,7 @@ public static class HDVisuals
     public static readonly Dictionary<string, (Color sky, Color eq, Color gnd)> AmbientTri = new Dictionary<string, (Color, Color, Color)>
     {
         ["savanna"]  = (new Color(3.55f, 3.65f, 3.75f), new Color(2.05f, 1.95f, 1.80f), new Color(0.85f, 0.66f, 0.46f)),
-        ["mbare"]    = (new Color(4.60f, 4.70f, 4.75f), new Color(2.55f, 2.42f, 2.25f), new Color(0.95f, 0.70f, 0.52f)),
+        ["mbare"]    = (new Color(3.45f, 3.55f, 3.70f), new Color(2.30f, 2.12f, 1.92f), new Color(1.05f, 0.72f, 0.48f)),   // TV-MB: sky −25 % (low sun), cooler; equator −10 %; gnd warmer
         ["vicfalls"] = (new Color(0.80f, 0.92f, 1.10f), new Color(0.55f, 0.58f, 0.62f), new Color(0.26f, 0.23f, 0.18f)),
         ["capetown"] = (new Color(1.02f, 1.08f, 1.18f), new Color(0.62f, 0.63f, 0.66f), new Color(0.28f, 0.25f, 0.21f)),
     };
@@ -15393,7 +15637,7 @@ public static class SceneryV2
                 pal = new Sv2GroundPalette { soil = Hex("#93573A"), soilAlt = Hex("#A08D74"), vegetation = Hex("#8E8650"), wear = Hex("#6B4A32"), rock = Hex("#8A8378"), macroTint = 0.08f },
                 detailSet = "laterite_red", albedoScale = 0.72f, oldGround = new[] { "Red Earth Ground" }, skipRoots = new[] { "Backdrop" },
                 pinNames = new[] { "Rufaro Stadium", "Grandstand", "Houses", "Houses Back", "Houses Detail", "Houses Back Detail", "Market Stalls", "Market Parasols", "Netball", "Mural Wall", "Rank Shelters", "Catch Fence", "Billboards", "Banner Gantry", "ZESA Poles", "ZESA Lines", "Umbrellas", "Parked Kombis", "Rank Kombis", "Flags" },
-                fog = Hex("#C8D2D2"), fogDensity = 0.0019f, groundTint = new Color(0.78f, 0.78f, 0.88f), grassKeys = new[] { "dry_grass", "grass_mid" }, grassCap = 250
+                fog = Hex("#BDCDD8"), fogDensity = 0.0012f, groundTint = new Color(0.78f, 0.78f, 0.88f), grassKeys = new[] { "dry_grass", "grass_mid" }, grassCap = 250   // TV-MB (MB-A1): was #C8D2D2 / 0.0019 (1 km 97 % fog hid every far layer); cool sky-blue distance fog, warm dust from the height fog
             };
             case "vicfalls": return new Cfg
             {

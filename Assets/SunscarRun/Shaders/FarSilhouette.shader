@@ -10,6 +10,7 @@ Shader "Sunscar/FarSilhouette"
         _Tint ("Tint (multiplies vertex colour)", Color) = (1, 1, 1, 1)
         _FogBias ("Extra fog fraction (0-1)", Range(0, 1)) = 0
         _FogTint ("Fog colour override (a = weight)", Color) = (0, 0, 0, 0)
+        _SceneFog ("Scene fog weight (1 = full exp² curve, 0 = bias only)", Range(0, 1)) = 1
         [Toggle] _Skirt ("Skirt (alpha from vertex colour a)", Float) = 0
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Src blend", Float) = 1
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Dst blend", Float) = 0
@@ -33,7 +34,7 @@ Shader "Sunscar/FarSilhouette"
 
             CBUFFER_START(UnityPerMaterial)
                 half4 _Tint, _FogTint;
-                half _FogBias, _Skirt;
+                half _FogBias, _Skirt, _SceneFog;
             CBUFFER_END
 
             struct A { float4 pos : POSITION; half4 c : COLOR; };
@@ -54,7 +55,7 @@ Shader "Sunscar/FarSilhouette"
                 half3 fogCol = lerp(unity_FogColor.rgb, _FogTint.rgb, _FogTint.a);
                 // scene fog first (MixFog keeps the band on the same curve as the rest of the far scene) ...
                 #if defined(FOG_LINEAR) || defined(FOG_EXP) || defined(FOG_EXP2)
-                    half sceneVis = saturate(ComputeFogIntensity(i.fog));
+                    half sceneVis = lerp(1, saturate(ComputeFogIntensity(i.fog)), _SceneFog);   // TV-MB: bands past the exp² wall use bias only
                 #else
                     half sceneVis = 1;
                 #endif

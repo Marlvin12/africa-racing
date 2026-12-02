@@ -1149,7 +1149,9 @@ public static class Verify
 
     // Play mode: starts a Medium race (player on autopilot), lets the pack get going, then samples 300 rendered
     // frames: UnityStats batches/setPass/triangles and mean/p95 unscaled frame time. Budget per TECH_PLAN §4.
-    public static async Task<string> PerfRace(int frames = 300, float warmS = 4f)
+    // TV-MB: offRoot = a GameObject name to deactivate after the restart (a batch's view layers) and, with fogOff, the
+    // TrackAtmosphere height fog set neutral: the "feature off" half of a same-session A/B.
+    public static async Task<string> PerfRace(int frames = 300, float warmS = 4f, string offRoot = "", bool fogOff = false)
     {
         RequirePlay();
         GameSession.Difficulty = Difficulty.Medium;
@@ -1157,6 +1159,8 @@ public static class Verify
         rm.Restart();
         await Task.Delay(300); await WaitGame(1.3f);
         rm = Object.FindFirstObjectByType<RaceManager>();   // Restart reloads the scene
+        if (!string.IsNullOrEmpty(offRoot)) { var off = GameObject.Find(offRoot); if (off) off.SetActive(false); }
+        var taOff = fogOff ? Object.FindFirstObjectByType<TrackAtmosphere>() : null; if (taOff) taOff.enabled = false;
         var auto = rm.car.gameObject.AddComponent<AIDriver>();
         auto.profile = AIDriverProfile.PlayerBrain(); auto.line = Object.FindFirstObjectByType<RacingLine>(); auto.manager = rm;
         await WaitGame(0.1f);
@@ -1188,7 +1192,8 @@ public static class Verify
             .Add("srpBatcher", UnityEngine.Rendering.GraphicsSettings.useScriptableRenderPipelineBatching)
             .Add("gameViewPx", $"{Screen.width}x{Screen.height}").Add("raceState", rm.State.ToString())
             .Add("gcMeanB", (float)gcs.Average()).Add("gcMedianB", (float)gcs.OrderBy(x => x).ElementAt(gcs.Count / 2))
-            .Add("gcZeroFrames", gcs.Count(x => x == 0)).Add("scene", UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
+            .Add("gcZeroFrames", gcs.Count(x => x == 0)).Add("scene", UnityEngine.SceneManagement.SceneManager.GetActiveScene().name)
+            .Add("offRoot", offRoot).Add("fogOff", fogOff);
         gcRec.Dispose();
         return Result("PerfRace", pass, m);
     }
@@ -2229,6 +2234,24 @@ public static class Verify
             HudCanvases(true);
         }
         return Result("TvShots", files.Count > 0, new Json().Add("track", track).Add("shots", files.Count).Add("detail", string.Join(" | ", kmh)));
+    }
+
+    // TV-MB regression captures: chase frames at arbitrary d with the TvShots recipe → Screenshots/TV_<tag>_<name>.jpg
+    public static async Task<string> TvShotsAt(string tag, string names, string ds)
+    {
+        RequirePlay();
+        var n = names.Split(','); var d = ds.Split(',').Select(x => float.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        var files = new List<string>();
+        for (int i = 0; i < n.Length; i++)
+        {
+            Time.timeScale = 1f;
+            await RaceShot(d[i], 2.5f);
+            HudCanvases(false); Time.timeScale = 0f;
+            await NextFrame(); await NextFrame();
+            files.Add(TvGrab($"Screenshots/TV_{tag}_{n[i]}.jpg"));
+            Time.timeScale = 1f; HudCanvases(true);
+        }
+        return Result("TvShotsAt", files.Count == n.Length, new Json().Add("files", string.Join(",", files)));
     }
 
     static List<UnityEngine.Rendering.Universal.ScriptableRendererFeature> FogFeatures()
