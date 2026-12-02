@@ -28,7 +28,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _DstBlend: 0
-    - _FogBias: 0.36
+    - _FogBias: 0.26
     - _SceneFog: 0
     - _Skirt: 0
     - _SrcBlend: 1

@@ -3120,9 +3120,11 @@ public static class BuildScene
             }));
             var patchDecal = DecalMat("MbPatchDecal", DecalTex("MbPatchTex", 64, 64, (u, v) =>
             {
-                Color c = Palette.Mbare.AsphaltPatch * (0.92f + 0.16f * Mathf.PerlinNoise(u * 9f, v * 9f)); 
+                // TV-MB2: was Palette AsphaltPatch #6A5E58 at 85-100 % alpha: on the dark B11 tar under the golden grade it read as a
+                // translucent brown rectangle beside the car (TV_MB_MB-6, MB-3, FINAL_MB-01). Now a fresher-tar value a step off the road, softer edge
+                Color c = Palette.Hex("#2C2926") * (0.92f + 0.16f * Mathf.PerlinNoise(u * 9f, v * 9f));
                 float e = Mathf.Min(Mathf.Min(u, 1 - u), Mathf.Min(v, 1 - v));
-                c.a = Mathf.Clamp01(e * 14f) * (0.85f + 0.15f * Mathf.PerlinNoise(u * 23f + 3f, v * 23f)); return c;
+                c.a = Mathf.Clamp01(e * 8f) * (0.55f + 0.15f * Mathf.PerlinNoise(u * 23f + 3f, v * 23f)); return c;
             }));
             for (float s = 40f; s < L; s += 60f + (float)rng.NextDouble() * 30f)
             {
@@ -6375,7 +6377,7 @@ public static class BuildScene
                     if (Clear(pos) < need) continue;
                     Rnd(0, 360);
                 }
-                int ng = 0, nb = 0, nr = 0, nClusters = 0;
+                int ng = 0, nb = 0, nr = 0, nClusters = 0, nPatchShrunk = 0;
                 // A079 (B12): Poisson-disc clusters (centres >= 14 m apart, 3-10 plants each, denser at the middle, a rock in
                 // some) instead of 900 independent uniform tries that read as evenly sprinkled specks
                 var cc = new List<Vector3>(); int k = 0;
@@ -6392,7 +6394,12 @@ public static class BuildScene
                         // clump blends into the laterite instead of sitting on a flat orange plain
                         var keepM = mbM; mbM = Matrix4x4.identity;
                         MbBegin(SN(i), "Scrub Patches", false, exempt: true);
-                        P(mScrubPatch, signQuad, c0 + Vector3.up * 0.035f, new Vector3(rad * 3.3f, rad * R12(2.5f, 3.1f), 1f), Quaternion.Euler(-90f, R12(0, 360), 0));   // RW2b: bigger, the rim feathers out
+                        var pS = new Vector3(rad * 3.3f, rad * R12(2.5f, 3.1f), 1f); var pR = Quaternion.Euler(-90f, R12(0, 360), 0);
+                        // TV-MB2: the patch (up to 23 m) used to reach over the wall line onto the tar (a translucent brown rectangle in
+                        // TV_MB_MB-6 / MB-3 / FINAL_MB-01): shrink it so its half-diagonal stays 0.75 m behind the outer wall face
+                        float pHalf = 0.5f * Mathf.Sqrt(pS.x * pS.x + pS.y * pS.y), pMax = Mathf.Max(0.5f, Clear(c0) - 0.75f);
+                        if (pHalf > pMax) { pS.x *= pMax / pHalf; pS.y *= pMax / pHalf; nPatchShrunk++; }
+                        P(mScrubPatch, signQuad, c0 + Vector3.up * 0.035f, pS, pR);   // RW2b: bigger, the rim feathers out
                         mbM = keepM;
                     }
                     for (int q = 0; q < items; q++, k++)
@@ -6425,7 +6432,7 @@ public static class BuildScene
                         if (r < 0.62) ng++; else nb++;
                     }
                 }
-                log.AppendLine($"scatter (merged per sector, behind the walls): {nClusters} clusters, {ng} small bushes, {nb} bushes, {nr} rocks");
+                log.AppendLine($"scatter (merged per sector, behind the walls): {nClusters} clusters ({nPatchShrunk} scrub patches shrunk behind the wall line), {ng} small bushes, {nb} bushes, {nr} rocks");
             }
         }
 
@@ -6486,8 +6493,10 @@ public static class BuildScene
     {
         var sunGo = new GameObject("Sun (Mbare, late October 16:45)");
         var sun = sunGo.AddComponent<Light>();
-        sun.type = LightType.Directional; sun.color = Palette.Mbare.SunLight; sun.intensity = 1.25f;
-        sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.85f;
+        // TV-MB2: intensity 1.25 → 3.6, strength 0.85 → 0.9. At 21.5° the key gave the tar only ~11 % of its light (ambient
+        // trilight sky 3.45 dwarfed 1.25 × sin 21.5° = 0.46), so no shadow read on it; with the ambient cut below it is ~50 %.
+        sun.type = LightType.Directional; sun.color = Palette.Mbare.SunLight; sun.intensity = 3.6f;
+        sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.9f;
         sunGo.transform.rotation = Quaternion.Euler(35f, 145f, 0f);   // TV-MB: yaw 70 → 145 = sun behind-left (55° off the axis) on the main/Musika straight (heading +x), so barrier shadows fall across the tar; pitch set by SkyPass
         var sky = new Material(Shader.Find("Skybox/Procedural")) { name = "MbareSky" };
         sky.SetColor("_SkyTint", Color.Lerp(Palette.Mbare.SkyTop, Palette.Mbare.Haze, 0.4f));
@@ -6517,10 +6526,10 @@ public static class BuildScene
         var bloom = prof.Add<Bloom>(true); RW1Bloom(bloom, 0.4f);   // RW1a: was intensity 0.4 / threshold 1.1 / scatter 0.6, no clamp (huge sun disc, lamp flare)
         var vig = prof.Add<Vignette>(true); vig.intensity.value = 0.24f; vig.color.value = Palette.Shadow;
         // TV-MB (MB-G1): golden grade: cool shadows / warm highlights, saturation 12 → 4 (the accents carry colour), contrast 12, WB 10
-        var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 4f; ca.contrast.value = 12f; ca.postExposure.value = 0.05f;
+        var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 4f; ca.contrast.value = 12f; ca.postExposure.value = 0.25f;   // TV-MB2: 0.05 → 0.25 (ambient cut darkened the tar)
         ca.colorFilter.overrideState = false; ca.hueShift.overrideState = false;
         var wb = prof.Add<WhiteBalance>(true); wb.temperature.value = 10f; wb.tint.value = 4f;
-        var st = prof.Add<SplitToning>(true); st.shadows.value = Palette.Hex("#3E5A7A"); st.highlights.value = Palette.Hex("#E8B27A"); st.balance.value = 15f;
+        var st = prof.Add<SplitToning>(true); st.shadows.value = Palette.Hex("#3E5A7A"); st.highlights.value = Palette.Hex("#E2BC90"); st.balance.value = -15f;   // TV-MB2: was #E8B27A / +15 (toned the bright clouds cream)
         var smh = prof.Add<ShadowsMidtonesHighlights>(true);
         smh.shadows.value = new Vector4(0.96f, 0.99f, 1.06f, 0f); smh.midtones.value = new Vector4(1f, 1f, 1f, 0f); smh.highlights.value = new Vector4(1.05f, 1.0f, 0.95f, 0f);
         foreach (var c in prof.components) AssetDatabase.AddObjectToAsset(c, prof);
@@ -14019,14 +14028,15 @@ public static class TrackViews
         float[] spikes = { 23f, 71f, 138f, 176f, 204f, 251f, 287f, 331f };
         System.Func<float, float> nearCrest = th =>
         {
-            float h = 30f + 14f + 8f * Mathf.PerlinNoise(th * 0.13f, 1.3f) + 4.5f * Mathf.PerlinNoise(th * 1.9f, 5.1f);
+            float h = 30f + 20f + 8f * Mathf.PerlinNoise(th * 0.13f, 1.3f)   // TV-MB2: +6 m so the tree line clears the roofscape
+                      + 4.5f * Mathf.PerlinNoise(th * 1.9f, 5.1f);
             float lower = Mathf.Max(Bump(th, 0f, 38f) * 0.55f, Bump(th, cbdBear, 7f));
             h = Mathf.Lerp(h, 33f + 2f * Mathf.PerlinNoise(th * 1.9f, 5.1f), lower);
             foreach (var sp in spikes) if (Mathf.Abs(Mathf.DeltaAngle(th, sp)) < 0.45f) h += 13f;
             return h;
         };
         var nearB = Band("Mbare Near Band (suburb tree line)", MbC, 820f, 1150f, 0f, 360f, nearCrest,
-            Palette.Hex("#5A6040"), Palette.Hex("#394030"), 0.36f, root, 0f,
+            Palette.Hex("#4C5434"), Palette.Hex("#2E3526"), 0.26f, root, 0f,   // TV-MB2: darker, fog 0.36 → 0.26 (barely read)
             (th, top) => Mathf.PerlinNoise(th * 1.7f, 9.2f) > 0.66f && top > 0.55f ? new Color(0.56f, 0.44f, 0.77f, 0.65f)
                        : spikes.Any(sp => Mathf.Abs(Mathf.DeltaAngle(th, sp)) < 0.45f) && top > 0.8f ? new Color(0.62f, 0.6f, 0.57f, 0.8f) : new Color(0, 0, 0, 0));
         // MB-H1 far band: low granite hills, 2-3 domes, cooler and lighter (65 % fog)
@@ -14052,7 +14062,7 @@ public static class TrackViews
     {
         var v = new List<Vector3>(); var col = new List<Color>(); var tri = new List<int>();
         Vector3 sun = ToSun();
-        Color lit = Palette.Hex("#A0978A"), shade = Palette.Hex("#56524C");
+        Color lit = Palette.Hex("#86786A"), shade = Palette.Hex("#3E3A38");   // TV-MB2: was #A0978A / #56524C (+ fog read as cream "snowmen")
         void Ellipsoid(Vector3 o, Vector3 r, int nu, int nv, float seed)
         {
             int b = v.Count;
@@ -14066,7 +14076,7 @@ public static class TrackViews
                     var p = o + new Vector3(dir.x * r.x * n, flat * r.y, dir.z * r.z * n);
                     v.Add(p);
                     var nrm = new Vector3(dir.x / r.x, dir.y / Mathf.Max(1f, r.y), dir.z / r.z).normalized;
-                    float k = Mathf.Clamp01(Vector3.Dot(nrm, sun) * 0.6f + 0.25f + 0.35f * dir.y);
+                    float k = Mathf.Clamp01(Vector3.Dot(nrm, sun) * 0.75f + 0.2f + 0.15f * dir.y);   // TV-MB2: stronger sun/shade split, less top-white
                     var cc = Color.Lerp(shade, lit, k); cc.a = 1f; col.Add(cc);
                 }
             for (int j = 0; j < nv; j++)
@@ -14089,7 +14099,7 @@ public static class TrackViews
         }
         var m = new Mesh { name = name, indexFormat = v.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
         m.SetVertices(v); m.SetColors(col); m.SetTriangles(tri, 0); m.RecalculateBounds();
-        return FarPiece(name, m, FarMat("FarBand_Mbare_Far_Kopje", 0.42f, false, new Color(0, 0, 0, 0), 0f), parent);
+        return FarPiece(name, m, FarMat("FarBand_Mbare_Far_Kopje", 0.30f, false, new Color(0.62f, 0.69f, 0.78f, 0.7f), 0f)   /* TV-MB2: fog 0.42 → 0.30, toward a blue haze (was the cream-white fog colour) */, parent);
     }
 
     // MB-R1: a continuous sawtooth of corrugated roofs (150 m from the circuit to the ground rim) on a jittered 12 × 18 m plot grid,
@@ -14845,7 +14855,7 @@ public static class HDVisuals
         ["savanna"]  = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 1.2f, sunColour = new Color(1f, 0.97f, 0.92f) },
         // TV-MB (MB-L1): golden late-afternoon key, sun 21.5° (shadows ≥ 2.5× height), warm #FFD9A8; the HDRI's own sun disc stays at
         // 37.8° behind the camera on the main/Musika straight (light yaw 145 in MbLighting). [cheat, small: real 16:45 sun is WSW, 20-28°]
-        ["mbare"]    = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 1.05f, sunColour = new Color(1f, 0.851f, 0.659f), sunBlend = 0.55f, matchElevation = false, sunPitch = 21.5f },
+        ["mbare"]    = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 0.85f, sunColour = new Color(1f, 0.851f, 0.659f), sunBlend = 0.55f, matchElevation = false, sunPitch = 21.5f },   // TV-MB2: exposure 1.05 → 0.85 (cream sun-side glow in MB-2/MB-5)
         // B04a (A010, F9): clear deep-blue dry-season sky, sun 18.5 deg; no near-field trees (R1 "Never" item with safari_sunset). The lower half is mirrored sky: the scene covers the horizon.
         ["vicfalls"] = new Sky { hdri = "syferfontein_18d_clear_puresky_2k.hdr", sunU = 0.5994f, sunElev = 18.5f, exposure = 1.0f, sunColour = new Color(1f, 0.94f, 0.84f), sunBlend = 0.5f, matchElevation = false, sunPitch = 20f },
         ["capetown"] = new Sky { hdri = "aristea_wreck_2k.hdr",   sunU = 0.6243f, sunElev = 47.4f, exposure = 0.95f, sunColour = new Color(1f, 0.98f, 0.96f), matchElevation = false, sunPitch = 38f },   // B03: 1.3 blew the sunward half white (R1)
@@ -14889,7 +14899,7 @@ public static class HDVisuals
     public static readonly Dictionary<string, (Color sky, Color eq, Color gnd)> AmbientTri = new Dictionary<string, (Color, Color, Color)>
     {
         ["savanna"]  = (new Color(3.55f, 3.65f, 3.75f), new Color(2.05f, 1.95f, 1.80f), new Color(0.85f, 0.66f, 0.46f)),
-        ["mbare"]    = (new Color(3.45f, 3.55f, 3.70f), new Color(2.30f, 2.12f, 1.92f), new Color(1.05f, 0.72f, 0.48f)),   // TV-MB: sky −25 % (low sun), cooler; equator −10 %; gnd warmer
+        ["mbare"]    = (new Color(1.38f, 1.42f, 1.48f), new Color(1.27f, 1.17f, 1.06f), new Color(0.74f, 0.50f, 0.34f)),   // TV-MB: sky −25 % (low sun), cooler; equator −10 %; gnd warmer. TV-MB2: sky ×0.4, eq ×0.55, gnd ×0.7 with the key 1.25 → 3.6 (MbLighting) so shadows read on the tar
         ["vicfalls"] = (new Color(0.80f, 0.92f, 1.10f), new Color(0.55f, 0.58f, 0.62f), new Color(0.26f, 0.23f, 0.18f)),
         ["capetown"] = (new Color(1.02f, 1.08f, 1.18f), new Color(0.62f, 0.63f, 0.66f), new Color(0.28f, 0.25f, 0.21f)),
     };
