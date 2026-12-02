@@ -1,0 +1,292 @@
+# Forza day backlog: Sunscar Run (2026-12-02, owner at work)
+
+**Owner's ask:** "we want to be Forza good". Keep building on our own while the owner is at work. This is the orchestrator's queue.
+
+**Sources** (read these before each batch):
+- `docs/research/FORZA_UI_BENCHMARK_PLAN.md`: the backlog P0/P1/P2, acceptance lines and principles §4. Called **BP** below.
+- `docs/research/FORZA_WHY_PLAYERS_LOVE_IT.md` §6: lesson table #1–#20. Called **WL** below.
+- `docs/UI_POLISH_PLAN.md` §1: the test contract. **Never break it.**
+
+---
+
+## Rules
+
+These are the same as the overnight and day runs, plus the lessons from Dec 1.
+
+**Unity**
+- Only one Unity-driving agent at a time.
+- Builder brief: `docs/TECH_PLAN.md` §6.1. Reviewer brief: §6.4.
+- Every batch needs:
+  - a clean compile
+  - 0 new console errors
+  - Verify tests passing: MenuFlow, GarageRoster, Hud, Cameras, NameTags, Race3Laps on Savanna and on one more track
+  - a commit
+  - a log line in `docs/OVERNIGHT_LOG.md`
+- Restart the Editor between batches (`unity close <proj> --force`, then `unity open`). Swap fills the disk otherwise.
+
+**Owner's progress is real now**
+- Snapshot all `sunscar.*` PlayerPrefs before any test.
+- Restore them after the test: import the snapshot, then delete only the keys that are absent from it. Re-check after the Editor quits.
+- Never reset progress.
+- Cloud Save stays untouched.
+
+**The owner's app**
+- If `pgrep -x "Sunscar Run"` finds it running, the owner is playing. Pause all Play and builds, and never quit the app.
+
+**Disk**
+- Below 5 GB free: run `bash AgentScripts/disk_guardian.sh`.
+- Below 3 GB: commit and hold for an Editor restart.
+- Below 2 GB: no Unity work.
+- Never delete the owner's worktrees.
+
+**Other rules**
+- No computer-use while the owner is away.
+- No new downloads below 4 GB free.
+- Licences: CC0/CC-BY only, with every asset credited in `docs/CREDITS.md`.
+- **No Forza trademarks, fonts, art, pink/magenta accent or "Wheelspin"/"Drivatar" wording.** Borrow the patterns, keep our identity (BP §4 rule 10).
+- Push to `github` after each review gate. Never push in the middle of a batch.
+
+**Captures**
+- Every UI item is proven with 1920×1080 captures named `Screenshots/FZ_<item>_*.jpg`.
+- Each capture is scored against its BP acceptance lines.
+- Record each capture as before/after.
+
+**Timing (owner 06:25: "dont stop till i come back")**
+- The core queue's final gate plus an app rebuild must be done by **17:30**, so a fresh `Builds/SunscarRun.app` is ready.
+- After that, **keep going** through the stretch batches until the owner returns (their app starts, or they message). After every later gate, rebuild the app again so it is always fresh.
+- Stop instantly (commit + pause) if `pgrep -x "Sunscar Run"` finds the owner playing.
+
+Status: [ ] todo · [~] running · [x] done · [-] skipped · [!] failed
+
+---
+
+## Queue
+
+### [ ] FZ-PREP: Unity-free staging (runs in parallel with F1, no Editor)
+
+**Goal:** write the C# skeletons for F3 and F5 in `AgentScripts/Staging/Forza/`, so those batches start from compiled code.
+
+**Files**
+- `AccessibilitySettings.cs`: a PlayerPrefs `sunscar.a11y.*` store with these settings: TextScale, HudScale, HighContrast, ColourBlind, ReduceMotion, NotifySeconds, and the HUD element toggles.
+- `CarRating.cs`: SR 100–999 from `VehicleConfig`, plus class bands.
+- `PayoutTable.cs`: payout per place and difficulty, plus assist multipliers.
+- `ToastQueue.cs`: priority queue, one toast visible, collapse repeats.
+- `HudStatusStrip.cs`
+- `ChainReadout.cs` (for D8)
+
+**Check:** compile against `Assembly-CSharp.dll` with Unity's Roslyn, as in the UI_POLISH_PLAN staging, plus headless rule checks for SR, payout and the queue.
+
+**Cap:** 90 min.
+
+### [ ] F1: Screen ownership (results + pre-race)
+
+Covers BP **P0-1**, **P0-5**, plus WL #1 and #2.
+
+**Shared HUD group**
+- Add one `CanvasGroup hudGroup` in `RaceHUD` around the banner, standings, BEST plate, gauge, nitro, ABS/TCS, minimap and toasts.
+- Name tags go through their own owner.
+
+**Pre-race**
+- The HUD is at 0 during `GridIntro` and the intro card.
+- The intro card becomes the **event card**: track, then meta, then GRID SLOT, then RIVAL with a livery chip, then PODIUM PAYS P1/P2/P3.
+- Show 3 key-hint chips and no mixed-case text.
+- On Enter: the card slides out, the HUD fades in (0.22 s, 0.04 s stagger), then the gantry starts.
+
+**Results**
+- The HUD fades out.
+- A podium/orbit camera runs on the player car.
+- Staged line items: POSITION → CLEAN RACE → FASTEST LAP → DIFFICULTY ×n → TOTAL CR (the pill pulses) → XP bar → LEVEL UP → UNLOCKED card (if any).
+- Add a distinct sting per podium place and a "+X vs last time" line (WL #2).
+- Enter skips to the end. RACE AGAIN stays the default.
+
+**Contract**
+- Keep `panel`, `resultsTitle`, `bestText` and `ResultRowsText`.
+- Payout values come from `PayoutTable` (if FZ-PREP is done) or the current credits logic.
+
+**Proof:** `FZ_P0-1_*` at +1.0 s, +3.5 s, and after level-up; `FZ_P0-5_*` during the card and 0.5 s after Enter.
+
+**Cap:** 120 min.
+
+### [ ] F2: HUD legibility + toast discipline
+
+Covers BP **P0-4** and **P1-5** (the toast part), plus WL #12.
+
+**HUD**
+- Add `HudStatusStrip` under the gauge: ABS, TCS and BOOST chips on glass. BOOST has READY / CHARGING / EMPTY states.
+- The gear digit goes to H1 inside the ring.
+- Every HUD text sits on a plate with alpha ≥ 0.6.
+- Minimum HUD type is Caption 20; no Micro text in the HUD.
+
+**Toasts**
+- `ToastQueue`: one visible, priority FINAL LAP > FASTEST LAP > NEW RECORD > callouts.
+- Keep the y 300–620 centre band clear.
+
+**Contract:** keep `NitroBarFill`, `GearText`, `RpmBarFill` and `ShiftLightOn`.
+
+**Proof:** `FZ_P0-4_*` race frames on Mbare and Savanna, and `FZ_P1-5_toast_*`.
+
+**Cap:** 90 min.
+
+### [ ] F-A133: Victoria Falls aerial (owner 06:25: "fix it")
+
+Audit row A133, rated 6 at R13 (`RV_R13_A133_S8.jpg`). Remaining faults: a pale flat talus wedge, flat-plate islands, a straight spit at S8. Spec: `docs/VICFALLS_SPEC.md` §7.4 a/b. Pose S8 = (300, 420, −520), yaw 35, pitch 32, fov 55 via `Verify.ShotCam`.
+
+- Islands become low mounds with reeds; break the spit into a ragged edge; give the talus wedge rock detail and shading (no flat pale plane).
+- Do not regress S4/S6 or the chase views. Mbare/VF perf budget: +40 batches.
+- **Proof:** `FZ_A133_S8.jpg` plus S4/S6/chase regression shots. Target rating 7.
+
+**Cap:** 90 min.
+
+### [ ] R-F1: Review gate (F1 + F2 + F-A133)
+
+The reviewer works in a fresh Editor:
+1. Re-rate the BP acceptance lines from the `FZ_*` captures.
+2. Run the full regression.
+3. Run Editor perf on Mbare against the R13 baseline. The budget is +20 batches for UI.
+4. Push.
+
+No app build at this gate. Send-backs go to F-FIX before R-F2.
+
+### [ ] F3: Accessibility tab + first-run prompt + HUD toggles
+
+Covers BP **P0-2**, plus WL #5 (toggles) and WL #6.
+
+**Settings tab**
+- Add an `ACCESSIBILITY` entry to `SettingTabs`, inserted **before CREDITS**. Check that the Q/E tab tests still pass.
+- Rows:
+  - TEXT SIZE 100/115/130/150
+  - HUD SCALE 80–130
+  - HIGH CONTRAST
+  - COLOUR-BLIND UI (Off/Deuter/Protan/Tritan, with a ▲▼ shape cue on deltas)
+  - REDUCE MOTION
+  - NOTIFICATION TIME 2/4/6 s
+  - HUD ELEMENTS: standings, minimap, name tags, delta, braking line. Each is On/Off, plus an "only when braking" option for the line.
+
+**Hooks**
+- `UITheme` gets a TextScale multiplier.
+- `PaletteUI` gets a colour-set swap.
+- `UITween` and `ScreenTransition` honour ReduceMotion: OutBack → OutCubic, and the wipe becomes a 0.16 s fade.
+- `RaceHUD` applies the toggles and HudScale to the root RectTransforms, not the canvas.
+
+**First-run prompt:** an overlay card shown before Title when `sunscar.a11y.seen` is absent. Do **not** add a `Screen` enum value. Keep MenuFlow passing.
+
+**Testing:** snapshot and restore the a11y keys too. The owner must not see the prompt again on their next launch unless it is new for them. Decide: show it once, and mark it seen during the tests' restore only if the owner's snapshot had it.
+
+**Proof:** `FZ_P0-2_*`, covering acceptance lines (a)–(f).
+
+**Cap:** 150 min.
+
+### [ ] F4: The car is the hero + title + one-press continue
+
+Covers BP **P0-3**, **P1-8**, plus WL #7.
+
+**Composition**
+- Reframe the camera so the car's full silhouette sits above the tile row on Main, Garage, Race setup and Settings.
+- Tile height 220 → 168.
+- Mask or fade the platform outline where it crosses UI.
+- One brand mark per screen. Drop the top-left wordmark on Main.
+
+**Title**
+- Glyph-aware PRESS prompt.
+- Footer at Caption size.
+- Logo hand-off from the splash.
+
+**Continue**
+- On Main, a key hint `[R]/Ⓨ CONTINUE` relaunches the last setup through `StartQuickRace(...)` with the stored prefs.
+- **Do not add or reorder tiles.** Index 2 must stay GARAGE (MenuFlow).
+
+**Proof:** `FZ_P0-3_*` on main, garage and race setup (wheels visible, no outline crossing glass, one logo), and `FZ_P1-8_title`.
+
+**Cap:** 120 min.
+
+### [ ] F5: Show the consequence before you commit
+
+Covers BP **P1-1**, **P1-7**, plus WL #3 and #4.
+
+**Garage**
+- An SR rating next to the class chip ("D 412").
+- 5 StatBars on every Garage tab, with ghost deltas when browsing.
+
+**Race setup**
+- The info panel adds REWARDS P1/P2/P3 and a difficulty bonus line, plus a 6-chip opponent strip.
+- One focus signal on track cards: drop the amber rail.
+- Add a CAR row **after LAPS, before START**. First check the plan §4.5 row semantics and any Verify that indexes START. If a test indexes START, put the car as a line in the info panel instead.
+
+**Rewind (WL #3)**
+- Unlimited on the Beginner and Standard assist presets. Pro keeps 3 with a payout bonus.
+- Records flag "rewind used".
+- This is reversible. Put it behind `GameSettings`, defaulting to the new behaviour, and **list it for the owner's OK**.
+
+**Payout multiplier (WL #4):** show a live multiplier next to DIFFICULTY and each ASSIST row.
+
+**Proof:** `FZ_P1-1_*` and `FZ_P1-7_*`.
+
+**Cap:** 120 min.
+
+### [ ] R-F2: Final gate + rebuild (by 17:30)
+
+1. Gate F3–F5 and any F-FIX.
+2. Run the full regression on all 4 tracks.
+3. Restore the owner's PlayerPrefs.
+4. Rebuild `Builds/SunscarRun.app`.
+5. Run player perf on Medium with AC power, Editor idle. The target is 60 fps on all 4 tracks.
+6. Write a **"Forza day summary"** at the top of `OVERNIGHT_LOG.md`:
+   - what changed
+   - before/after capture pairs
+   - which BP items are done
+   - the owner decisions below
+7. Push.
+
+---
+
+## Stretch (only if R-F2 can still finish by 17:30)
+
+### [ ] F6: Celebration + hub progress
+
+Covers BP **P1-2** (car reveal beat on switch), **P1-3** (NEXT UP on the RACE tile, XP bar in TopBadges, CAREER progress teaser) and **P1-4 partial** (pause: DoF blur, hide the HUD, CONTROLS as a hint grid).
+
+Do **not** add the SETTINGS item, because that changes `PauseMenuText`. It waits for the owner.
+
+**Cap:** 90 min.
+
+### [ ] F7: D8 drift scoring + chain readout
+
+Covers BP **P1-6** and WL #9.
+
+- Use the staged `AgentScripts/Staging/Drift/` code.
+- The centre-low chain readout uses our own move names (SLIDE, NEAR MISS, KOMBI DODGE).
+- Points bank on a clean end. A crash means LOST.
+
+**Cap:** 120 min.
+
+### [ ] F8: Credits redesign + loading stakes
+
+Covers BP **P2-4** (no URL hashes, role groups) and **P2-6** (sharp loading art, 8 px bar, grid slot and payouts on the loading card).
+
+**Cap:** 60 min.
+
+---
+
+## Not today (owner decisions first)
+
+These are listed in the summary for the owner:
+
+1. **Pause SETTINGS item:** extends `PauseMenuText` to `RESUME|*RESTART|SETTINGS|QUIT TO MENU`. Is it OK to change the test?
+2. **Unlimited rewind on Beginner/Standard (F5):** keep it or revert?
+3. **Upgrades / car progression (BP P2-3, WL #10):** do we want it, and is it per-car level (FM2023) or credits-only (FH)?
+4. **Career ladder (WL #11):** "Mbare Underground → Zambezi GP → Atlantic". Approve the structure?
+5. **Livery editor v1 (BP P2-2), paint finishes (BP P2-1), Sunscar FM radio (WL #14)**
+6. ~~A133~~: owner said fix it (now batch F-A133).
+
+---
+
+## Heartbeat
+
+Every 30 min, append a line to `OVERNIGHT_LOG.md` in this form:
+
+`HH:MM Dec 2 — Forza heartbeat: <batch> running. <battery>; <disk>`
+
+At each heartbeat:
+- Check `pgrep -x "Sunscar Run"` (the owner's app).
+- Check free disk.
+- Check swap.
