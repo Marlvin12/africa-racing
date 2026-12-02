@@ -137,7 +137,7 @@ Covers BP **P0-4** and **P1-5** (the toast part), plus WL #12.
 
 **Cap:** 90 min.
 
-### [ ] F-A133: Victoria Falls aerial (owner 06:25: "fix it")
+### [~] F-A133: Victoria Falls aerial (owner 06:25: "fix it") — PARTIAL cab7a73b (self 7 borderline; talus/spit/islands fixed at S8; regression tests + perf-after NOT run: disk 2.5 GB stop)
 
 Audit row A133, rated 6 at R13 (`RV_R13_A133_S8.jpg`). Remaining faults: a pale flat talus wedge, flat-plate islands, a straight spit at S8. Spec: `docs/VICFALLS_SPEC.md` §7.4 a/b. Pose S8 = (300, 420, −520), yaw 35, pitch 32, fov 55 via `Verify.ShotCam`.
 
@@ -156,6 +156,14 @@ The reviewer works in a fresh Editor:
 4. Push.
 
 No app build at this gate. Send-backs go to F-FIX before R-F2.
+
+### [x] TV-RESEARCH (DONE 07:2x; docs/research/TRACK_VIEWS_PLAN.md; view scores MB 5.6 SV 5.6 VF 6.1 CT 6.0): track views (owner 07:10: "make the tracks look great views ... do that next and implement that on all tracks")
+
+A Unity-free research agent is writing `docs/research/TRACK_VIEWS_PLAN.md`: view principles with sources, per-track scores and changes, and builder batches TV-0 (shared), TV-MB, TV-SV, TV-VF, TV-CT and a TV-R gate.
+
+### [ ] TV batches: track views on all 4 tracks (run NEXT, right after R-F1, before F3)
+
+Use the batch cards from `TRACK_VIEWS_PLAN.md`, one Unity builder at a time, ≤ 120 min each, with perf budgets per track. Gate TV-R, then rebuild the app. F3–F5 continue after TV-R.
 
 ### [ ] F3: Accessibility tab + first-run prompt + HUD toggles
 
