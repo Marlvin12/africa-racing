@@ -26,7 +26,7 @@ public static class VerifyQuickWins
     static string Result(string check, bool pass, Json m, string note = null) =>
         "{" + $"\"check\":\"{check}\",\"pass\":{(pass ? "true" : "false")}" + (note != null ? $",\"note\":\"{note}\"" : "") + $",\"metrics\":{m}" + "}";
 
-    static void RequirePlay() { if (!Application.isPlaying) throw new System.Exception("VerifyQuickWins needs Play mode"); }
+    static void RequirePlay() { if (!Application.isPlaying) throw new System.Exception("VerifyQuickWins needs Play mode"); RaceRecords.CloudEnabled = false; }   // FIX-RF1-1: tests never touch Cloud Save
     static async Task NextFrame() { int f = Time.frameCount; while (Time.frameCount == f) await Task.Delay(1); }
     static async Task Frames(int n) { for (int i = 0; i < n; i++) await NextFrame(); }
     static async Task WaitGame(float s) { float end = Time.time + s; while (Time.time < end) await Task.Delay(5); }

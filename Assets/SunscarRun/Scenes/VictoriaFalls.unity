@@ -495281,6 +495281,63 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 2087905933}
   m_Mesh: {fileID: 4300000, guid: c5ea4d35993794077b96dfb235271258, type: 2}
+--- !u!1 &2087913418
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2087913420}
+  - component: {fileID: 2087913419}
+  m_Layer: 0
+  m_Name: Track Atmosphere
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &2087913419
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2087913418}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 41d153676088e48ac94f4fea6eaf2fb4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TrackAtmosphere
+  fogColor: {r: 0.7176471, g: 0.78039217, b: 0.827451, a: 1}
+  density: 0
+  baseHeight: 0
+  falloff: 60
+  maxOpacity: 0.85
+  startDistance: 0
+  sunColor: {r: 1, g: 0.94058824, b: 0.8435294, a: 1}
+  inscatter: 0.5
+  horizonBlendDeg: 2
+  skyDistance: 3000
+  volumeDensity: 0
+  volumeMin: {x: 0, y: 0, z: 0}
+  volumeMax: {x: 0, y: 0, z: 0}
+--- !u!4 &2087913420
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2087913418}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &2087915582
 GameObject:
   m_ObjectHideFlags: 0
@@ -634917,3 +634974,4 @@ SceneRoots:
   - {fileID: 47417433}
   - {fileID: 1099480248}
   - {fileID: 2118371259}
+  - {fileID: 2087913420}

@@ -174,6 +174,9 @@ A Unity-free research agent is writing `docs/research/TRACK_VIEWS_PLAN.md`: view
 
 Use the batch cards from `TRACK_VIEWS_PLAN.md`, one Unity builder at a time, ≤ 120 min each, with perf budgets per track. Gate TV-R, then rebuild the app. F3–F5 continue after TV-R.
 
+- [x] **TV-0 DONE** (17:0x Dec 2): TrackViews shot table + `Verify.TvShots` (24 `TV_BASE_*` baselines), `TrackViews.Audit` (lap with a landmark ahead: Mbare 59 %, Savanna 67 %, VF 30 %, CT 39 %), Band/Skirt + `Sunscar/FarSilhouette` (Savanna test band off), `Sunscar/HeightFog` full-screen pass (PC + Medium on, Low off; neutral on all tracks; A/B Δ ≈ 0 ms on Mbare). Open: MenuFlow navOk failed twice (pointer not parked; re-check in TV-R). Next: TV-MB.
+- [ ] TV-MB · [ ] TV-SV · [ ] TV-VF · [ ] TV-CT · [ ] TV-R
+
 ### [ ] F3: Accessibility tab + first-run prompt + HUD toggles
 
 Covers BP **P0-2**, plus WL #5 (toggles) and WL #6.

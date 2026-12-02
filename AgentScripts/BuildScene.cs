@@ -471,6 +471,7 @@ public static class BuildScene
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Apply("savanna"));   // N2: terrain, re-seated props, ground transitions (before the HD probes)
         if (HDEnabled) log.AppendLine(HDVisuals.Track("savanna")); if (HDEnabled && B11Enabled) { log.AppendLine(HDVisuals.B11("savanna")); log.AppendLine(BuildScene.B11Savanna()); }   // B11: ground + surfaces   // D9: HD materials / sky / probes after every rebuild
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Haze("savanna"));    // N2: per-track haze over the HDRI sky
+        log.AppendLine(TrackViews.Apply("savanna"));   // TV-0: TrackAtmosphere (neutral fog), fog feature, test band
         if (B13Enabled) log.AppendLine(B13DistanceBoards(ScenePath));   // B13 (A091): 150/100/50 braking boards
         log.Append(Wildlife.Build("savanna"));                              // WL1: herds + birds on the final ground (throws on keep-out)
         log.Append(Wildlife.Acacia("SV-G1"));                               // WL1: the umbrella acacia beside the skyline giraffes
@@ -3245,6 +3246,7 @@ public static class BuildScene
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Apply("mbare"));   // N2: terrain, re-seated props, ground transitions (before the HD probes)
         if (HDEnabled) log.AppendLine(HDVisuals.Track("mbare")); if (HDEnabled && B11Enabled) { log.AppendLine(HDVisuals.B11("mbare")); log.AppendLine(BuildScene.B11MbareRocks()); }   // B11: ground + surfaces   // D9: HD materials / sky / probes after every rebuild
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Haze("mbare"));    // N2: per-track haze over the HDRI sky
+        log.AppendLine(TrackViews.Apply("mbare"));   // TV-0: TrackAtmosphere (neutral fog), fog feature
         EnsureBuildScenes(MbScenePath);
         AssetDatabase.SaveAssets();
         log.AppendLine("saved " + MbScenePath);
@@ -7386,6 +7388,7 @@ public static class BuildScene
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Apply("vicfalls"));   // N2: terrain, re-seated props, ground transitions (before the HD probes)
         if (HDEnabled) log.AppendLine(HDVisuals.Track("vicfalls")); if (HDEnabled && B11Enabled) { log.AppendLine(HDVisuals.B11("vicfalls")); log.AppendLine(BuildScene.B11Tyres()); }   // B11: ground + surfaces   // D9: HD materials / sky / probes after every rebuild
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Haze("vicfalls"));    // N2: per-track haze over the HDRI sky
+        log.AppendLine(TrackViews.Apply("vicfalls"));   // TV-0: TrackAtmosphere (neutral fog), fog feature
         if (B13Enabled) log.AppendLine(B13DistanceBoards(VfScenePath));   // B13 (A091): 150/100/50 braking boards
         log.Append(Wildlife.Build("vicfalls"));                              // WL1: herds + birds on the final ground (throws on keep-out)
         EnsureBuildScenes(VfScenePath);
@@ -9254,6 +9257,54 @@ public static class BuildScene
 
     static int CtSectorOfCtrl(int ci) { int k = 0; for (int j = 0; j < CtSectors.Length; j++) if (ci >= CtSectors[j].c0) k = j; return k; }
 
+    // TV-0 (TRACK_VIEWS_PLAN §3): named arc ranges per track (metres from the builder's P0), the lap length and the S/F
+    // arc, for TrackViews' shot table and audit. Savanna has no sector table: its ranges are the Sv2Landmarks zones
+    // ("Brake n", "Straight n") plus "Longest straight", "Back straight" and the SV-E1 elephant family anchor (arc 350).
+    internal static List<(string name, float from, float to)> TvSectors(string track, out float L, out float startArc)
+    {
+        var res = new List<(string, float, float)>();
+        switch (track)
+        {
+            case "mbare":
+                MbCentreline(out _, out L); startArc = MbStartArc;
+                foreach (var s in MbSectors) res.Add((s.name, s.from, s.to));
+                break;
+            case "vicfalls":
+                VfCentreline(out _, out L); startArc = VfStartArc;
+                foreach (var s in VfSectors) res.Add((s.name, s.from, s.to));
+                break;
+            case "capetown":
+            {
+                CtCentreline(out var arcs, out var ci, out L); startArc = CtStartArc;
+                var from = new float[CtSectors.Length];
+                for (int k = 0; k < CtSectors.Length; k++) { int i = ci.FindIndex(c => c >= CtSectors[k].c0); from[k] = i < 0 ? L : arcs[i]; }
+                for (int k = 0; k < CtSectors.Length; k++) res.Add((CtSectors[k].name, from[k], k + 1 < CtSectors.Length ? from[k + 1] : L));
+                break;
+            }
+            default:
+            {
+                var c = SampleTrack(out _, out L); startArc = 0f;
+                var field = new Sv2TrackField(c, (i, side) => 12f, 220f);
+                var zones = Sv2Landmarks.Zones(field);
+                int nb = 0;
+                foreach (var z in zones) if (z.kind == "brake") res.Add(($"Brake {++nb}", z.arc, z.apexArc));
+                // the lap has no run with < 6° per 80 m, so "straights" = the 150 m windows that turn least
+                float LL = L; float Turn(float a) => Mathf.Abs(field.TurnAhead(field.IndexAtArc(Mathf.Repeat(a, LL)), 150f));
+                float best = 1e9f, sBest = 0f, back = 1e9f, sBack = 0f;
+                for (float a = 0f; a < L; a += 5f) { float t = Turn(a); if (t < best) { best = t; sBest = a; } }
+                for (float a = 0f; a < L; a += 5f)
+                {
+                    float sep = Mathf.Abs(Mathf.DeltaAngle(a / L * 360f, sBest / L * 360f)) / 360f * L;
+                    float t = Turn(a); if (sep > 300f && t < back) { back = t; sBack = a; }
+                }
+                res.Add(("Longest straight", sBest, sBest + 150f)); res.Add(("Back straight", sBack, sBack + 150f));
+                res.Add(("Elephant family", 350f, 360f));
+                break;
+            }
+        }
+        return res;
+    }
+
     static readonly Vector2[] CtCtrl =
     {
         new Vector2(-60,280), new Vector2(100,282), new Vector2(260,280), new Vector2(380,278), new Vector2(430,262), new Vector2(447,215),
@@ -9610,6 +9661,7 @@ public static class BuildScene
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Apply("capetown"));   // N2: terrain, re-seated props, ground transitions (before the HD probes)
         if (HDEnabled) log.AppendLine(HDVisuals.Track("capetown")); if (HDEnabled && B11Enabled) { log.AppendLine(HDVisuals.B11("capetown")); }   // B11: ground + surfaces   // D9: HD materials / sky / probes after every rebuild
         if (SceneryV2Enabled) log.AppendLine(SceneryV2.Haze("capetown"));    // N2: per-track haze over the HDRI sky
+        log.AppendLine(TrackViews.Apply("capetown"));   // TV-0: TrackAtmosphere (neutral fog), fog feature
         if (B13Enabled) log.AppendLine(B13DistanceBoards(CtScenePath));   // B13 (A091): 150/100/50 braking boards
         EnsureBuildScenes(CtScenePath);
         var order = new[] { MenuScenePath, ScenePath, MbScenePath, VfScenePath, CtScenePath };
@@ -13483,6 +13535,436 @@ public static class FeelBuild
         gp.manager = loop; gp.recorder = rec; gp.ghostMaterial = EnsureGhostMaterial();
     }
 
+}
+
+// ================================================================================================================
+// TV-0 (docs/research/TRACK_VIEWS_PLAN.md §3): shared track-views infrastructure.
+//  0.1 Shots: named TV shots per track as {id, sector, anchor, offset}; d (metres past checkpoint 0) is resolved from
+//      the builders' sector tables (BuildScene.TvSectors) and written to AgentScripts/tv_shots.tsv for Verify.TvShots.
+//  0.2 Audit: every 25 m a chase eye (0, 2.05, -6.2) in the car frame; a named landmark counts as "ahead" when one of
+//      its aim points is inside a ±32° horizontal cone, above the eye's horizon and unoccluded (raycast against every
+//      non-trigger collider plus temporary mesh colliders on the opaque renderers; nothing is saved).
+//  0.3 Band / Skirt: far silhouette bands (one merged unlit vertex-colour mesh, Sunscar/FarSilhouette) and a horizon
+//      skirt (open cylinder, fog colour to transparent, queue Transparent-50).
+//  0.4 Height fog: Sunscar/HeightFog through URP's Full Screen Pass Renderer Feature ("SunscarHeightFog", before
+//      transparents; inactive on PC_Low), parameters from a TrackAtmosphere per scene (density 0 = neutral).
+// Entries: TrackViews.WriteShots, TrackViews.ApplyAll, TrackViews.AuditAll / Audit(track).
+// ================================================================================================================
+public static class TrackViews
+{
+    public const string Dir = "Assets/Generated/TrackViews";
+    public const string ShotsFile = "AgentScripts/tv_shots.tsv";
+    public const string FeatureName = "SunscarHeightFog";
+    public static bool TestBandOn = false;   // the Savanna test band is built inactive (0.3: "off by default")
+
+    public static readonly Dictionary<string, string> Scenes = new Dictionary<string, string>
+    {
+        ["mbare"] = "Assets/SunscarRun/Scenes/MbareStreet.unity", ["savanna"] = "Assets/SunscarRun/Scenes/SavannaCircuit.unity",
+        ["vicfalls"] = "Assets/SunscarRun/Scenes/VictoriaFalls.unity", ["capetown"] = "Assets/SunscarRun/Scenes/CapeTown.unity",
+    };
+
+    // ---------------- 0.1 shot table ----------------
+    // anchor: 'S' = sector start + offset, 'E' = sector end + offset, 'M' = sector middle + offset; sector "Grid" = d offset.
+    public struct Shot { public string id, sector, what; public char anchor; public float offset;
+        public Shot(string id, string sector, char anchor, float offset, string what) { this.id = id; this.sector = sector; this.anchor = anchor; this.offset = offset; this.what = what; } }
+
+    public static readonly Dictionary<string, Shot[]> Shots = new Dictionary<string, Shot[]>
+    {
+        ["mbare"] = new[]
+        {
+            new Shot("MB-1", "Grid", 'S', 10f, "grid"),
+            new Shot("MB-2", "Rufaro / Stadium", 'S', 140f, "CBD sector"),
+            new Shot("MB-3", "Musika Straight", 'E', -150f, "Musika Straight end"),
+            new Shot("MB-4", "Matapi Hairpin", 'S', -60f, "Matapi braking"),
+            new Shot("MB-5", "Kombi Rank", 'S', 150f, "wires to the Kopje"),
+            new Shot("MB-6", "Flats / ZESA", 'S', 150f, "flats / ZESA"),
+        },
+        ["savanna"] = new[]
+        {
+            new Shot("SV-1", "Grid", 'S', 10f, "grid"),
+            new Shot("SV-2", "Brake 1", 'S', 0f, "first braking zone"),
+            new Shot("SV-3", "Longest straight", 'S', 70f, "straight"),
+            new Shot("SV-4", "Back straight", 'S', 40f, "back straight toward the sun"),
+            new Shot("SV-5", "Elephant family", 'S', -160f, "wildlife corner"),
+        },
+        ["vicfalls"] = new[]
+        {
+            new Shot("VF-1", "Grid", 'S', 10f, "rim / grid"),
+            new Shot("VF-2", "Zambezi Bridge", 'S', 60f, "bridge"),
+            new Shot("VF-3", "Falls View Hairpin", 'S', 20f, "hairpin"),
+            new Shot("VF-4", "Mopane Flats", 'S', 60f, "Mopane Flats"),
+            new Shot("VF-5", "Kalahari West", 'S', 300f, "Kalahari West toward the plume"),
+            new Shot("VF-5b", "Big Tree Esses", 'S', -60f, "esses entry"),
+            new Shot("VF-6", "Big Tree Esses", 'S', 90f, "Big Tree"),
+        },
+        ["capetown"] = new[]
+        {
+            new Shot("CT-1", "Grid", 'S', 40f, "Waterfront"),
+            new Shot("CT-2", "Harbour Bend", 'E', 20f, "Harbour Bend exit"),
+            new Shot("CT-3", "Bo-Kaap", 'S', 80f, "Bo-Kaap"),
+            new Shot("CT-4", "Signal Hill Switchbacks", 'S', 120f, "switchbacks"),
+            new Shot("CT-5", "Table Mountain Hairpin", 'S', -40f, "hairpin"),
+            new Shot("CT-6", "Chapman's Cliff Road", 'M', 0f, "Chapman's"),
+        },
+    };
+
+    static float Wrap(float d, float L) { d %= L; return d < 0f ? d + L : d; }
+
+    /// d (metres past the S/F line) for every shot of a track, from the builder's sector table.
+    public static List<(Shot shot, float d)> Resolve(string track)
+    {
+        var secs = BuildScene.TvSectors(track, out float L, out float start);
+        var res = new List<(Shot, float)>();
+        foreach (var s in Shots[track])
+        {
+            if (s.sector == "Grid") { res.Add((s, s.offset)); continue; }
+            var sec = secs.First(x => x.name == s.sector);
+            float len = Wrap(sec.to - sec.from, L);
+            float arc = s.anchor == 'E' ? sec.from + len + s.offset : s.anchor == 'M' ? sec.from + len * 0.5f + s.offset : sec.from + s.offset;
+            res.Add((s, Wrap(arc - start, L)));
+        }
+        return res;
+    }
+
+    /// Sector name at d (metres past S/F) — for the audit's blind-stretch list.
+    public static string SectorAt(string track, float d)
+    {
+        var secs = BuildScene.TvSectors(track, out float L, out float start);
+        float arc = Wrap(d + start, L);
+        string best = "";
+        foreach (var s in secs)
+        {
+            if (track == "savanna" && !(s.name.StartsWith("Brake") || s.name.StartsWith("Straight"))) continue;
+            if (Wrap(arc - s.from, L) < Wrap(s.to - s.from, L)) best = s.name;
+        }
+        return best == "" ? "-" : best;
+    }
+
+    /// Debug: the named arc ranges TvSectors returns for a track (metres from P0, and d past S/F).
+    public static string Sectors(string track)
+    {
+        var secs = BuildScene.TvSectors(track, out float L, out float start);
+        return $"{track} L {L:F0} start {start:F0}\n" + string.Join("\n", secs.Select(x => $"  {x.name}: arc {x.from:F0}-{x.to:F0}  d {Wrap(x.from - start, L):F0}-{Wrap(x.to - start, L):F0}"));
+    }
+
+    public static string WriteShots()
+    {
+        var sb = new StringBuilder("# TV-0 shot table: track\tid\td (m past checkpoint 0)\tsector\twhat — written by TrackViews.WriteShots, read by Verify.TvShots\n");
+        foreach (var t in Shots.Keys) foreach (var (s, d) in Resolve(t)) sb.AppendLine($"{t}\t{s.id}\t{d.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}\t{s.sector}\t{s.what}");
+        File.WriteAllText(ShotsFile, sb.ToString());
+        return sb.ToString();
+    }
+
+    // ---------------- 0.2 view audit ----------------
+    public static readonly Dictionary<string, (string label, string[] names)[]> Landmarks = new Dictionary<string, (string, string[])[]>
+    {
+        ["mbare"] = new[] { ("Kopje", new[] { "Harare Kopje (granite dome)" }), ("CBD", new[] { "CBD Skyline (main cluster)", "CBD Skyline (far band)" }), ("Rufaro floodlights", new[] { "Floodlight Masts" }) },
+        ["savanna"] = new[] { ("kopje 0", new[] { "Kopje 0 (granite dome)" }), ("kopje 1", new[] { "Kopje 1 (granite dome)" }), ("kopje 2", new[] { "Kopje 2 (granite dome)" }), ("kopje 3", new[] { "Kopje 3 (granite dome)" }) },
+        ["vicfalls"] = new[] { ("plume", new[] { "Plume", "Plume Crown", "Plume Card River", "Plume Card Chasm" }), ("bridge", new[] { "Zambezi Bridge" }), ("baobab", new[] { "baobab" }) },
+        ["capetown"] = new[] { ("Table Mountain", new[] { "Table Mountain" }), ("Lion's Head", new[] { "Lion's Head" }), ("clock tower", new[] { "Clock Tower" }) },
+    };
+
+    public static string AuditAll()
+    {
+        var sb = new StringBuilder();
+        foreach (var t in new[] { "mbare", "savanna", "vicfalls", "capetown" }) sb.AppendLine(Audit(t));
+        return sb.ToString();
+    }
+
+    public static string Audit(string track, float step = 25f, float halfCone = 32f)
+    {
+        EditorSceneManager.OpenScene(Scenes[track], OpenSceneMode.Single);
+        var path = Object.FindFirstObjectByType<TrackPath>();
+        if (!path) return $"TV audit {track}: no TrackPath";
+        path.Init();
+        // landmark instances: (label, root transforms, merged bounds per root)
+        var lms = new List<(string label, Transform root, Bounds b)>();
+        var all = Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+        foreach (var (label, names) in Landmarks[track])
+            foreach (var t in all.Where(x => names.Contains(x.name)))
+            {
+                var rs = t.GetComponentsInChildren<Renderer>().Where(r => r.enabled).ToArray();
+                if (rs.Length == 0) continue;
+                var b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
+                lms.Add((label, t, b));
+            }
+        // temporary occluders: mesh colliders on opaque mesh renderers (not cars, not transparent), destroyed afterwards
+        var tmp = new GameObject("__TvAuditOccluders");
+        int nOcc = 0;
+        var owner = new Dictionary<Collider, Transform>();
+        foreach (var mr in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+        {
+            if (!mr.enabled || !mr.gameObject.activeInHierarchy) continue;
+            if (mr.GetComponentInParent<CarController>()) continue;
+            var mf = mr.GetComponent<MeshFilter>(); if (!mf || !mf.sharedMesh || mf.sharedMesh.vertexCount < 3) continue;
+            var mat = mr.sharedMaterial; if (!mat || mat.renderQueue >= 2900) continue;
+            string nm = mr.name.ToLowerInvariant();
+            if (nm.Contains("sky") || nm.Contains("haze") || nm.Contains("skirt") || nm.Contains("mist") || nm.Contains("spray") || nm.Contains("plume")) continue;
+            var go = new GameObject("o"); go.transform.SetParent(tmp.transform, false);
+            go.transform.SetPositionAndRotation(mr.transform.position, mr.transform.rotation); go.transform.localScale = mr.transform.lossyScale;
+            var mc = go.AddComponent<MeshCollider>(); mc.sharedMesh = mf.sharedMesh;
+            owner[mc] = mr.transform; nOcc++;
+        }
+        Physics.SyncTransforms();
+        bool Mine(Transform hit, Transform root) => hit && (hit == root || hit.IsChildOf(root));
+
+        int n = Mathf.Max(1, Mathf.FloorToInt(path.Length / step));
+        var ahead = new bool[n]; var perLm = new Dictionary<string, int>();
+        foreach (var l in Landmarks[track]) perLm[l.label] = 0;
+        for (int k = 0; k < n; k++)
+        {
+            float d = k * step;
+            Vector3 p = path.PointAt(d), f = path.TangentAt(d); f.y = 0f; f.Normalize();
+            Vector3 eye = p + Vector3.up * 2.05f - f * 6.2f;
+            var seen = new HashSet<string>();
+            foreach (var lm in lms)
+            {
+                if (seen.Contains(lm.label)) continue;
+                Vector3 c = lm.b.center, toC = c - eye; toC.y = 0f;
+                if (toC.magnitude < 1f) continue;
+                Vector3 side = Vector3.Cross(Vector3.up, toC.normalized);
+                float w = Mathf.Min(Mathf.Max(lm.b.extents.x, lm.b.extents.z), 400f);
+                bool ok = false;
+                foreach (float sx in new[] { 0f, -0.35f, 0.35f })
+                {
+                    foreach (float hy in new[] { 0.85f, 0.6f })
+                    {
+                        Vector3 aim = new Vector3(c.x, lm.b.min.y + lm.b.size.y * hy, c.z) + side * sx * w;
+                        Vector3 dv = aim - eye; Vector3 flat = new Vector3(dv.x, 0, dv.z);
+                        if (flat.magnitude > 4000f) continue;
+                        if (Mathf.Abs(Vector3.SignedAngle(f, flat, Vector3.up)) > halfCone) continue;
+                        if (dv.y <= 0f) continue;   // below the eye's horizon
+                        float dist = dv.magnitude; Vector3 dir = dv / dist;
+                        bool clear = true;
+                        foreach (var h in Physics.RaycastAll(eye + dir * 1f, dir, dist - 1f, ~0, QueryTriggerInteraction.Ignore).OrderBy(h => h.distance))
+                        {
+                            var src = owner.TryGetValue(h.collider, out var o) ? o : h.collider.transform;
+                            if (src.GetComponentInParent<CarController>()) continue;
+                            if (Mine(src, lm.root)) break;             // reached the landmark itself
+                            if (h.distance > dist - Mathf.Min(lm.b.extents.magnitude * 0.25f, 60f)) break;   // at the landmark's own footprint
+                            clear = false; break;
+                        }
+                        if (clear) { ok = true; break; }
+                    }
+                    if (ok) break;
+                }
+                if (ok) { seen.Add(lm.label); perLm[lm.label]++; }
+            }
+            ahead[k] = seen.Count > 0;
+        }
+        Object.DestroyImmediate(tmp);
+        Physics.SyncTransforms();
+        // blind stretches: runs of samples with nothing ahead (wrapping)
+        var sb = new StringBuilder();
+        int good = ahead.Count(x => x);
+        sb.Append($"TV audit {track}: {100f * good / n:F0}% of the lap ({good}/{n} samples every {step:F0} m) has >=1 landmark ahead (±{halfCone:F0}°, above horizon, unoccluded; {lms.Count} landmark objects, {nOcc} occluder meshes). Per landmark: ");
+        sb.AppendLine(string.Join(", ", perLm.Select(kv => $"{kv.Key} {100f * kv.Value / n:F0}%")));
+        int startK = System.Array.FindIndex(ahead, x => x);
+        if (startK < 0) sb.AppendLine("  blind: whole lap");
+        else
+        {
+            var runs = new List<string>();
+            int i = 0;
+            while (i < n)
+            {
+                int k = (startK + i) % n;
+                if (ahead[k]) { i++; continue; }
+                int j = i; while (j < n && !ahead[(startK + j) % n]) j++;
+                float a = ((startK + i) % n) * step, bEnd = ((startK + j - 1) % n) * step + step;
+                runs.Add($"d {a:F0}-{bEnd:F0} ({(j - i) * step:F0} m, {SectorAt(track, a + (j - i) * step * 0.5f)})");
+                i = j;
+            }
+            sb.AppendLine(runs.Count == 0 ? "  blind stretches: none" : "  blind stretches: " + string.Join("; ", runs));
+        }
+        // the scene is reopened by the caller / next audit; nothing was saved
+        return sb.ToString();
+    }
+
+    // ---------------- 0.3 far silhouette band + skirt ----------------
+    static Material FarMat(string name, float fogFrac, bool skirt, Color fogTint)
+    {
+        Directory.CreateDirectory(Dir);
+        string p = $"{Dir}/{name}.mat";
+        var m = AssetDatabase.LoadAssetAtPath<Material>(p);
+        var sh = Shader.Find("Sunscar/FarSilhouette");
+        if (!m) { m = new Material(sh); AssetDatabase.CreateAsset(m, p); }
+        m.shader = sh;
+        m.SetFloat("_FogBias", fogFrac);
+        m.SetColor("_FogTint", fogTint);
+        m.SetFloat("_Skirt", skirt ? 1f : 0f);
+        m.SetFloat("_SrcBlend", skirt ? (float)BlendMode.SrcAlpha : (float)BlendMode.One);
+        m.SetFloat("_DstBlend", skirt ? (float)BlendMode.OneMinusSrcAlpha : (float)BlendMode.Zero);
+        m.SetFloat("_ZWrite", skirt ? 0f : 1f);
+        m.renderQueue = skirt ? (int)RenderQueue.Transparent - 50 : (int)RenderQueue.Geometry + 10;
+        m.SetOverrideTag("RenderType", skirt ? "Transparent" : "Opaque");
+        m.enableInstancing = false;
+        EditorUtility.SetDirty(m);
+        return m;
+    }
+
+    static GameObject FarPiece(string name, Mesh mesh, Material mat, Transform parent)
+    {
+        string mp = $"{Dir}/{name.Replace(' ', '_').Replace("(", "").Replace(")", "")}.asset";
+        Directory.CreateDirectory(Dir);
+        AssetDatabase.DeleteAsset(mp); AssetDatabase.CreateAsset(mesh, mp);
+        var go = new GameObject(name);
+        if (parent) go.transform.SetParent(parent, false);
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = mat;
+        r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = false;
+        r.lightProbeUsage = LightProbeUsage.Off; r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        r.allowOcclusionWhenDynamic = false;
+        GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);   // no ReflectionProbeStatic / GI
+        return go;
+    }
+
+    static Vector3 ToSun()
+    {
+        var l = RenderSettings.sun ? RenderSettings.sun : Object.FindObjectsByType<Light>(FindObjectsSortMode.None).FirstOrDefault(x => x.type == LightType.Directional);
+        return l ? -l.transform.forward : Vector3.up;
+    }
+
+    /// One merged far band: a polar strip from rMin to rMax around `center`, between compass angles angle0..angle1
+    /// (deg, 0 = +z, 90 = +x). Height = crest(θ) × a ridge profile across the strip (rises to the crest at 65 %, back
+    /// slope to 55 % at rMax). Vertex colour: top-lit gradient shade→lit, plus a sun-side tint. Unlit, no shadows/probes.
+    public static GameObject Band(string name, Vector3 center, float rMin, float rMax, float angle0, float angle1,
+                                  System.Func<float, float> crest, Color colourLit, Color colourShade, float fogFrac, Transform parent = null)
+    {
+        int nu = Mathf.Clamp(Mathf.CeilToInt(Mathf.Abs(angle1 - angle0) * Mathf.Deg2Rad * rMax / 12f), 16, 900), nv = 10;
+        var v = new Vector3[(nu + 1) * (nv + 1)]; var col = new Color[v.Length]; var tri = new List<int>();
+        Vector3 sun = ToSun(); Vector3 sunFlat = new Vector3(sun.x, 0, sun.z).normalized;
+        float maxH = 1f; for (int i = 0; i <= nu; i++) maxH = Mathf.Max(maxH, crest(Mathf.Lerp(angle0, angle1, i / (float)nu)));
+        float Prof(float u) => u < 0.65f ? Mathf.Sin(u / 0.65f * Mathf.PI * 0.5f) : Mathf.Lerp(1f, 0.55f, (u - 0.65f) / 0.35f);
+        for (int i = 0; i <= nu; i++)
+        {
+            float th = Mathf.Lerp(angle0, angle1, i / (float)nu), rad = th * Mathf.Deg2Rad;
+            Vector3 dir = new Vector3(Mathf.Sin(rad), 0, Mathf.Cos(rad));
+            float h = crest(th);
+            for (int j = 0; j <= nv; j++)
+            {
+                float u = j / (float)nv, r = Mathf.Lerp(rMin, rMax, u);
+                float y = h * Prof(u) - 3f;   // sunk 3 m so the foot never shows a seam
+                v[i * (nv + 1) + j] = center + dir * r + Vector3.up * y;
+                float top = Mathf.Clamp01((y + 3f) / maxH);
+                // the inner face (towards the circuit) is what the player sees; sun-side = its facing towards the sun
+                float facing = Mathf.Clamp01(Vector3.Dot(-dir, sunFlat) * 0.5f + 0.5f);
+                Color c = Color.Lerp(colourShade, colourLit, 0.55f * top + 0.45f * facing);
+                c.a = 1f; col[i * (nv + 1) + j] = c;
+            }
+        }
+        for (int i = 0; i < nu; i++)
+            for (int j = 0; j < nv; j++)
+            {
+                int a = i * (nv + 1) + j, b = a + nv + 1;
+                tri.AddRange(new[] { a, a + 1, b, b, a + 1, b + 1 });
+            }
+        var m = new Mesh { name = name, indexFormat = v.Length > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+        m.vertices = v; m.colors = col; m.SetTriangles(tri, 0); m.RecalculateBounds();
+        return FarPiece(name, m, FarMat("FarBand_" + name.Replace(' ', '_').Replace("(", "").Replace(")", ""), fogFrac, false, new Color(0, 0, 0, 0)), parent);
+    }
+
+    /// Horizon skirt: an open cylinder of `radius` around `center`, from 6 m below ground to `height`, coloured
+    /// colourBottom with alpha 1 at the foot fading to 0 at the top. Drawn after the skybox (Transparent-50, ZWrite off).
+    public static GameObject Skirt(string name, Vector3 center, float radius, float height, Color colourBottom, Transform parent = null)
+    {
+        int nu = 128, nv = 6;
+        var v = new Vector3[(nu + 1) * (nv + 1)]; var col = new Color[v.Length]; var tri = new List<int>();
+        for (int i = 0; i <= nu; i++)
+        {
+            float rad = i / (float)nu * Mathf.PI * 2f;
+            Vector3 dir = new Vector3(Mathf.Sin(rad), 0, Mathf.Cos(rad));
+            for (int j = 0; j <= nv; j++)
+            {
+                float u = j / (float)nv;
+                v[i * (nv + 1) + j] = center + dir * radius + Vector3.up * Mathf.Lerp(-6f, height, u);
+                var c = colourBottom; c.a = 1f - Mathf.SmoothStep(0f, 1f, u); col[i * (nv + 1) + j] = c;
+            }
+        }
+        for (int i = 0; i < nu; i++)
+            for (int j = 0; j < nv; j++) { int a = i * (nv + 1) + j, b = a + nv + 1; tri.AddRange(new[] { a, b, a + 1, a + 1, b, b + 1 }); }
+        var m = new Mesh { name = name }; m.vertices = v; m.colors = col; m.SetTriangles(tri, 0); m.RecalculateBounds();
+        return FarPiece(name, m, FarMat("Skirt_" + name.Replace(' ', '_'), 1f, true, new Color(colourBottom.r, colourBottom.g, colourBottom.b, 1f)), parent);
+    }
+
+    // ---------------- 0.4 height fog ----------------
+    public static string EnsureFogFeature()
+    {
+        Directory.CreateDirectory(Dir);
+        string mp = $"{Dir}/HeightFog.mat";
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(mp);
+        var sh = Shader.Find("Sunscar/HeightFog");
+        if (!sh) return "height fog: shader Sunscar/HeightFog not found";
+        if (!mat) { mat = new Material(sh); AssetDatabase.CreateAsset(mat, mp); }
+        var sb = new StringBuilder("height fog feature:");
+        foreach (var (rp, on) in new[] { ("Assets/Settings/PC_Renderer.asset", true), ("Assets/Settings/PC_Medium_Renderer.asset", true), ("Assets/Settings/PC_Low_Renderer.asset", false) })
+        {
+            var data = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(rp);
+            if (!data) { sb.Append($" {rp} missing;"); continue; }
+            var feat = data.rendererFeatures.OfType<FullScreenPassRendererFeature>().FirstOrDefault(f => f && f.name == FeatureName);
+            if (!feat)
+            {
+                feat = ScriptableObject.CreateInstance<FullScreenPassRendererFeature>(); feat.name = FeatureName;
+                AssetDatabase.AddObjectToAsset(feat, data);
+                data.rendererFeatures.Add(feat);
+                var so = new SerializedObject(data); so.Update();
+                var maps = so.FindProperty("m_RendererFeatureMap");
+                maps.arraySize = data.rendererFeatures.Count;
+                AssetDatabase.TryGetGUIDAndLocalFileIdentifier(feat, out string _, out long lid);
+                maps.GetArrayElementAtIndex(maps.arraySize - 1).longValue = lid;
+                so.ApplyModifiedPropertiesWithoutUndo();
+            }
+            feat.passMaterial = mat; feat.passIndex = 0;
+            feat.injectionPoint = FullScreenPassRendererFeature.InjectionPoint.BeforeRenderingTransparents;
+            feat.fetchColorBuffer = false;
+            feat.requirements = ScriptableRenderPassInput.Depth;
+            feat.SetActive(on);
+            EditorUtility.SetDirty(feat); EditorUtility.SetDirty(data);
+            sb.Append($" {Path.GetFileNameWithoutExtension(rp)} {(on ? "on" : "off")};");
+        }
+        AssetDatabase.SaveAssets();
+        return sb.ToString();
+    }
+
+    /// Per-track TV-0 pass on the open track scene: TrackAtmosphere (neutral), the fog feature, the Savanna test band.
+    public static string Apply(string track)
+    {
+        var log = new StringBuilder();
+        log.AppendLine(EnsureFogFeature());
+        var go = GameObject.Find("Track Atmosphere");
+        if (!go) go = new GameObject("Track Atmosphere");
+        var ta = go.GetComponent<TrackAtmosphere>(); if (!ta) ta = go.AddComponent<TrackAtmosphere>();
+        ta.fogColor = RenderSettings.fogColor;
+        ta.density = 0f;                     // TV-0: neutral on every track; the per-track batches set real values
+        ta.baseHeight = 0f; ta.falloff = 60f; ta.maxOpacity = 0.85f; ta.inscatter = 0.5f;
+        var sun = RenderSettings.sun ? RenderSettings.sun : Object.FindObjectsByType<Light>(FindObjectsSortMode.None).FirstOrDefault(x => x.type == LightType.Directional);
+        ta.sunColor = sun ? sun.color : Color.white;
+        ta.volumeDensity = 0f;
+        EditorUtility.SetDirty(ta);
+        log.AppendLine($"TrackAtmosphere {track}: fog colour #{ColorUtility.ToHtmlStringRGB(ta.fogColor)}, density 0 (neutral)");
+        if (track == "savanna")
+        {
+            var old = GameObject.Find("TV Test Band"); if (old) Object.DestroyImmediate(old);
+            var root = new GameObject("TV Test Band").transform;
+            var b = Band("TV Test Band (Savanna west ridge)", Vector3.zero, 1350f, 1750f, 200f, 320f,
+                th => 55f + 35f * Mathf.PerlinNoise(th * 0.09f, 3.1f) + 12f * Mathf.PerlinNoise(th * 0.6f, 7.7f),
+                Palette.Hex("#B9A585"), Palette.Hex("#7B7266"), 0.6f, root);
+            var s = Skirt("TV Test Skirt (Savanna)", Vector3.zero, 2200f, 120f, RenderSettings.fogColor, root);
+            root.gameObject.SetActive(TestBandOn);
+            log.AppendLine($"TV test band (Savanna, {(TestBandOn ? "ON" : "off")}): {b.GetComponent<MeshFilter>().sharedMesh.vertexCount} verts + skirt {s.GetComponent<MeshFilter>().sharedMesh.vertexCount} verts");
+        }
+        var scene = EditorSceneManager.GetActiveScene();
+        EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
+        return log.ToString();
+    }
+
+    /// Retrofit: opens each track scene, runs Apply, saves (no rebuild).
+    public static string ApplyAll()
+    {
+        var sb = new StringBuilder();
+        foreach (var kv in Scenes) { EditorSceneManager.OpenScene(kv.Value, OpenSceneMode.Single); sb.AppendLine("== " + kv.Key); sb.Append(Apply(kv.Key)); }
+        sb.Append(WriteShots());
+        return sb.ToString();
+    }
 }
 
 // ================================================================================================================

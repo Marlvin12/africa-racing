@@ -1,0 +1,25 @@
+# TV-0 shot table: track	id	d (m past checkpoint 0)	sector	what — written by TrackViews.WriteShots, read by Verify.TvShots
+mbare	MB-1	10	Grid	grid
+mbare	MB-2	750	Rufaro / Stadium	CBD sector
+mbare	MB-3	260	Musika Straight	Musika Straight end
+mbare	MB-4	350	Matapi Hairpin	Matapi braking
+mbare	MB-5	1250	Kombi Rank	wires to the Kopje
+mbare	MB-6	1700	Flats / ZESA	flats / ZESA
+savanna	SV-1	10	Grid	grid
+savanna	SV-2	100	Brake 1	first braking zone
+savanna	SV-3	34.2	Longest straight	straight
+savanna	SV-4	490	Back straight	back straight toward the sun
+savanna	SV-5	190	Elephant family	wildlife corner
+vicfalls	VF-1	10	Grid	rim / grid
+vicfalls	VF-2	198	Zambezi Bridge	bridge
+vicfalls	VF-3	2416	Falls View Hairpin	hairpin
+vicfalls	VF-4	653	Mopane Flats	Mopane Flats
+vicfalls	VF-5	1295	Kalahari West	Kalahari West toward the plume
+vicfalls	VF-5b	732	Big Tree Esses	esses entry
+vicfalls	VF-6	882	Big Tree Esses	Big Tree
+capetown	CT-1	40	Grid	Waterfront
+capetown	CT-2	495.3	Harbour Bend	Harbour Bend exit
+capetown	CT-3	555.3	Bo-Kaap	Bo-Kaap
+capetown	CT-4	960.7	Signal Hill Switchbacks	switchbacks
+capetown	CT-5	1405.3	Table Mountain Hairpin	hairpin
+capetown	CT-6	2112.1	Chapman's Cliff Road	Chapman's

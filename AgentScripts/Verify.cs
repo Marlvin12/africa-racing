@@ -32,7 +32,7 @@ public static class Verify
         return j.Raw("metrics", metrics.ToString()).ToString();
     }
 
-    static void RequirePlay() { if (!Application.isPlaying) throw new System.Exception("Verify needs Play mode"); }
+    static void RequirePlay() { if (!Application.isPlaying) throw new System.Exception("Verify needs Play mode"); RaceRecords.CloudEnabled = false; }   // FIX-RF1-1: tests never touch Cloud Save
 
     static CarController Player()
     {
@@ -2167,5 +2167,126 @@ public static class Verify
             .Add("boxWalls", boxes).Add("cliffVerts", cliffVerts).Add("riverWaterShader", river).Add("riverY", riverY).Add("islands", islands).Add("maxMistParticles", maxParticles)
             .Add("rimRails", rails).Add("railColliders", railColliders).Add("colliderWallsKept", hiddenWalls).Add("clearSkyHdri", clearSky)
             .Add("plumeCards", plumeCards).Add("plumeTopY", plumeTop).Add("sprayBanks", sprayBanks).Add("rainbowBow", bow).Add("bridgeRails", bridgeRails).Add("legB", legB));
+    }
+
+    // ---------------- TV-0 (TRACK_VIEWS_PLAN §3): named view shots + height-fog A/B ----------------
+    static readonly Dictionary<string, string> TvScene = new Dictionary<string, string>
+    { ["mbare"] = "MbareStreet", ["savanna"] = "SavannaCircuit", ["vicfalls"] = "VictoriaFalls", ["capetown"] = "CapeTown" };
+
+    static List<(string id, float d)> TvShotList(string track)
+    {
+        var res = new List<(string, float)>();
+        foreach (var line in System.IO.File.ReadAllLines("AgentScripts/tv_shots.tsv"))
+        {
+            if (line.StartsWith("#") || line.Trim() == "") continue;
+            var c = line.Split('\t');
+            if (c[0] == track) res.Add((c[1], float.Parse(c[2], CultureInfo.InvariantCulture)));
+        }
+        return res;
+    }
+
+    static async Task TvEnsureScene(string track)
+    {
+        if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == TvScene[track]) return;
+        GameSession.Mode = RaceMode.CircuitRace;
+        UnityEngine.SceneManagement.SceneManager.LoadScene(TvScene[track]);
+        await Task.Delay(300); await WaitGame(1f);
+    }
+
+    // Chase camera → 1920×1080 JPEG (real JPEG bytes, URP post on, HUD canvases are overlays so they are not in it).
+    static string TvGrab(string file)
+    {
+        var cam = Camera.main;
+        var rt = new RenderTexture(1920, 1080, 24, RenderTextureFormat.ARGB32);
+        var prev = cam.targetTexture;
+        cam.targetTexture = rt; cam.Render(); cam.targetTexture = prev;
+        var tex = new Texture2D(1920, 1080, TextureFormat.RGB24, false);
+        var act = RenderTexture.active; RenderTexture.active = rt;
+        tex.ReadPixels(new Rect(0, 0, 1920, 1080), 0, 0); tex.Apply(); RenderTexture.active = act;
+        System.IO.Directory.CreateDirectory("Screenshots");
+        System.IO.File.WriteAllBytes(file, tex.EncodeToJPG(90));
+        Object.Destroy(tex); rt.Release(); Object.Destroy(rt);
+        return file;
+    }
+
+    // TvShots("mbare", "BASE") → Screenshots/TV_BASE_MB-1.jpg … for every shot of the track in AgentScripts/tv_shots.tsv
+    // (written by TrackViews.WriteShots). Each shot: RaceShot(d, 2.5 s), HUD panel hidden, time frozen, then captured.
+    public static async Task<string> TvShots(string track, string tag = "BASE")
+    {
+        RequirePlay();
+        await TvEnsureScene(track);
+        var files = new List<string>(); var kmh = new List<string>();
+        foreach (var (id, d) in TvShotList(track))
+        {
+            Time.timeScale = 1f;
+            await RaceShot(d, 2.5f);
+            HudCanvases(false);
+            Time.timeScale = 0f;
+            await NextFrame(); await NextFrame();
+            files.Add(TvGrab($"Screenshots/TV_{tag}_{id}.jpg"));
+            var rm = Object.FindFirstObjectByType<RaceManager>(); kmh.Add($"{id}@{F(d)}m {F(rm.car.SpeedKmh)}kmh");
+            Time.timeScale = 1f;
+            HudCanvases(true);
+        }
+        return Result("TvShots", files.Count > 0, new Json().Add("track", track).Add("shots", files.Count).Add("detail", string.Join(" | ", kmh)));
+    }
+
+    static List<UnityEngine.Rendering.Universal.ScriptableRendererFeature> FogFeatures()
+    {
+        var res = new List<UnityEngine.Rendering.Universal.ScriptableRendererFeature>();
+        foreach (var p in new[] { "Assets/Settings/PC_Renderer.asset", "Assets/Settings/PC_Medium_Renderer.asset", "Assets/Settings/PC_Low_Renderer.asset" })
+        {
+            var data = UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.Universal.UniversalRendererData>(p);
+            if (data) res.AddRange(data.rendererFeatures.Where(f => f && f.name == "SunscarHeightFog"));
+        }
+        return res;
+    }
+
+    // TV-0 0.4 A/B: at shot d (frozen frame, HUD off), alternate {feature off, on + neutral, on + density} for `rounds`
+    // rounds of `frames` frames; GPU ms from FrameTimingManager (Editor: includes Editor views, compare the deltas).
+    public static async Task<string> FogAB(float d = 470f, float density = 0.002f, int frames = 120, int rounds = 3)
+    {
+        RequirePlay();
+        await RaceShot(d, 2.5f);
+        HudCanvases(false);
+        Time.timeScale = 0f;
+        var feats = FogFeatures();
+        var was = feats.Select(f => f.isActive).ToList();
+        var ta = Object.FindFirstObjectByType<TrackAtmosphere>();
+        float d0 = ta ? ta.density : 0f;
+        var gpu = new Dictionary<string, List<float>> { ["off"] = new List<float>(), ["neutral"] = new List<float>(), ["fog"] = new List<float>() };
+        var dt = new Dictionary<string, List<float>> { ["off"] = new List<float>(), ["neutral"] = new List<float>(), ["fog"] = new List<float>() };
+        var ft = new FrameTiming[1];
+        try
+        {
+            for (int r = 0; r < rounds; r++)
+                foreach (var mode in new[] { "off", "neutral", "fog" })
+                {
+                    for (int i = 0; i < feats.Count; i++) feats[i].SetActive(mode != "off" && was[i]);
+                    if (ta) { ta.density = mode == "fog" ? density : 0f; ta.Push(); }
+                    for (int w = 0; w < 20; w++) await NextFrame();
+                    for (int i = 0; i < frames; i++)
+                    {
+                        await NextFrame();
+                        FrameTimingManager.CaptureFrameTimings();
+                        if (FrameTimingManager.GetLatestTimings(1, ft) > 0 && ft[0].gpuFrameTime > 0) gpu[mode].Add((float)ft[0].gpuFrameTime);
+                        dt[mode].Add(Time.unscaledDeltaTime * 1000f);
+                    }
+                }
+        }
+        finally
+        {
+            for (int i = 0; i < feats.Count; i++) feats[i].SetActive(was[i]);
+            if (ta) { ta.density = d0; ta.Push(); }
+            Time.timeScale = 1f; HudCanvases(true);
+        }
+        float Med(List<float> x) => Median(x);
+        var m = new Json().Add("d", d).Add("density", density).Add("features", feats.Count).Add("activeBefore", string.Join(",", was))
+            .Add("gpuOffMed", Med(gpu["off"])).Add("gpuNeutralMed", Med(gpu["neutral"])).Add("gpuFogMed", Med(gpu["fog"]))
+            .Add("gpuOffMean", gpu["off"].Count > 0 ? gpu["off"].Average() : 0f).Add("gpuNeutralMean", gpu["neutral"].Count > 0 ? gpu["neutral"].Average() : 0f)
+            .Add("gpuFogMean", gpu["fog"].Count > 0 ? gpu["fog"].Average() : 0f).Add("gpuSamples", gpu["off"].Count + gpu["neutral"].Count + gpu["fog"].Count)
+            .Add("frameOffMed", Med(dt["off"])).Add("frameFogMed", Med(dt["fog"])).Add("gameViewPx", $"{Screen.width}x{Screen.height}")
+            .Add("deltaFogMs", Med(gpu["fog"]) - Med(gpu["off"])).Add("deltaNeutralMs", Med(gpu["neutral"]) - Med(gpu["off"]));
+        return Result("FogAB", feats.Count > 0, m);
     }
 }

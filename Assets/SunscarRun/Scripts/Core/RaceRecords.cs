@@ -134,8 +134,12 @@ public static class RaceRecords
     public static void Save()
     {
         SaveLocal();
-        _ = SaveCloud();
+        if (CloudEnabled) _ = SaveCloud();
     }
+
+    /// <summary>Verify harness switch (FIX-RF1-1): false = no Cloud Save push or pull, so Play-mode tests never touch
+    /// the signed-in owner's cloud slot. Static: resets to true on every domain reload.</summary>
+    public static bool CloudEnabled = true;
 
     static void SaveLocal()
     {
@@ -152,6 +156,7 @@ public static class RaceRecords
     /// <summary>Pulls the cloud slot and merges it (min times, max credits/medal). Returns true if local changed.</summary>
     public static async Task<bool> SyncFromCloud()
     {
+        if (!CloudEnabled) return false;
         SaveData cloud;
         try { cloud = await PlayerSave.LoadAsync<SaveData>(null); }
         catch (Exception e) { Debug.LogWarning($"RaceRecords: cloud load skipped ({e.Message})"); return false; }

@@ -25,7 +25,7 @@ public static class VerifyForza
     static string Result(string check, bool pass, Json m, string note = null) =>
         "{" + $"\"check\":\"{check}\",\"pass\":{(pass ? "true" : "false")}" + (note != null ? $",\"note\":\"{note}\"" : "") + $",\"metrics\":{m}" + "}";
 
-    static void RequirePlay() { if (!Application.isPlaying) throw new System.Exception("VerifyForza needs Play mode"); }
+    static void RequirePlay() { if (!Application.isPlaying) throw new System.Exception("VerifyForza needs Play mode"); RaceRecords.CloudEnabled = false; }   // FIX-RF1-1: tests never touch Cloud Save
     static async Task WaitGame(float s) { float end = Time.time + s; while (Time.time < end) await Task.Delay(5); }
     static async Task WaitReal(float s) { float end = Time.realtimeSinceStartup + s; while (Time.realtimeSinceStartup < end) await Task.Delay(5); }
 
