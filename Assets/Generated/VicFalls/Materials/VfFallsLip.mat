@@ -46,6 +46,7 @@ Material:
     - _Streak: 0
     - _SunMix: 0.3
     - _TileV: 2
+    - _TopFade: 0
     - _VCol: 0
     m_Colors:
     - _Lit: {r: 1.12, g: 1.13, b: 1.13, a: 1}
