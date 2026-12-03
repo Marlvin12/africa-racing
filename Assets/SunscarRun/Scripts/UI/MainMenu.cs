@@ -1071,6 +1071,9 @@ public class MainMenu : MonoBehaviour
             Slider(0, AudioSettingsStore.Label(ch), AudioSettingsStore.Description(ch), () => AudioSettingsStore.GetSteps(ch),
                    v => { AudioSettingsStore.SetSteps(ch, v); if (ch == AudioChannel.Interface) UISfx.Play(UISfx.Cue.Confirm); });
         }
+        // Race radio (RaceRadio): on/off + its own level inside MUSIC, saved as sunscar.radio.on / sunscar.radio.volume.
+        Choice(0, "RADIO", "In-race music from GO!. NEXT SONG (N / D-pad up) skips a song.", () => RadioSettings.On ? "ON" : "OFF", d => RadioSettings.On = !RadioSettings.On);
+        Slider(0, "RADIO VOLUME", "Radio level inside MUSIC. The engine always sits on top.", () => RadioSettings.VolumeSteps, v => RadioSettings.VolumeSteps = v);
         Choice(1, "QUALITY", "Graphics preset. Lower it if the frame rate dips.", () => "‹  " + GameSettings.QualityNames[GameSettings.Quality] + "  ›",
                d => GameSettings.Quality = Mathf.Clamp(GameSettings.Quality + d, 0, GameSettings.QualityNames.Length - 1));
         Choice(1, "FULLSCREEN", "Fullscreen or windowed (desktop builds).", () => UnityEngine.Screen.fullScreen ? "ON" : "OFF", d => UnityEngine.Screen.fullScreen = !UnityEngine.Screen.fullScreen);
@@ -1194,7 +1197,7 @@ public class MainMenu : MonoBehaviour
         Section("TYPE", UiCredits.Split('\n')[2]);
         Section("ICONS & PROMPTS", UiCredits.Split('\n')[3]);
         Section("SOUND", UiCredits.Split('\n')[4] + "\n" + UiCredits.Split('\n')[5] + "\nRace engines, tyres, crowds: procedural synthesis");
-        Section("MUSIC", UiCredits.Split('\n')[6]);
+        Section("MUSIC", UiCredits.Split('\n')[6] + "\n" + RadioTracks.CreditsText);
         Section("FULL LIST", "docs/CREDITS.md · licences: CC BY 4.0, CC0 1.0, SIL OFL 1.1, MIT");
         var t = Text(creditsContent, sb.ToString(), UITheme.Role.H3, new Vector2(0f, 1f), Vector2.zero, new Vector2(1160f, 100f), TextAlignmentOptions.TopLeft);
         t.textWrappingMode = TextWrappingModes.Normal;

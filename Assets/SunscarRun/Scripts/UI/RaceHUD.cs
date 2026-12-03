@@ -369,7 +369,7 @@ public class RaceHUD : MonoBehaviour
         ctlText.fontSize = 22f; ctlText.lineSpacing = 10f;
         ctlText.text = "<color=#F2F2F2>W/S  ↑/↓</color>   throttle / brake\n<color=#F2F2F2>A/D  ←/→</color>   steer\n<color=#F2F2F2>SPACE</color>   handbrake\n" +
                        "<color=#F2F2F2>SHIFT</color>   boost\n<color=#F2F2F2>Q/E</color>   shift gears   <color=#F2F2F2>M</color>   auto / manual\n" +
-                       "<color=#F2F2F2>F</color>   reset car   <color=#F2F2F2>C</color>   camera";
+                       "<color=#F2F2F2>F</color>   reset car   <color=#F2F2F2>C</color>   camera\n<color=#F2F2F2>N</color>   next song (radio)";
         pauseRoot.SetActive(false);
     }
 
@@ -651,6 +651,10 @@ public class RaceHUD : MonoBehaviour
     {
         get { int n = 0; foreach (var t in GetComponentsInChildren<Toast>(true)) if (t.Showing) n++; return n; }
     }
+
+    /// <summary>RaceRadio ducks under this: a big call-out (GO!, LAP n, FINAL LAP) is on screen. A checkpoint sub alone
+    /// (big text empty) does not count. Allocation-free (reads the stored text).</summary>
+    public bool CalloutShowing => callGroup && callGroup.alpha > 0.05f && bigText && !string.IsNullOrEmpty(bigText.text);
 
     void Call(string big, string sub, float seconds, float punch)
     {

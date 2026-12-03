@@ -130,6 +130,7 @@ public class RaceManager : MonoBehaviour
         }
         if (!car && PlayerRacer) car = PlayerRacer.GetComponent<CarController>();
         RaceControls.Attach(this, car);   // D6: DriverInput, rumble, braking line, look-back + AssistSettings (supersedes GameSettings.ApplyAssists)
+        RaceRadio.Attach(this);           // in-race music from GO! (Resources/Music; does nothing when there are no clips)
         if (car && GameSession.Paint.HasValue)
         {
             var paint = car.GetComponent<CarPaint>();

@@ -186,6 +186,20 @@ Animal calls are synthesized in code (`Assets/SunscarRun/Scripts/Wildlife/Wildli
 Alternative garage room (not imported, stays in UIStaging): "Empty old Garage room" by NEYCER, CC BY 4.0 —
 https://sketchfab.com/3d-models/empty-old-garage-room-778f5663b0c244508342bdc0f7a1db38
 
+## Race radio (Assets/SunscarRun/Resources/Music — git-ignored, owner-supplied)
+
+| File (Resources/Music/) | Title | Artist | Licence | Source |
+|---|---|---|---|---|
+| iepmusic-racing-racing-music-641797.mp3 | Racing | iepmusic | Pixabay Content License (free for commercial use, no attribution required; credited anyway) | https://pixabay.com/music/racing-racing-music-641797/ (URL inferred from the file name — confirm) |
+| Sane-Wav-PANO.mp3 | PANO | Sane Wav | © the artist — **prototype only — needs licence before release** | owner-supplied |
+| Sane-Wav-Guta-Harare-Freestyle.mp3 | Guta Harare Freestyle | Sane Wav | © the artist — **prototype only — needs licence before release** | owner-supplied |
+| Sane-4MABABE-ft.-MuGaratia-Tocky-Vibes.mp3 | 4MABABE | Sane ft. MuGaratia & Tocky Vibes | © the artists — **prototype only — needs licence before release** | owner-supplied |
+| 04-Pullo-feat.-Sane-Wav-Holy-Ten.mp3 | Pullo | Kayflow ft. Sane Wav & Holy Ten (per ID3 tags) | © the artists — **prototype only — needs licence before release** | owner-supplied |
+| Hulengende-Dhaza.mp3 | Hulengende | Dhaza | © the artist — **prototype only — needs licence before release** | owner-supplied |
+
+The five copyrighted songs must be removed from Resources/Music (or licensed) before any public build: everything in a
+Resources folder ships in the player. Code: Audio/RaceRadio.cs, Audio/RadioTracks.cs (made for Sunscar Run).
+
 ## Excluded assets (not integrated)
 
 Orchestrator decision 2026-11-29: cars that look ripped from commercial games are not integrated, even though Sketchfab labels them CC BY. They stay only in SketchfabStaging/ (not in Assets/, not in any scene or build).

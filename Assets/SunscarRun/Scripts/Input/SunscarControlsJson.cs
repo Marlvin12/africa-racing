@@ -144,6 +144,15 @@ public static class SunscarControlsJson
                     ""processors"": """",
                     ""interactions"": """",
                     ""initialStateCheck"": false
+                },
+                {
+                    ""name"": ""RadioNext"",
+                    ""type"": ""Button"",
+                    ""id"": ""73454f59-3f26-55ec-b1e3-6ec16b77e7dc"",
+                    ""expectedControlType"": ""Button"",
+                    ""processors"": """",
+                    ""interactions"": """",
+                    ""initialStateCheck"": false
                 }
             ],
             ""bindings"": [
@@ -617,6 +626,28 @@ public static class SunscarControlsJson
                     ""processors"": """",
                     ""groups"": ""Gamepad"",
                     ""action"": ""LookBack"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": """",
+                    ""id"": ""b42b0b78-a123-5648-9df0-6d557ed1b0a5"",
+                    ""path"": ""<Keyboard>/n"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Keyboard"",
+                    ""action"": ""RadioNext"",
+                    ""isComposite"": false,
+                    ""isPartOfComposite"": false
+                },
+                {
+                    ""name"": """",
+                    ""id"": ""116191ba-974b-5361-9ccc-bdf0a46cc9cc"",
+                    ""path"": ""<Gamepad>/dpad/up"",
+                    ""interactions"": """",
+                    ""processors"": """",
+                    ""groups"": ""Gamepad"",
+                    ""action"": ""RadioNext"",
                     ""isComposite"": false,
                     ""isPartOfComposite"": false
                 }

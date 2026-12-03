@@ -412,7 +412,9 @@ public static class VerifyAudio
         {
             var t = r.GetType();
             if ((int)t.GetField("tab").GetValue(r) != 0) continue;
-            string label = (string)t.GetField("label").GetValue(r); labels.Add(label);
+            string label = (string)t.GetField("label").GetValue(r);
+            if (label.StartsWith("RADIO")) continue;   // RaceRadio rows (sunscar.radio.*): VerifyRadio covers them
+            labels.Add(label);
             var change = (System.Action<int>)t.GetField("change").GetValue(r);
             change(-2);
         }

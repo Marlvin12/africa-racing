@@ -277,6 +277,12 @@ Covers BP **P1-1**, **P1-7**, plus WL #3 and #4.
 
 ---
 
+### [x] RADIO: in-race music radio (Dec 2, 22:3x–22:5x)
+
+Applied `RadioStaging/` per its INTEGRATION.md: `Audio/RaceRadio.cs` + `Audio/RadioTracks.cs`, `RaceManager.Start` attaches it, RaceHUD `CalloutShowing` duck, Settings → AUDIO rows RADIO / RADIO VOLUME (`sunscar.radio.on`, `sunscar.radio.volume`), new `Driving/RadioNext` (N, pad D-pad up; NEXT SONG rebind row, pause rail hint). 6 songs in git-ignored `Resources/Music/` (Streaming, Vorbis 0.7; 5 are prototype-only, see CREDITS). Tests PASS: VerifyRadio.Radio, InputMap (70 bindings), RebindPersist, SettingsRowsUI + Check, AudioLayers, Hud, HudGC, MenuFlow, ToastBurst, WrongWay, Race3Laps Savanna. Mix: radio 8–10 dB under the engine + world at mixTrim 0.8 (kept). Card: `Screenshots/RADIO_card.jpg`. **Owner to confirm:** the two song names (Pullo credits, Hulengende/Dhaza order), and that copyrighted songs never ship in a public build.
+
+---
+
 ## Stretch (only if R-F2 can still finish by 17:30)
 
 ### [ ] F6: Celebration + hub progress
@@ -313,7 +319,7 @@ These are listed in the summary for the owner:
 2. **Unlimited rewind on Beginner/Standard (F5):** keep it or revert?
 3. **Upgrades / car progression (BP P2-3, WL #10):** do we want it, and is it per-car level (FM2023) or credits-only (FH)?
 4. **Career ladder (WL #11):** "Mbare Underground → Zambezi GP → Atlantic". Approve the structure?
-5. **Livery editor v1 (BP P2-2), paint finishes (BP P2-1), Sunscar FM radio (WL #14)**
+5. **Livery editor v1 (BP P2-2), paint finishes (BP P2-1), Sunscar FM radio (WL #14)** — radio part DONE as RADIO (see above); livery/finishes still open
 6. ~~A133~~: owner said fix it (now batch F-A133).
 
 ---

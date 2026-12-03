@@ -3,7 +3,7 @@
 // compiled in as SunscarControlsJson), its two maps (Driving, UI), rebinding with persistence in PlayerPrefs
 // "sunscar.bindings" (SaveBindingOverridesAsJson), which device drove last (for rumble and glyphs), the menu read used by
 // MainMenu, and the key-hint glyphs KeyHintBar shows. Everything else (CarController via DriverInput, NitroSystem,
-// CameraController, RaceManager, MainMenu, RewindSystem, GhostPlayer) reads actions from here, never Keyboard.current.
+// CameraController, RaceManager, MainMenu, RewindSystem, GhostPlayer, RaceRadio) reads actions from here, never Keyboard.current.
 // Tests: AI cars and Verify keep driving through CarController.useExternalInput, which never touches this class.
 using System;
 using System.Collections.Generic;
@@ -26,6 +26,8 @@ public static class SunscarInput
     // Driving map
     public static InputAction Throttle, Brake, Steer, Handbrake, Nitro, ShiftUp, ShiftDown, ToggleAuto,
                               Camera, Reset, Rewind, Ghost, Pause, Restart, LookBack;
+    /// <summary>Race radio: next song (N / pad D-pad up). Null only with an asset older than the radio.</summary>
+    public static InputAction RadioNext;
     // UI map
     public static InputAction Up, Down, Left, Right, UpAlt, DownAlt, Submit, Cancel, Menu, TabLeft, TabRight, View, Rev, Quit;
 
@@ -65,6 +67,7 @@ public static class SunscarInput
         Throttle = D("Throttle"); Brake = D("Brake"); Steer = D("Steer"); Handbrake = D("Handbrake"); Nitro = D("Nitro");
         ShiftUp = D("ShiftUp"); ShiftDown = D("ShiftDown"); ToggleAuto = D("ToggleAuto"); Camera = D("Camera");
         Reset = D("Reset"); Rewind = D("Rewind"); Ghost = D("Ghost"); Pause = D("Pause"); Restart = D("Restart"); LookBack = D("LookBack");
+        RadioNext = DrivingMap.FindAction("RadioNext", false);
         Up = U("Up"); Down = U("Down"); Left = U("Left"); Right = U("Right"); UpAlt = U("UpAlt"); DownAlt = U("DownAlt");
         Submit = U("Submit"); Cancel = U("Cancel"); Menu = U("Menu"); TabLeft = U("TabLeft"); TabRight = U("TabRight");
         View = U("View"); Rev = U("Rev"); Quit = U("Quit");
@@ -201,6 +204,7 @@ public static class SunscarInput
         new RebindRow("RESET CAR", "Put the car back on the road.", "Driving/Reset"),
         new RebindRow("REWIND", "Hold to rewind up to 10 s (Circuit Race).", "Driving/Rewind"),
         new RebindRow("GHOST", "Show or hide the Time Trial ghost.", "Driving/Ghost"),
+        new RebindRow("NEXT SONG", "Race radio: skip to the next song.", "Driving/RadioNext"),
     };
 
     /// <summary>A joystick-class device (wheel, flight stick) is connected: show the WHEEL rows.</summary>
