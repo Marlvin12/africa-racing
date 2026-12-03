@@ -13746,7 +13746,7 @@ public static class TrackViews
     {
         ["mbare"] = new[] { ("Kopje", new[] { "Harare Kopje (granite dome)" }), ("CBD", new[] { "CBD Skyline (main cluster)", "CBD Skyline (far band)", "CBD Skyline (Musika cluster)" }), ("Rufaro floodlights", new[] { "Floodlight Masts" }), ("Far kopje", new[] { "Far Kopje (balancing rocks)" }) },
         ["savanna"] = new[] { ("kopje 0", new[] { "Kopje 0 (granite dome)" }), ("kopje 1", new[] { "Kopje 1 (granite dome)" }), ("kopje 2", new[] { "Kopje 2 (granite dome)" }), ("kopje 3", new[] { "Kopje 3 (granite dome)" }), ("hero dome", new[] { SvHeroDome }), ("west rise", new[] { SvRiseW }), ("south-west rise", new[] { SvRiseSW }) },
-        ["vicfalls"] = new[] { ("plume", new[] { "Plume", "Plume Crown", "Plume Card River", "Plume Card Chasm" }), ("bridge", new[] { "Zambezi Bridge" }), ("baobab", new[] { "baobab" }) },
+        ["vicfalls"] = new[] { ("plume", new[] { "Plume", "Plume Crown", "Plume Card River", "Plume Card Chasm", "Plume Back North", "Plume Back South", "Plume Drift 1", "Plume Drift 2", "Plume Drift 3" }), ("bridge", new[] { "Zambezi Bridge" }), ("baobab", new[] { "baobab" }) },
         ["capetown"] = new[] { ("Table Mountain", new[] { "Table Mountain" }), ("Lion's Head", new[] { "Lion's Head" }), ("clock tower", new[] { "Clock Tower" }) },
     };
 
@@ -14043,8 +14043,17 @@ public static class TrackViews
             ta.inscatter = 0.85f; ta.sunColor = Palette.Hex("#FFC27A"); ta.startDistance = 30f;
             EditorUtility.SetDirty(ta);
         }
+        if (track == "vicfalls")
+        {   // TV-VF (VF-A1): cool spray haze that lives in the gorge (base y -110, falloff 25 m: ~7 % per km on the plateau) + one
+            // local volume over the spray box (x 610-760) — no extra pass
+            ta.fogColor = Palette.Hex("#E8EEF0"); ta.density = VfFogDensity; ta.baseHeight = -110f; ta.falloff = 25f; ta.maxOpacity = 0.75f;
+            ta.inscatter = 0.35f; ta.sunColor = Palette.Hex("#FFE6C4"); ta.startDistance = 30f;
+            ta.volumeMin = new Vector3(610f, -110f, -430f); ta.volumeMax = new Vector3(760f, 140f, 520f); ta.volumeDensity = VfVolDensity;
+            EditorUtility.SetDirty(ta);
+        }
         log.AppendLine($"TrackAtmosphere {track}: fog colour #{ColorUtility.ToHtmlStringRGB(ta.fogColor)}, density {ta.density}");
         if (track == "mbare") log.AppendLine(MbareViews());
+        if (track == "vicfalls") log.AppendLine(VfViews());
         if (track == "savanna")
         {
             var old = GameObject.Find("TV Test Band"); if (old) Object.DestroyImmediate(old);
@@ -14278,6 +14287,119 @@ public static class TrackViews
     }
 
     /// Retrofit: opens each track scene, runs Apply, saves (no rebuild).
+    // ---------------- TV-VF: Victoria Falls views (VF-P1 plume back cards + downwind drift, VF-H1 band + skirt, VF-S1 cumulus,
+    // VF-G1 wet local Volume; VF-A1 is the TrackAtmosphere block in Apply) ----------------
+    public const string VfRoot = "TV-VF Views";          // perf A/B toggle: Verify.PerfRace(offRoot: VfRoot, fogOff: true)
+    public const float VfFogDensity = 0.006f, VfVolDensity = 0.0003f;   // the far plane stays 2 km: the B04 "Haze Floor" dome (r 4.4 km) relies on it
+    public static readonly Color VfHorizonFog = new Color(0.812f, 0.847f, 0.871f);   // #CFD8DE (was #B7C7D3): paler horizon under the deep zenith (spec §3.8)
+
+    /// A soft vertical cloud card: a (nu+1)×(nv+1) grid, vertex alpha = horizontal bell × vertical rise/fade × noise (no straight
+    /// edge anywhere), colour shade→lit with height. The plane faces `faceBearing` (deg, 0 = +z); `lean` = top offset (downwind);
+    /// `bow` bends the card toward the viewer so it never reads edge-on as a ruler line.
+    static GameObject SoftCard(string name, Vector3 bottomCentre, float width, float height, float faceBearing, Vector3 lean, float bow,
+                               Color lit, Color shade, float alpha, float seed, Material mat, Transform parent, float riseFrac = 0.25f, float topFade = 0.45f)
+    {
+        int nu = 22, nv = 26;
+        var v = new Vector3[(nu + 1) * (nv + 1)]; var col = new Color[v.Length]; var tri = new List<int>();
+        float rad = faceBearing * Mathf.Deg2Rad;
+        Vector3 n = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad)), side = Vector3.Cross(Vector3.up, n);
+        for (int j = 0; j <= nv; j++)
+        {
+            float t = j / (float)nv;
+            // irregular half-width per row: billowy flanks
+            float hw = 0.5f * width * (0.72f + 0.28f * Mathf.Sin(t * Mathf.PI) + 0.22f * (Mathf.PerlinNoise(seed, t * 3.1f) - 0.5f));
+            for (int i = 0; i <= nu; i++)
+            {
+                float u = i / (float)nu * 2f - 1f;
+                Vector3 p = bottomCentre + side * (u * hw) + Vector3.up * (t * height) + lean * t + n * (bow * (1f - u * u));
+                v[j * (nu + 1) + i] = p;
+                float bell = Mathf.Pow(Mathf.Clamp01(1f - u * u), 1.3f);
+                float vert = Mathf.SmoothStep(0f, 1f, t / Mathf.Max(0.01f, riseFrac)) * (1f - Mathf.SmoothStep(0f, 1f, (t - (1f - topFade)) / topFade));
+                float nz = 0.55f + 0.6f * Mathf.PerlinNoise(seed + u * 2.3f, t * 4.1f + seed * 0.37f) + 0.25f * Mathf.PerlinNoise(seed * 1.7f + u * 7.1f, t * 9.3f);
+                var c = Color.Lerp(shade, lit, Mathf.Clamp01(0.2f + 0.8f * t + 0.15f * (Mathf.PerlinNoise(u * 3f + seed, t * 5f) - 0.5f)));
+                c.a = Mathf.Clamp01(alpha * bell * vert * nz);
+                col[j * (nu + 1) + i] = c;
+            }
+        }
+        for (int j = 0; j < nv; j++)
+            for (int i = 0; i < nu; i++) { int a = j * (nu + 1) + i, b = a + nu + 1; tri.AddRange(new[] { a, b, a + 1, a + 1, b, b + 1 }); }
+        var m = new Mesh { name = name }; m.vertices = v; m.colors = col; m.SetTriangles(tri, 0); m.RecalculateBounds();
+        return FarPiece(name, m, mat, parent);
+    }
+
+    public static string VfViews()
+    {
+        var log = new StringBuilder();
+        var old = GameObject.Find(VfRoot); if (old) Object.DestroyImmediate(old);
+        var root = new GameObject(VfRoot).transform;
+        Vector3 C = Vector3.zero;   // SceneryV2 vicfalls ground centre (±1000 m, 35 m rim from 640 m)
+        Vector3 Vc = new Vector3(280f, 0f, 0f);   // circuit centre: far layers are placed around it so all of them stay inside the 2 km far plane
+        Color sky = Palette.Hex("#B7C7D3");
+        // VF-P1: two tall back cards behind the falls (top 440-480 m), leaning downwind to the north-west (dry-season south-easterlies),
+        // plus a thinning drift trail that carries the smoke over the north-west plateau. Lit #F6F3EC / base #AEBBC6 (spec §3.5).
+        // Little fog (bias 0.08, no exp² curve) so they hold contrast at 1-1.5 km.
+        var mPlume = FarMat("VfPlumeTall", 0.08f, true, new Color(sky.r, sky.g, sky.b, 1f), 0f);
+        mPlume.renderQueue = (int)RenderQueue.Transparent - 40; EditorUtility.SetDirty(mPlume);
+        Color pLit = Palette.Hex("#F6F3EC"), pShade = Palette.Hex("#AEBBC6");
+        var cards = new List<GameObject>
+        {
+            SoftCard("Plume Back North", new Vector3(800f, -20f, 230f), 350f, 500f, 270f, new Vector3(-140f, 0f, 110f), 60f, pLit, pShade, 0.46f, 3.1f, mPlume, root),
+            SoftCard("Plume Back South", new Vector3(810f, -20f, -150f), 330f, 460f, 270f, new Vector3(-120f, 0f, 90f), 55f, pLit, pShade, 0.4f, 7.7f, mPlume, root),
+            SoftCard("Plume Drift 1", new Vector3(560f, 250f, 560f), 430f, 210f, Bearing(new Vector3(560f, 0f, 560f), new Vector3(280f, 0f, 0f)), new Vector3(-60f, 40f, 60f), 40f, pLit, pShade, 0.42f, 11.3f, mPlume, root, 0.35f, 0.5f),
+            SoftCard("Plume Drift 2", new Vector3(330f, 290f, 860f), 500f, 190f, Bearing(new Vector3(330f, 0f, 860f), new Vector3(280f, 0f, 0f)), new Vector3(-60f, 40f, 60f), 40f, pLit, pShade, 0.32f, 17.9f, mPlume, root, 0.35f, 0.5f),
+            SoftCard("Plume Drift 3", new Vector3(60f, 320f, 1160f), 560f, 170f, Bearing(new Vector3(60f, 0f, 1160f), new Vector3(0f, 0f, 0f)), new Vector3(-60f, 30f, 60f), 40f, pLit, pShade, 0.24f, 23.5f, mPlume, root, 0.35f, 0.55f),
+        };
+        // VF-S1: fair-weather cumulus low on the inland horizon (W / SW / S / NW), away from the plume, for sky scale
+        var mCloud = FarMat("VfCumulus", 0.1f, true, new Color(sky.r, sky.g, sky.b, 1f), 0f);
+        float[] cb = { 205f, 240f, 275f, 315f };
+        for (int k = 0; k < cb.Length; k++)
+        {
+            float r = 1600f + 60f * (k % 2), b = cb[k] * Mathf.Deg2Rad;
+            Vector3 dir = new Vector3(Mathf.Sin(b), 0f, Mathf.Cos(b)), tang = Vector3.Cross(Vector3.up, dir);
+            var at = Vc + dir * r + Vector3.up * (170f + 30f * (k % 3));
+            float w = 300f + 60f * (k % 3);
+            // one cumulus = a flat-based body + two crown lobes (no lens shapes)
+            cards.Add(SoftCard($"VF Cumulus {k}", at, w, 0.42f * w, cb[k] + 180f, Vector3.zero, 20f, Palette.Hex("#FBFAF6"), Palette.Hex("#9EAABA"), 0.72f, 31f + 5.3f * k, mCloud, root, 0.16f, 0.55f));
+            cards.Add(SoftCard($"VF Cumulus {k} lobe a", at - dir * 15f + tang * (0.18f * w) + Vector3.up * (0.12f * w), 0.5f * w, 0.5f * w, cb[k] + 180f, Vector3.zero, 15f, Palette.Hex("#FFFFFF"), Palette.Hex("#B4BFCB"), 0.62f, 41f + 3.1f * k, mCloud, root, 0.2f, 0.5f));
+            cards.Add(SoftCard($"VF Cumulus {k} lobe b", at - dir * 25f - tang * (0.15f * w) + Vector3.up * (0.08f * w), 0.45f * w, 0.42f * w, cb[k] + 180f, Vector3.zero, 15f, Palette.Hex("#FFFFFF"), Palette.Hex("#B4BFCB"), 0.55f, 47f + 2.3f * k, mCloud, root, 0.2f, 0.5f));
+        }
+        // VF-H1: far low ridges (basalt plateau edges + woodland crowns) on the inland bearings (S → W → N; never behind the falls)
+        // r 1250-1500 around the circuit centre (the ground square ends at ±1000 m with a 35 m rim, so the crest is 55-85 m to clear
+        // it; the plan's 1.6-1.95 km is past the 2 km far plane from the east side of the lap), and a skirt at 1560.
+        System.Func<float, float> crest = th => 55f + 18f * Mathf.PerlinNoise(th * 0.05f, 4.2f) + 6f * Mathf.PerlinNoise(th * 0.9f, 8.1f)
+                                               + 3f * Mathf.PerlinNoise(th * 4.7f, 1.7f);
+        var band = Band("VF Far Band (basalt plateau edge)", Vc, 1250f, 1500f, 140f, 400f, crest, Palette.Hex("#6F7560"), Palette.Hex("#4E5548"),
+            0.55f, root, 0f, (th, top) => new Color(0.55f, 0.62f, 0.72f, 0.25f * top), 0f);
+        var skirt = Skirt("VF Horizon Skirt", Vc, 1560f, 110f, VfHorizonFog, root, 0f);
+        // VF-G1: the wet rainforest grade as a local box Volume (Rainforest, blend 60 m), not reaching the grid / bridge or the dry Rim Road
+        string vp = $"{Dir}/VfWetGrade.asset";
+        AssetDatabase.DeleteAsset(vp);
+        var prof = ScriptableObject.CreateInstance<VolumeProfile>(); AssetDatabase.CreateAsset(prof, vp);
+        var wb = prof.Add<WhiteBalance>(true); wb.temperature.value = -2f; wb.tint.overrideState = false;   // global is +4 → net -6 vs the dry woodland
+        var smh = prof.Add<ShadowsMidtonesHighlights>(true); smh.midtones.value = new Vector4(0.98f, 1.025f, 0.98f, 0f);
+        smh.shadows.overrideState = false; smh.highlights.overrideState = false;
+        var ca = prof.Add<ColorAdjustments>(true); ca.contrast.value = -1f; ca.saturation.overrideState = false; ca.postExposure.overrideState = false;
+        ca.colorFilter.overrideState = false; ca.hueShift.overrideState = false;
+        var bl = prof.Add<Bloom>(true); foreach (var prm in bl.parameters) prm.overrideState = false; bl.intensity.overrideState = true; bl.intensity.value = 0.6f;
+        foreach (var c in prof.components) AssetDatabase.AddObjectToAsset(c, prof);
+        EditorUtility.SetDirty(prof);
+        var wet = new GameObject("VF Wet Grade Volume"); wet.transform.SetParent(root, false);
+        wet.transform.position = new Vector3(350f, 20f, 400f);   // Rainforest only (x 200-500, z 330-470): the grid at (590, 250-297) stays > 60 m outside
+        var box = wet.AddComponent<BoxCollider>(); box.isTrigger = true; box.size = new Vector3(300f, 120f, 140f);
+        var vol = wet.AddComponent<Volume>(); vol.isGlobal = false; vol.blendDistance = 60f; vol.priority = 5f; vol.sharedProfile = prof;
+        // horizon colour
+        RenderSettings.fogColor = VfHorizonFog;
+        int tris = cards.Sum(g => g.GetComponent<MeshFilter>().sharedMesh.triangles.Length / 3);
+        log.AppendLine($"TV-VF views: {cards.Count} soft cards ({tris} tris), band {band.GetComponent<MeshFilter>().sharedMesh.vertexCount} v, skirt r 1560, wet Volume {box.size}, fog #{ColorUtility.ToHtmlStringRGB(RenderSettings.fogColor)}");
+        return log.ToString();
+    }
+
+    public static string ApplyVicFalls()
+    {
+        EditorSceneManager.OpenScene(Scenes["vicfalls"], OpenSceneMode.Single);
+        return Apply("vicfalls");
+    }
+
     public static string ApplyMbare()
     {
         EditorSceneManager.OpenScene(Scenes["mbare"], OpenSceneMode.Single);
@@ -15738,7 +15860,7 @@ public static class SceneryV2
                 keepFlat = new[] { "Rainforest Floor", "Rim Floor South" },
                 skipRoots = new[] { "Gorges (Batoka basalt)", "Mosi-oa-Tunya (the falls)", "Zambezi Bridge", "Gorge Rim", "Zambezi Islands" },
                 pinNames = new[] { "Hotel", "Border Booths", "Steel", "Basalt Boulders", "Marker Stone" },
-                fog = Hex("#B7C7D3"), fogDensity = 0.0006f, grassKeys = new[] { "grass_green", "grass_mid" }   // B04a: light blue-grey (spec §3.5); cream fog erased the plume against the clear sky
+                fog = Hex("#CFD8DE"), fogDensity = 0.0006f, grassKeys = new[] { "grass_green", "grass_mid" }   // B04a: light blue-grey (spec §3.5); cream fog erased the plume against the clear sky. TV-VF (S1): #B7C7D3 → #CFD8DE paler horizon
             };
             case "capetown": return new Cfg
             {
