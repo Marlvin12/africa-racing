@@ -11,6 +11,7 @@ Shader "Sunscar/FarSilhouette"
         _FogBias ("Extra fog fraction (0-1)", Range(0, 1)) = 0
         _FogTint ("Fog colour override (a = weight)", Color) = (0, 0, 0, 0)
         _SceneFog ("Scene fog weight (1 = full exp² curve, 0 = bias only)", Range(0, 1)) = 1
+        _HeightFog ("Height fog weight (TV-SV: 1 = full-screen pass value)", Range(0, 1)) = 1
         [Toggle] _Skirt ("Skirt (alpha from vertex colour a)", Float) = 0
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Src blend", Float) = 1
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Dst blend", Float) = 0
@@ -26,24 +27,27 @@ Shader "Sunscar/FarSilhouette"
             Blend [_SrcBlend] [_DstBlend]
             ZWrite [_ZWrite]
             Cull Off
+            Stencil { Ref 64 WriteMask 64 Comp Always Pass Replace }   // TV-SV: the height-fog pass skips bit 64 (fogged here)
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "SrHeightFog.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
                 half4 _Tint, _FogTint;
-                half _FogBias, _Skirt, _SceneFog;
+                half _FogBias, _Skirt, _SceneFog, _HeightFog;
             CBUFFER_END
 
             struct A { float4 pos : POSITION; half4 c : COLOR; };
-            struct V { float4 p : SV_POSITION; half4 c : TEXCOORD0; float fog : TEXCOORD1; };
+            struct V { float4 p : SV_POSITION; half4 c : TEXCOORD0; float fog : TEXCOORD1; float3 w : TEXCOORD2; };
 
             V vert(A i)
             {
                 V o;
-                o.p = TransformObjectToHClip(i.pos.xyz);
+                o.w = TransformObjectToWorld(i.pos.xyz);
+                o.p = TransformWorldToHClip(o.w);
                 o.c = i.c;
                 o.fog = ComputeFogFactor(o.p.z);
                 return o;
@@ -62,6 +66,8 @@ Shader "Sunscar/FarSilhouette"
                 // ... then the band's own extra fraction on top: total fog = 1 - vis * (1 - bias)
                 half vis = sceneVis * (1 - _FogBias);
                 col = lerp(fogCol, col, vis);
+                // TV-SV: height fog applied here (weighted) instead of by the full-screen pass; skirts draw after that pass and never got it
+                if (_Skirt < 0.5) col = SrApplyHeightFog(col, i.w, _HeightFog);
                 half a = _Skirt > 0.5 ? i.c.a * _Tint.a : 1;
                 return half4(col, a);
             }

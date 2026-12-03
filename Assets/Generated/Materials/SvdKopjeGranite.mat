@@ -29,14 +29,15 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _Ambient: 1.1
+    - _Ambient: 1
     - _BandAmt: 0
     - _BandH: 50
-    - _Bump: 4
+    - _Bump: 2.5
     - _CliffBase: -999
     - _FogMix: 0.4
     - _HazeAmt: 0.1
     - _HazeTop: 20
+    - _HeightFog: 1
     - _Strata: 0.12
     - _Tilt: 0.25
     - _VegFade: 60
@@ -44,7 +45,7 @@ Material:
     - _VegTop: 4
     m_Colors:
     - _Band: {r: 0.24313726, g: 0.22745098, b: 0.20784314, a: 1}
-    - _HazeColor: {r: 0.7921569, g: 0.83137256, b: 0.8235294, a: 1}
+    - _HazeColor: {r: 0.84705883, g: 0.8039216, b: 0.72156864, a: 1}
     - _RockA: {r: 0.54901963, g: 0.5137255, b: 0.4745098, a: 1}
     - _RockB: {r: 0.24313726, g: 0.22745098, b: 0.20784314, a: 1}
     - _Veg: {r: 0.3372549, g: 0.3764706, b: 0.22745098, a: 1}

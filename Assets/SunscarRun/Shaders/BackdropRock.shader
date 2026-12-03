@@ -28,6 +28,7 @@ Shader "Sunscar/BackdropRock"
         _HazeAmt ("Foot haze", Range(0, 1)) = 0.22
         _Ambient ("Ambient scale", Range(0, 2)) = 1
         _FogMix ("Scene fog share (B05)", Range(0, 1)) = 0.78
+        _HeightFog ("Height fog weight (TV-SV: 1 = full-screen pass value)", Range(0, 1)) = 1
     }
     SubShader
     {
@@ -37,17 +38,19 @@ Shader "Sunscar/BackdropRock"
             Name "Forward"
             Tags { "LightMode" = "UniversalForward" }
             Cull Back
+            Stencil { Ref 64 WriteMask 64 Comp Always Pass Replace }   // TV-SV: the height-fog pass skips bit 64 (fogged here)
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "SrHeightFog.hlsl"
             TEXTURE2D(_NoiseTex); SAMPLER(sampler_NoiseTex);
             CBUFFER_START(UnityPerMaterial)
                 float4 _NoiseTex_ST;
                 half4 _RockA, _RockB, _Warm, _Band, _Veg, _VegDark, _HazeColor;
-                float _CliffBase, _BandH, _BandAmt, _VegTop, _VegFade, _VegSlope, _Strata, _Tilt, _Bump, _HazeTop, _HazeAmt, _Ambient, _FogMix;
+                float _CliffBase, _BandH, _BandAmt, _VegTop, _VegFade, _VegSlope, _Strata, _Tilt, _Bump, _HazeTop, _HazeAmt, _Ambient, _FogMix, _HeightFog;
             CBUFFER_END
             struct A { float4 p : POSITION; float3 n : NORMAL; half4 c : COLOR; };
             struct V { float4 p : SV_POSITION; float3 w : TEXCOORD0; float3 n : TEXCOORD1; half4 c : TEXCOORD2; float fog : TEXCOORD3; };
@@ -115,6 +118,7 @@ Shader "Sunscar/BackdropRock"
                 float hz = saturate((_HazeTop - wp.y) / max(1.0, _HazeTop)); hz = hz * hz * _HazeAmt * saturate(dist / 1500.0);
                 col = lerp(col, MixFog(col, i.fog), _FogMix);   // exp2 scene fog is too heavy at 2-3 km: keep some rock contrast
                 col = lerp(col, _HazeColor.rgb, hz);
+                col = SrApplyHeightFog(col, wp, _HeightFog);
                 return half4(col, 1);
             }
             ENDHLSL

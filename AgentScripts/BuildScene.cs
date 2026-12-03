@@ -2115,13 +2115,16 @@ public static class BuildScene
     }
 
     // ================= lighting =================
+    public const float SvKey = 3.4f, SvSunYaw = 150f;
     static void Lighting()
     {
         var sunGo = new GameObject("Sun (late afternoon)");
         var sun = sunGo.AddComponent<Light>();
-        sun.type = LightType.Directional; sun.color = Palette.SunLight; sun.intensity = 1.3f;
-        sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.85f;
-        sunGo.transform.rotation = Quaternion.Euler(32f, -55f, 0f);
+        // TV-SV (SV-L1): golden hour, key 1.3 → SvKey with the trilight cut (AmbientTri) so shadows read (TV-MB2 lesson); yaw −55 → 150 =
+        // sun 30° behind the left shoulder on the main straight (heading +x), so acacia / barrier shadows fall across the tar; pitch from SkyPass
+        sun.type = LightType.Directional; sun.color = Palette.SunLight; sun.intensity = SvKey;
+        sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.9f;
+        sunGo.transform.rotation = Quaternion.Euler(32f, SvSunYaw, 0f);
 
         var sky = new Material(Shader.Find("Skybox/Procedural")) { name = "SavannaSky" };
         sky.SetColor("_SkyTint", Color.Lerp(Palette.SkyTop, Palette.SkyHaze, 0.35f));
@@ -2142,6 +2145,7 @@ public static class BuildScene
         RenderSettings.fogDensity = 0.0016f;
     }
 
+    public const float SvPostExposure = 0.35f;
     static VolumeProfile PostProfile()
     {
         string path = gen + "/SavannaPost.asset";
@@ -2150,10 +2154,14 @@ public static class BuildScene
         AssetDatabase.CreateAsset(prof, path);
         var tm = prof.Add<Tonemapping>(true); tm.mode.value = TonemappingMode.ACES;
         var bloom = prof.Add<Bloom>(true); RW1Bloom(bloom, 0.35f);   // RW1a: was intensity 0.35 / threshold 1.1 / scatter 0.6, no clamp (huge sun disc, lamp flare)
-        var vig = prof.Add<Vignette>(true); vig.intensity.value = 0.22f; vig.color.value = Palette.Shadow;
-        var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 10f; ca.contrast.value = 8f; ca.postExposure.value = 0.1f;
+        // TV-SV (SV-G1): golden grade: WB +18, split toning warm highlights / blue shadows, warm midtone lift, saturation 4, vignette 0.25
+        var vig = prof.Add<Vignette>(true); vig.intensity.value = 0.25f; vig.color.value = Palette.Shadow;
+        var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 4f; ca.contrast.value = 10f; ca.postExposure.value = SvPostExposure;
         ca.colorFilter.overrideState = false; ca.hueShift.overrideState = false;
-        var wb = prof.Add<WhiteBalance>(true); wb.temperature.value = 12f; wb.tint.value = 0f;
+        var wb = prof.Add<WhiteBalance>(true); wb.temperature.value = 18f; wb.tint.value = 0f;
+        var st = prof.Add<SplitToning>(true); st.shadows.value = Palette.Hex("#4A5E80"); st.highlights.value = Palette.Hex("#F0B070"); st.balance.value = -10f;
+        var smh = prof.Add<ShadowsMidtonesHighlights>(true);
+        smh.shadows.value = new Vector4(0.97f, 0.99f, 1.05f, 0f); smh.midtones.value = new Vector4(1.04f, 1.0f, 0.95f, 0.02f); smh.highlights.value = new Vector4(1.03f, 1.0f, 0.96f, 0f);
         foreach (var c in prof.components) AssetDatabase.AddObjectToAsset(c, prof);
         EditorUtility.SetDirty(prof);
         return prof;
@@ -11986,6 +11994,8 @@ public static class BuildScene
         return $"B05 {id} " + Sv2Landmarks.Audit(zones, lms);
     }
 
+    // TV-SV (SV-H1): hero dome on the main straight's vanishing point (grid (-33,-99), heading +x, bearing ≈104 so kopje 0 does not hide it)
+    public static readonly Vector3 SvHeroDomePos = new Vector3(1228f, 0f, -411f), SvRiseWPos = new Vector3(-1306f, 0f, 421f), SvRiseSWPos = new Vector3(-1040f, 0f, -840f);
     // Savanna: hero granite kopjes framed from the braking zones + two escarpment rings (near 1.15 km, far 2.0 km)
     static string B05Savanna(Transform scenery, List<Vector3> center, List<Vector3> tangents, float keepOut)
     {
@@ -11994,7 +12004,17 @@ public static class BuildScene
         b05Noise = null;
         var root = new GameObject("Backdrop (B05)").transform;
         Vector3 toSun = B05ToSun("savanna");
-        Color haze = Palette.Hex("#CAD4D2");   // = SceneryV2 savanna fog
+        Color haze = Palette.Hex("#D8CDB8");   // = SceneryV2 savanna fog (TV-SV: warm haze, was cold #CAD4D2)
+        // TV-SV (SV-H1): a low ring (60 % ≤ 40 m) with shoulders only around one hero inselberg on the main straight's vanishing point
+        // and two lower rises (W and SW: the old blind stretches d 450-525 and 600-825)
+        float Bear(Vector3 q) => Mathf.Atan2(q.x, q.z) * Mathf.Rad2Deg;
+        float BumpA(float b, float at, float w) { float a = Mathf.DeltaAngle(b, at) / w; return Mathf.Exp(-a * a); }
+        float Env(float x, float z, float lo)
+        {
+            float b = Mathf.Atan2(x, z) * Mathf.Rad2Deg;
+            float k = Mathf.Max(Mathf.Max(0.7f * BumpA(b, Bear(SvHeroDomePos), 26f), 0.45f * BumpA(b, Bear(SvRiseWPos), 22f)), Mathf.Max(0.45f * BumpA(b, Bear(SvRiseSWPos), 22f), 0.3f * BumpA(b, 20f, 30f)));   // shoulders stay below the domes
+            return lo + (1f - lo) * k;
+        }
         // ---- escarpment rings ----
         System.Func<float, float, float> Ring(float r0, float rc, float r1, float hBase, float hMin, float hMax, float seed, float y0)
         {
@@ -12003,12 +12023,13 @@ public static class BuildScene
                 float r = Mathf.Sqrt(x * x + z * z), th = Mathf.Atan2(z, x);
                 float cx = Mathf.Cos(th) * 3f, cz = Mathf.Sin(th) * 3f;   // seamless around the ring
                 float crest = hMin + (hMax - hMin) * Mathf.Pow(B05Fbm(cx + seed, cz, 4, seed), 1.4f) * 1.6f;
-                crest += hBase * B05Ridged(cx * 4f, cz * 4f + seed, 4, seed);
+                crest += hBase * 0.45f * B05Ridged(cx * 4f, cz * 4f + seed, 3, seed);   // TV-SV: ridged share ×0.45, 3 octaves (the facets)
+                crest *= Env(x, z, r0 < 1000f ? 0.28f : 0.42f);
                 crest *= 0.45f + 0.55f * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.3f, 0.62f, B05Fbm(cx * 0.6f - seed, cz * 0.6f, 2, seed * 2f)));   // saddles / gaps
                 float rcj = rc + (B05Fbm(cx * 1.5f, cz * 1.5f + seed, 3, seed) - 0.5f) * (r1 - r0) * 0.4f;
                 float u = r < rcj ? Mathf.InverseLerp(r0, rcj, r) : 1f - Mathf.InverseLerp(rcj, r1, r) * 0.75f;
                 float prof = r < rcj ? Mathf.Pow(Mathf.SmoothStep(0f, 1f, u), 1.7f) : u;
-                float spur = (B05Ridged(x * 0.004f + seed, z * 0.004f, 3, seed) - 0.4f) * crest * 0.25f * Mathf.Clamp01(prof * 2f);
+                float spur = (B05Ridged(x * 0.004f + seed, z * 0.004f, 2, seed) - 0.4f) * crest * 0.1f * Mathf.Clamp01(prof * 2f);   // TV-SV: 0.25 → 0.1, 2 octaves
                 return y0 + (crest * prof + spur) * (r > r1 * 0.995f ? 0.2f : 1f);
             };
         }
@@ -12023,11 +12044,36 @@ public static class BuildScene
         var nearMesh = B05Grid("SvEscarpmentNear", nu, 18, Polar(760f, 1450f, 18), nearH, Vector3.zero, toSun, 60f);
         var farMesh = B05Grid("SvEscarpmentFar", nu, 12, Polar(1650f, 2500f, 12), farH, Vector3.zero, toSun, 90f);
         // bush-covered highveld ridges with granite on the steep faces; value bands: near darker, far paler and bluer (hwange_landscape)
-        var nearMat = B05Rock("SvdEscarpmentNear", Palette.Hex("#8F887C"), Palette.Hex("#4A4640"), Palette.Hex("#857C6E"), Palette.Hex("#4F5639"), Palette.Hex("#2B3122"), 2000f, 0.66f, 0.03f, 0.05f, haze, 0.66f, 260f, 0.35f);
-        var farMat = B05Rock("SvdEscarpmentFar", Palette.Hex("#8C8A84"), Palette.Hex("#4E4D4C"), Palette.Hex("#807C74"), Palette.Hex("#4C5544"), Palette.Hex("#2F3630"), 2000f, 0.64f, 0.03f, 0.05f, Color.Lerp(haze, Palette.Hex("#AFC2D2"), 0.5f), 0.8f, 400f, 0.45f);
+        // TV-SV (SV-H1): near ring warm grey-ochre (lit #9A8A74 / shade #6E6A78, dry-grass ochre on the slopes), far ring violet-blue #8C8FA6;
+        // fog share 0.66/0.8 → 0.5/0.62 (the exp² density also dropped) and a part height-fog weight so they stay layers, not cream
+        var nearMat = B05Rock("SvdEscarpmentNear", Palette.Hex("#9A8A74"), Palette.Hex("#6E6A78"), Palette.Hex("#9A8466"), Palette.Hex("#8A7A55"), Palette.Hex("#5C5646"), 2000f, 0.66f, 0.03f, 0.05f, haze, 0.5f, 260f, 0.3f);
+        var farMat = B05Rock("SvdEscarpmentFar", Palette.Hex("#8C8FA6"), Palette.Hex("#6A6C82"), Palette.Hex("#8E8AA0"), Palette.Hex("#83869C"), Palette.Hex("#6A6C82"), 2000f, 0.64f, 0.03f, 0.05f, Color.Lerp(haze, Palette.Hex("#AFC2D2"), 0.5f), 0.62f, 400f, 0.4f);
         nearMat.SetFloat("_Ambient", 0.8f); farMat.SetFloat("_Ambient", 0.85f);
+        nearMat.SetFloat("_HeightFog", 0.5f); farMat.SetFloat("_HeightFog", 0.35f);
         B05Piece("Escarpment (near, 1.2 km)", root, nearMesh, nearMat, Vector3.zero);
         B05Piece("Escarpment (far, 2 km)", root, farMesh, farMat, Vector3.zero);
+        // TV-SV (SV-H1): hero granite inselberg (180 m) on the main straight's vanishing point + two lower rises, B05Dome like the kopjes
+        var domeMat = B05Rock("SvdHeroDome", Palette.Hex("#A08E7A"), Palette.Hex("#5E5866"), Palette.Hex("#A88A6A"), Palette.Hex("#7A6E4E"), Palette.Hex("#4E4A3C"), 40f, 0.9f, 0.08f, 0.2f, haze, 0.42f, 300f, 0.25f);
+        domeMat.SetFloat("_Ambient", 0.9f); domeMat.SetFloat("_Bump", 3f); domeMat.SetFloat("_HeightFog", 0.4f);
+        foreach (var (dn, dp, drx, dh, dseed) in new[] { (TrackViews.SvHeroDome, SvHeroDomePos, 270f, 180f, 21.5f), (TrackViews.SvRiseW, SvRiseWPos, 240f, 140f, 33.1f), (TrackViews.SvRiseSW, SvRiseSWPos, 220f, 130f, 41.7f) })
+        {
+            var dc = new Vector3(dp.x, -4f, dp.z); float dyaw = Bear(dp) + 90f;
+            System.Func<float, float, float> DH = (x, zz) => Mathf.Max(-8f, B05Dome(x, zz, dc, drx, drx * 0.7f, dh, dyaw, dseed));   // clamp: B05Dome dives to -400 m outside the outline (bounds / audit aim)
+            var dm = B05Grid("Sv" + dn.Split(' ')[0] + dn.Split(' ')[1], 72, 72, (i, j) => new Vector2(dc.x + (i / 71f - 0.5f) * drx * 2.9f, dc.z + (j / 71f - 0.5f) * drx * 2.9f), DH, dc, toSun, 30f);
+            B05Piece(dn, root, dm, domeMat, dc);
+            // SV-M1 (part): 2-3 big flat-top acacias on the crest line, rim-lit by the low sun (P5); visual only, no colliders/shadows
+            for (int t = 0; t < (dh > 150f ? 3 : 2) && UseModel("acacia"); t++)
+            {
+                float ox = (t - 1f) * drx * 0.38f + 17f, oz = (t % 2 == 0 ? 0.12f : -0.1f) * drx;
+                float ty = DH(dc.x + ox, dc.z + oz);
+                if (ty < dh * 0.45f) continue;
+                var tr = SceneryAssets.Place("acacia", new Vector3(dc.x + ox, ty - 0.5f, dc.z + oz), t * 77f, 2.4f + 0.4f * t, root);
+                if (!tr) continue;
+                tr.name = "Crest acacia (TV-SV)";
+                foreach (var c in tr.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+                foreach (var rr in tr.GetComponentsInChildren<Renderer>(true)) rr.shadowCastingMode = ShadowCastingMode.Off;
+            }
+        }
         log.AppendLine($"B05 Savanna horizon: 26 sphere 'mountains' removed; escarpment rings near (r 760-1450, crest 1.1 km, {nearMesh.vertexCount} verts) + far (r 1650-2500, {farMesh.vertexCount} verts), fog share 0.66 / 0.80");
 
         // ---- hero kopjes: framed from braking zones (Sv2Landmarks.Frame), 40–70 m, granite dome + boulder crown + candelabra/bush ----
@@ -13695,10 +13741,11 @@ public static class TrackViews
     }
 
     // ---------------- 0.2 view audit ----------------
+    public const string SvHeroDome = "Hero Dome (granite inselberg)", SvRiseW = "West Rise (granite dome)", SvRiseSW = "South-West Rise (granite dome)";   // TV-SV (SV-H1)
     public static readonly Dictionary<string, (string label, string[] names)[]> Landmarks = new Dictionary<string, (string, string[])[]>
     {
         ["mbare"] = new[] { ("Kopje", new[] { "Harare Kopje (granite dome)" }), ("CBD", new[] { "CBD Skyline (main cluster)", "CBD Skyline (far band)", "CBD Skyline (Musika cluster)" }), ("Rufaro floodlights", new[] { "Floodlight Masts" }), ("Far kopje", new[] { "Far Kopje (balancing rocks)" }) },
-        ["savanna"] = new[] { ("kopje 0", new[] { "Kopje 0 (granite dome)" }), ("kopje 1", new[] { "Kopje 1 (granite dome)" }), ("kopje 2", new[] { "Kopje 2 (granite dome)" }), ("kopje 3", new[] { "Kopje 3 (granite dome)" }) },
+        ["savanna"] = new[] { ("kopje 0", new[] { "Kopje 0 (granite dome)" }), ("kopje 1", new[] { "Kopje 1 (granite dome)" }), ("kopje 2", new[] { "Kopje 2 (granite dome)" }), ("kopje 3", new[] { "Kopje 3 (granite dome)" }), ("hero dome", new[] { SvHeroDome }), ("west rise", new[] { SvRiseW }), ("south-west rise", new[] { SvRiseSW }) },
         ["vicfalls"] = new[] { ("plume", new[] { "Plume", "Plume Crown", "Plume Card River", "Plume Card Chasm" }), ("bridge", new[] { "Zambezi Bridge" }), ("baobab", new[] { "baobab" }) },
         ["capetown"] = new[] { ("Table Mountain", new[] { "Table Mountain" }), ("Lion's Head", new[] { "Lion's Head" }), ("clock tower", new[] { "Clock Tower" }) },
     };
@@ -13820,7 +13867,7 @@ public static class TrackViews
     }
 
     // ---------------- 0.3 far silhouette band + skirt ----------------
-    static Material FarMat(string name, float fogFrac, bool skirt, Color fogTint, float sceneFog = 1f)
+    static Material FarMat(string name, float fogFrac, bool skirt, Color fogTint, float sceneFog = 1f, float heightFog = 1f)
     {
         Directory.CreateDirectory(Dir);
         string p = $"{Dir}/{name}.mat";
@@ -13830,6 +13877,7 @@ public static class TrackViews
         m.shader = sh;
         m.SetFloat("_FogBias", fogFrac);
         m.SetFloat("_SceneFog", sceneFog);
+        m.SetFloat("_HeightFog", heightFog);   // TV-SV step 0: share of the height fog this surface takes (it applies it itself; the pass skips stencil bit 64)
         m.SetColor("_FogTint", fogTint);
         m.SetFloat("_Skirt", skirt ? 1f : 0f);
         m.SetFloat("_SrcBlend", skirt ? (float)BlendMode.SrcAlpha : (float)BlendMode.One);
@@ -13869,7 +13917,7 @@ public static class TrackViews
     /// slope to 55 % at rMax). Vertex colour: top-lit gradient shade→lit, plus a sun-side tint. Unlit, no shadows/probes.
     public static GameObject Band(string name, Vector3 center, float rMin, float rMax, float angle0, float angle1,
                                   System.Func<float, float> crest, Color colourLit, Color colourShade, float fogFrac, Transform parent = null,
-                                  float sceneFog = 1f, System.Func<float, float, Color> tint = null)
+                                  float sceneFog = 1f, System.Func<float, float, Color> tint = null, float heightFog = 1f)
     {
         int nu = Mathf.Clamp(Mathf.CeilToInt(Mathf.Abs(angle1 - angle0) * Mathf.Deg2Rad * rMax / 12f), 16, 900), nv = 10;
         var v = new Vector3[(nu + 1) * (nv + 1)]; var col = new Color[v.Length]; var tri = new List<int>();
@@ -13902,7 +13950,7 @@ public static class TrackViews
             }
         var m = new Mesh { name = name, indexFormat = v.Length > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
         m.vertices = v; m.colors = col; m.SetTriangles(tri, 0); m.RecalculateBounds();
-        return FarPiece(name, m, FarMat("FarBand_" + name.Replace(' ', '_').Replace("(", "").Replace(")", ""), fogFrac, false, new Color(0, 0, 0, 0), sceneFog), parent);
+        return FarPiece(name, m, FarMat("FarBand_" + name.Replace(' ', '_').Replace("(", "").Replace(")", ""), fogFrac, false, new Color(0, 0, 0, 0), sceneFog, heightFog), parent);
     }
 
     /// Horizon skirt: an open cylinder of `radius` around `center`, from 6 m below ground to `height`, coloured
@@ -13959,6 +14007,7 @@ public static class TrackViews
             feat.injectionPoint = FullScreenPassRendererFeature.InjectionPoint.BeforeRenderingTransparents;
             feat.fetchColorBuffer = false;
             feat.requirements = ScriptableRenderPassInput.Depth;
+            feat.bindDepthStencilAttachment = true;   // TV-SV step 0: the pass reads stencil bit 64 to skip far silhouettes (they fog themselves)
             feat.SetActive(on);
             EditorUtility.SetDirty(feat); EditorUtility.SetDirty(data);
             sb.Append($" {Path.GetFileNameWithoutExtension(rp)} {(on ? "on" : "off")};");
@@ -13988,6 +14037,12 @@ public static class TrackViews
             ta.inscatter = 0.6f; ta.sunColor = Palette.Hex("#F2C48A"); ta.startDistance = 20f;
             EditorUtility.SetDirty(ta);
         }
+        if (track == "savanna")
+        {   // TV-SV (SV-A1): warm dust low down (falloff 15 m), glowing toward the sun; far layers take a part weight (FarSilhouette/BackdropRock _HeightFog)
+            ta.fogColor = Palette.Hex("#E2C9A0"); ta.density = SvFogDensity; ta.baseHeight = 0f; ta.falloff = 15f; ta.maxOpacity = 0.8f;
+            ta.inscatter = 0.85f; ta.sunColor = Palette.Hex("#FFC27A"); ta.startDistance = 30f;
+            EditorUtility.SetDirty(ta);
+        }
         log.AppendLine($"TrackAtmosphere {track}: fog colour #{ColorUtility.ToHtmlStringRGB(ta.fogColor)}, density {ta.density}");
         if (track == "mbare") log.AppendLine(MbareViews());
         if (track == "savanna")
@@ -14008,7 +14063,10 @@ public static class TrackViews
 
 
     // ---------------- TV-MB: Mbare views (MB-H1 bands + skirt, MB-W1 Musika CBD cluster, far kopje, MB-R1 roofscape) ----------------
+    public const float SvFogDensity = 0.0008f;           // SV-A1 height fog at y 0 (1/m), falloff 15 m
     public const float MbFogDensity = 0.0007f;           // MB-A1 height fog at y 0 (1/m), falloff 25 m
+    // TV-SV step 0: height-fog weights (the warm ground fog washed far layers to cream at ~1.5 km, TV-MB2 lesson)
+    public const float MbNearBandHF = 0.6f, MbFarBandHF = 0.35f, MbFarKopjeHF = 0.3f;
     public const string MbRoot = "TV-MB Views";         // perf A/B toggle: Verify.PerfRace(offRoot: MbRoot)
     static readonly Vector3 MbC = new Vector3(-25f, 0f, 200f);   // SceneryV2 mbare ground centre (ground ±800 m, 30 m rim from 520 m)
     static readonly Vector3 MbMusikaCbd = new Vector3(1120f, 0f, -20f);
@@ -14016,6 +14074,22 @@ public static class TrackViews
 
     static float Bump(float th, float at, float w) { float a = Mathf.DeltaAngle(th, at) / w; return Mathf.Exp(-a * a); }
     static float Bearing(Vector3 from, Vector3 to) => Mathf.Atan2(to.x - from.x, to.z - from.z) * Mathf.Rad2Deg;
+
+    /// TV-SV step 0 retrofit (no rebuild): bind the stencil on the fog feature and set the Mbare far-layer height-fog weights.
+    public static string HeightFogWeights()
+    {
+        var sb = new StringBuilder(EnsureFogFeature()).AppendLine();
+        foreach (var n in new[] { "Sunscar/FarSilhouette", "Sunscar/BackdropRock", "Sunscar/HeightFog" })
+        { var sh = Shader.Find(n); sb.AppendLine($"{n}: {(sh ? (ShaderUtil.ShaderHasError(sh) ? "ERROR " + string.Join("; ", ShaderUtil.GetShaderMessages(sh).Select(m => m.message)) : "ok") : "missing")}"); }
+        foreach (var (p, w) in new[] { ("FarBand_Mbare_Near_Band_suburb_tree_line", MbNearBandHF), ("FarBand_Mbare_Far_Band_granite_hills", MbFarBandHF), ("FarBand_Mbare_Far_Kopje", MbFarKopjeHF) })
+        {
+            var m = AssetDatabase.LoadAssetAtPath<Material>($"{Dir}/{p}.mat");
+            sb.AppendLine($"{p}: {(m ? "heightFog " + w : "MISSING")}");
+            if (m) { m.SetFloat("_HeightFog", w); EditorUtility.SetDirty(m); }
+        }
+        AssetDatabase.SaveAssets();
+        return sb.ToString();
+    }
 
     public static string MbareViews()
     {
@@ -14037,14 +14111,14 @@ public static class TrackViews
         };
         var nearB = Band("Mbare Near Band (suburb tree line)", MbC, 820f, 1150f, 0f, 360f, nearCrest,
             Palette.Hex("#4C5434"), Palette.Hex("#2E3526"), 0.26f, root, 0f,   // TV-MB2: darker, fog 0.36 → 0.26 (barely read)
-            (th, top) => Mathf.PerlinNoise(th * 1.7f, 9.2f) > 0.66f && top > 0.55f ? new Color(0.56f, 0.44f, 0.77f, 0.65f)
+            heightFog: MbNearBandHF, tint: (th, top) => Mathf.PerlinNoise(th * 1.7f, 9.2f) > 0.66f && top > 0.55f ? new Color(0.56f, 0.44f, 0.77f, 0.65f)
                        : spikes.Any(sp => Mathf.Abs(Mathf.DeltaAngle(th, sp)) < 0.45f) && top > 0.8f ? new Color(0.62f, 0.6f, 0.57f, 0.8f) : new Color(0, 0, 0, 0));
         // MB-H1 far band: low granite hills, 2-3 domes, cooler and lighter (65 % fog)
         float farBear = Bearing(MbC, MbFarKopje);
         System.Func<float, float> farCrest = th => 82f + 26f * Mathf.PerlinNoise(th * 0.07f, 2.2f) + 8f * Mathf.PerlinNoise(th * 0.8f, 6.6f)
             + 38f * Bump(th, 152f, 5f) + 30f * Bump(th, 298f, 4f) + 24f * Bump(th, farBear + 9f, 3.5f);
         var farB = Band("Mbare Far Band (granite hills)", MbC, 1350f, 1650f, 0f, 360f, farCrest,
-            Palette.Hex("#7A8290"), Palette.Hex("#565E6E"), 0.52f, root, 0f);
+            Palette.Hex("#7A8290"), Palette.Hex("#565E6E"), 0.52f, root, 0f, heightFog: MbFarBandHF);
         // far landmark: a granite kopje with balancing-rock stacks on the Flats / Kopje Corner bearing [cheat: Epworth is SE of the CBD]
         var fk = FarKopje("Far Kopje (balancing rocks)", MbFarKopje, 230f, 150f, root);
         // horizon skirt: haze glow behind the far band
@@ -14099,7 +14173,7 @@ public static class TrackViews
         }
         var m = new Mesh { name = name, indexFormat = v.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
         m.SetVertices(v); m.SetColors(col); m.SetTriangles(tri, 0); m.RecalculateBounds();
-        return FarPiece(name, m, FarMat("FarBand_Mbare_Far_Kopje", 0.30f, false, new Color(0.62f, 0.69f, 0.78f, 0.7f), 0f)   /* TV-MB2: fog 0.42 → 0.30, toward a blue haze (was the cream-white fog colour) */, parent);
+        return FarPiece(name, m, FarMat("FarBand_Mbare_Far_Kopje", 0.30f, false, new Color(0.62f, 0.69f, 0.78f, 0.7f), 0f, MbFarKopjeHF)   /* TV-MB2: fog 0.42 → 0.30, toward a blue haze (was the cream-white fog colour) */, parent);
     }
 
     // MB-R1: a continuous sawtooth of corrugated roofs (150 m from the circuit to the ground rim) on a jittered 12 × 18 m plot grid,
@@ -14645,7 +14719,7 @@ public static class HDVisuals
     // FIX-R6 (A071): minimum mean albedo (linear) of the tar per track = ~0.12 radiance / (sun + sky ambient). asphalt_track's
     // photo averages 0.016 (fresh black bitumen) and CtRoad's derived tint was 0.30-0.47, so the CT tar averaged 0.006 and the
     // VF tar 0.013: a black void. The floor only lifts (and half-desaturates the lift), so Savanna/Mbare stay as they were.
-    public static readonly Dictionary<string, float> B11TarFloor = new Dictionary<string, float> { ["savanna"] = 0.022f, ["mbare"] = 0.02f, ["vicfalls"] = 0.055f, ["capetown"] = 0.055f };
+    public static readonly Dictionary<string, float> B11TarFloor = new Dictionary<string, float> { ["savanna"] = 0.04f,   /* TV-SV: 0.022 → 0.04, the tar crushed to black under the 14° key */ ["mbare"] = 0.02f, ["vicfalls"] = 0.055f, ["capetown"] = 0.055f };
 
     public static string B11(string track)
     {
@@ -14852,7 +14926,11 @@ public static class HDVisuals
         // B02 (A009/A010/A012): F1 HDRIs (HDStaging/MANIFEST.json). waterkloof_farm = open veld to distant hills (no European
         // tree line) for Savanna + Mbare; aristea_wreck = open Atlantic band (no near-field cliffs) for Cape Town, sun pitch kept
         // at 38 (HDRI sun 47.4 behind thin cloud); safari_sunset = hazy bushveld low sun for Victoria Falls, game pitch 15 + warm key.
-        ["savanna"]  = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 1.2f, sunColour = new Color(1f, 0.97f, 0.92f) },
+        // TV-SV (SV-L1): golden hour on the plains_sunset HDRI (its own sun disc 4° up, behind the camera on the main straight), game key at 14°
+        // (shadows ≈ 4× height), warm #FFC48A key. Was waterkloof_farm, 37.8° (noon-white).
+        // plains_sunset was tried first: a flat sepia sky with no blue at the top (fails "warm-to-blue"), so the plan's fallback: waterkloof_farm
+        // (open veld, blue top), the key dropped to 14° and the warmth from the key colour, the height-fog glow and the grade.
+        ["savanna"]  = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 0.9f, sunColour = new Color(1f, 0.769f, 0.541f), sunBlend = 0.8f, matchElevation = false, sunPitch = 14f },
         // TV-MB (MB-L1): golden late-afternoon key, sun 21.5° (shadows ≥ 2.5× height), warm #FFD9A8; the HDRI's own sun disc stays at
         // 37.8° behind the camera on the main/Musika straight (light yaw 145 in MbLighting). [cheat, small: real 16:45 sun is WSW, 20-28°]
         ["mbare"]    = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 0.85f, sunColour = new Color(1f, 0.851f, 0.659f), sunBlend = 0.55f, matchElevation = false, sunPitch = 21.5f },   // TV-MB2: exposure 1.05 → 0.85 (cream sun-side glow in MB-2/MB-5)
@@ -14898,7 +14976,7 @@ public static class HDVisuals
     // equator ~0.55 x sky (a clear-sky horizon), ground = warm bounce. Reflections still come from the HDRI skybox.
     public static readonly Dictionary<string, (Color sky, Color eq, Color gnd)> AmbientTri = new Dictionary<string, (Color, Color, Color)>
     {
-        ["savanna"]  = (new Color(3.55f, 3.65f, 3.75f), new Color(2.05f, 1.95f, 1.80f), new Color(0.85f, 0.66f, 0.46f)),
+        ["savanna"]  = (new Color(1.15f, 1.25f, 1.45f), new Color(1.05f, 0.92f, 0.78f), new Color(0.70f, 0.50f, 0.32f)),   // TV-SV (SV-L1): sky ×≈0.35 cooler (blue shade), eq ×0.5 warmer, gnd warm bounce, with the key 1.3 → 3.4 at 14°
         ["mbare"]    = (new Color(1.38f, 1.42f, 1.48f), new Color(1.27f, 1.17f, 1.06f), new Color(0.74f, 0.50f, 0.34f)),   // TV-MB: sky −25 % (low sun), cooler; equator −10 %; gnd warmer. TV-MB2: sky ×0.4, eq ×0.55, gnd ×0.7 with the key 1.25 → 3.6 (MbLighting) so shadows read on the tar
         ["vicfalls"] = (new Color(0.80f, 0.92f, 1.10f), new Color(0.55f, 0.58f, 0.62f), new Color(0.26f, 0.23f, 0.18f)),
         ["capetown"] = (new Color(1.02f, 1.08f, 1.18f), new Color(0.62f, 0.63f, 0.66f), new Color(0.28f, 0.25f, 0.21f)),
@@ -15637,7 +15715,7 @@ public static class SceneryV2
                                             rimStart = 560f, rimHeight = 55f, vegCover = 0.6f, vegScale = 110f, wearWidth = 9f, seed = 1957 },
                 pal = new Sv2GroundPalette { soil = Hex("#A8643A"), soilAlt = Hex("#B08A58"), vegetation = Hex("#A88C4C"), wear = Hex("#8A4A2A"), rock = Hex("#8A8378"), macroTint = 0.18f },
                 detailSet = "grass_dry", albedoScale = 0.72f, oldGround = new[] { "Savanna Ground" }, skipRoots = new[] { "Mountain", "Backdrop (B05)" }, pinNames = new string[0],
-                fog = Hex("#CAD4D2"), fogDensity = 0.0016f, grassKeys = new[] { "dry_grass", "grass_yellow", "grass_mid" }
+                fog = Hex("#D8CDB8"), fogDensity = 0.0011f, grassKeys = new[] { "dry_grass", "grass_yellow", "grass_mid" }
             };
             case "mbare": return new Cfg
             {

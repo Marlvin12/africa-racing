@@ -29,6 +29,8 @@ Material:
     m_Floats:
     - _DstBlend: 0
     - _FogBias: 0.6
+    - _HeightFog: 1
+    - _SceneFog: 1
     - _Skirt: 0
     - _SrcBlend: 1
     - _ZWrite: 1

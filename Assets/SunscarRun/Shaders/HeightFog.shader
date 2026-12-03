@@ -13,6 +13,7 @@ Shader "Sunscar/HeightFog"
         Tags { "RenderType" = "Opaque" "RenderPipeline" = "UniversalPipeline" }
         ZWrite Off ZTest Always Cull Off
         Blend SrcAlpha OneMinusSrcAlpha
+        Stencil { Ref 0 ReadMask 64 Comp Equal }   // TV-SV: skip far silhouettes (bit 64); they apply SrHeightFog.hlsl with their own weight
         Pass
         {
             Name "HeightFog"
