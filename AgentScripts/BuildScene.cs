@@ -9254,7 +9254,7 @@ public static class BuildScene
     const string CtScenePath = "Assets/SunscarRun/Scenes/CapeTown.unity";
     const string CtConfigPath = "Assets/SunscarRun/ScriptableObjects/Tracks/CapeTown.asset";
     const float CtScale = 1.00f, CtStartArc = 120f, CtWallThick = 0.6f, CtTyreThick = 1.0f;
-    const float CtSeaX = -214f, CtSeaZ = 380f, CtSeaSouth = -550f, CtSeaY = -1.6f;   // shoreline (scaled metres)
+    const float CtSeaX = -188f, CtSeaZ = 380f, CtSeaSouth = -550f, CtSeaY = -1.6f;   // shoreline (scaled metres). TV-CT (CT-S1): west shore -214 → -188, the Atlantic starts ~11-30 m beyond the Chapman's sea wall
     enum CtWall { Stone, Barrier, Tyre }
 
     struct CtSector
@@ -9428,6 +9428,9 @@ public static class BuildScene
         float[] rgFaceL = null, rgFaceR = null;   // D10: RoadGen's opened / clamped wall faces
         float WallFace(int i, int side) => rgFaceL != null ? (side < 0 ? rgFaceL[i] : rgFaceR[i]) : hw[i] + curb[i] + (side < 0 ? runL[i] : runR[i]);
         CtWall WallType(int i, int side) => side < 0 ? CtSectors[sector[i]].wallL : CtSectors[sector[i]].wallR;
+        // TV-CT (CT-S1): the sea-side wall of the north-running cliff road is a low 0.7 m parapet (the 1 m wall hid the near water from
+        // the 2.05 m chase eye); the invisible catch fence still carries the barrier to FenceTop (P009), so containment is unchanged
+        bool SeaLow(int i, int side) => side < 0 && CtSectors[sector[i]].name == "Chapman's Cliff Road" && center[i].x < -100f;
         float Thick(int i, int side) => WallType(i, side) == CtWall.Tyre ? CtTyreThick : CtWallThick;
         var rightV = tangents.Select(t => Vector3.Cross(Vector3.up, t).normalized).ToArray();
 
@@ -9522,7 +9525,7 @@ public static class BuildScene
         var matPod = Mat("CtStartPod", Palette.ZimRed, null, Vector2.one, 0.5f);
         matPod.EnableKeyword("_EMISSION"); matPod.SetColor("_EmissionColor", Palette.ZimRed * 0.6f); matPod.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
         // B03 (A023): the Atlantic is the Sunscar/Water shader (F2 scrolling normals, Fresnel sky, shore foam, shallow-to-deep tint)
-        var matSea = WaterMat("CtAtlantic", Color.Lerp(Palette.CapeTown.AtlanticDeep, Palette.Shadow, 0.35f), Color.Lerp(Palette.CapeTown.Atlantic, Palette.Hex("#3FA7A0"), 0.38f), Palette.Hex("#CBDCF6"));
+        var matSea = WaterMat("CtAtlantic", Color.Lerp(Palette.CapeTown.AtlanticDeep, Palette.Shadow, 0.35f), Color.Lerp(Palette.CapeTown.Atlantic, Palette.Hex("#3FA7A0"), 0.18f), Palette.Hex("#B4CAE2"));   // TV-CT (CT-G1/H1): less teal (0.38 → 0.18), sky tint #CBDCF6 → #B4CAE2
         matSea.SetVector("_Shore", new Vector4(CtSeaX, CtSeaZ, CtSeaSouth, 0f));
 
         var trackRoot = new GameObject("Track").transform;
@@ -9548,7 +9551,8 @@ public static class BuildScene
             // quay / sea wall faces down to the water (visual only)
             var matSeaWall = Mat("CtSeaWall", Color.Lerp(Palette.CapeTown.SeaWall, Palette.Shadow, 0.25f), null, Vector2.one, 0.15f);   // B03: the 0..1 box UVs smeared the stone texture over 900 m
             Box("Sea Wall North", gr, new Vector3((CtSeaX + 2600f) / 2f, (CtSeaY - 0.6f) / 2f + 0.3f, CtSeaZ + 0.6f), Quaternion.identity, new Vector3(2600f - CtSeaX, Mathf.Abs(CtSeaY) + 1.2f, 1.2f), matSeaWall, false);   // B03: was 3200 wide = 386 m of wall standing in the open sea west of the corner
-            Box("Sea Wall West", gr, new Vector3(CtSeaX - 0.6f, (CtSeaY - 0.6f) / 2f + 0.3f, (CtSeaSouth + CtSeaZ) / 2f), Quaternion.identity, new Vector3(1.2f, Mathf.Abs(CtSeaY) + 1.2f, CtSeaZ - CtSeaSouth), matSeaWall, false);
+            // TV-CT (CT-S1): the west sea wall is flush with the foreshore (top y 0.05; was +0.6 m): its grey top read as a hard band hiding the water edge from Chapman's
+            Box("Sea Wall West", gr, new Vector3(CtSeaX - 0.6f, (CtSeaY - 0.6f + 0.05f) / 2f, (CtSeaSouth + CtSeaZ) / 2f), Quaternion.identity, new Vector3(1.2f, 0.05f - (CtSeaY - 0.6f), CtSeaZ - CtSeaSouth), matSeaWall, false);
             Box("Sea Wall South-West", gr, new Vector3((-3200f + CtSeaX) / 2f, (CtSeaY - 0.6f) / 2f + 0.3f, CtSeaSouth - 0.6f), Quaternion.identity, new Vector3(3200f + CtSeaX, Mathf.Abs(CtSeaY) + 1.2f, 1.2f), matSeaWall, false);
         }
 
@@ -9571,10 +9575,10 @@ public static class BuildScene
         foreach (int side in new[] { -1, 1 })
         {
             int wi = 0;
-            foreach (var run in Runs(n, i => (int)WallType(i, side)))
+            foreach (var run in Runs(n, i => (int)WallType(i, side) * 2 + (SeaLow(i, side) ? 1 : 0)))
             {
                 var type = WallType(run.start, side);
-                float h = type == CtWall.Tyre ? 1.2f : type == CtWall.Barrier ? 0.9f : 1.0f;
+                float h = type == CtWall.Tyre ? 1.2f : type == CtWall.Barrier ? 0.9f : SeaLow(run.start, side) ? 0.7f : 1.0f;
                 float th = type == CtWall.Tyre ? CtTyreThick : CtWallThick;
                 Material m = type == CtWall.Stone ? matStone : type == CtWall.Barrier ? matBarrier : matTyre;
                 float vt = type == CtWall.Stone ? 3f : type == CtWall.Barrier ? 4f : 0.6f;
@@ -9998,13 +10002,13 @@ public static class BuildScene
             {
                 foreach (var r in g.GetComponentsInChildren<Renderer>()) r.sharedMaterials = Enumerable.Repeat(granB6[tone], r.sharedMaterials.Length).ToArray();
             }
-            for (int k = 0; k < 26 && UseModel("boulder_04"); k++)
+            for (int k = 0; k < 12 && UseModel("boulder_04"); k++)   // TV-CT (CT-S1): 26 → 12 clusters, the shore rocks hid the water edge
             {
                 Vector3 c0 = new Vector3(CtSeaX + Rnd(2f, 11f), 0, Rnd(CtSeaSouth + 20f, CtSeaZ - 60f));
                 int cnt = 2 + rng.Next(3);
                 for (int q = 0; q < cnt; q++)
                 {
-                    float sz = q == 0 ? Rnd(3.2f, 5.5f) : Rnd(1.4f, 3f);
+                    float sz = q == 0 ? Rnd(2.2f, 3.4f) : Rnd(1.1f, 2.2f);   // TV-CT (CT-S1): was 3.2-5.5 / 1.4-3 — the foreshore boulders stay below the chase eye (2 m) so the sea reads
                     Vector3 p = q == 0 ? c0 : c0 + new Vector3(Rnd(-4.5f, 4.5f), 0, Rnd(-4.5f, 4.5f));
                     if (Clear(p) < sz + 1.8f || CtInSea(p, -0.5f)) { skipped++; continue; }
                     var go = CtP3(bk[rng.Next(4)], p - Vector3.up * sz * Rnd(0.25f, 0.42f) * 0.6f, Rnd(0, 360), sz, "Chapman's Cliff", "granite boulder (model)", new[] { gran[rng.Next(3)] }, 4.5f);
@@ -10063,10 +10067,10 @@ public static class BuildScene
             }
         }
         System.Action<Vector3, bool> pine = (p, near) => PineAt(p, near, near ? 0.012f : 0.024f, "Hillside", near ? "Pines" : "Pines Far", "cape pine");
-        System.Action<Vector3, bool> fyn = (p, near) => FynAt(p, "Hillside", "Fynbos", "fynbos", 0.8f, 2.2f);
+        System.Action<Vector3, bool> fyn = (p, near) => { if (p.x > CtSeaX + 25f) FynAt(p, "Hillside", "Fynbos", "fynbos", 0.8f, 2.2f); };   // TV-CT (CT-S1): keep the last 25 m before the west shore open
         Scatter("Hillside", "Signal Hill Switchbacks", 17f, 2f, 40f, 0, pine);
         Scatter("Hillside", "Table Mountain Hairpin", 15f, 2f, 40f, 0, pine);
-        Scatter("Hillside", "Chapman's Cliff Road", 24f, 0f, 20f, -1, pine);
+        Scatter("Hillside", "Chapman's Cliff Road", 24f, 0f, 20f, -1, (p, near) => { if (p.x > -110f) pine(p, near); });   // TV-CT (CT-S1): no pines on the sea side of the north-running cliff road (they hid the Atlantic)
         Scatter("Hillside", "Waterfront Straight", 32f, 0f, 6f, 1, pine);
         if (haveFyn) Scatter("Hillside", null, 18f, 0f, 25f, 0, fyn); else Scatter("Hillside", null, 3.5f, 0f, 30f, 0, fyn);
         for (int k = 0; k < 220; k++)
@@ -10137,7 +10141,7 @@ public static class BuildScene
             // B03 (A018–A020): sculpted massif (height functions CtTmH / CtDpH / CtLhH / CtShH) with the Sunscar/BackdropRock
             // shader; the tablecloth is a shader cloud sheet (Sunscar/Tablecloth). The CtPrism box, pyramids and 39 spheres are gone.
             var noise = CtNoiseTex();
-            Color haze = Palette.Hex("#CBDCF6");   // = SceneryV2 capetown fog
+            Color haze = Palette.Hex("#A9C4DE");   // = SceneryV2 capetown fog (TV-CT CT-H1: was #CBDCF6, the near-white horizon)
             Material Rock(string name, float cliffBase, float bandAmt, float vegTop, float vegFade, float vegSlope, float tilt, float warm)
             {
                 var sh = Shader.Find("Sunscar/BackdropRock"); if (!sh) throw new System.Exception("Sunscar/BackdropRock shader missing");
@@ -11164,7 +11168,10 @@ public static class BuildScene
     static float CtFb(float x, float y, int oct) { float s = 0f, a = 0.5f, nrm = 0f; for (int o = 0; o < oct; o++) { s += a * CtPn(x, y); nrm += a; a *= 0.5f; x = x * 2.03f + 17.1f; y = y * 2.03f + 9.7f; } return s / nrm; }
     static float CtRidgeN(float x, float y) { float p = CtPn(x, y); return 1f - Mathf.Abs(2f * p - 1f); }   // 0..1, sharp crests at 1
     static float CtSS(float a, float b, float x) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(a, b, x));
-    static readonly Vector3 CtToSun = -(Quaternion.Euler(38f, 112f, 0f) * Vector3.forward);   // HDVisuals.Skies["capetown"].sunPitch, CtLighting yaw
+    // TV-CT (CT-L1): the baked sun on the massifs (Table Mountain, Lion's Head, Devil's Peak, Signal Hill) reads the final light —
+    // the pitch from HDVisuals.Skies["capetown"] (SkyPass applies it after the build), the yaw from CtSunYaw (CtLighting). Was 38°/112° hard-coded.
+    const float CtSunYaw = 112f;
+    static Vector3 CtToSun => -(Quaternion.Euler(HDVisuals.Skies["capetown"].sunPitch > 0f ? HDVisuals.Skies["capetown"].sunPitch : 38f, CtSunYaw, 0f) * Vector3.forward);
 
     // Table Mountain, local to (330, 0, -2150): +x east (Devil's Peak side), +z north (the city). The rim line wanders
     // (bays + buttress noses), the face drops in three cliff tiers with two ledges, then a concave talus with ravines.
@@ -11381,13 +11388,14 @@ public static class BuildScene
         return Save(m, name);
     }
 
+    public const float CtKey = 2.4f;
     static void CtLighting()
     {
         var sunGo = new GameObject("Sun (Cape Town, late afternoon over the Atlantic)");
         var sun = sunGo.AddComponent<Light>();
-        sun.type = LightType.Directional; sun.color = Palette.CapeTown.SunLight; sun.intensity = 1.35f;
-        sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.8f;
-        sunGo.transform.rotation = Quaternion.Euler(27f, 112f, 0f);   // low sun from the west-north-west
+        sun.type = LightType.Directional; sun.color = Palette.CapeTown.SunLight; sun.intensity = CtKey;   // TV-CT (CT-L1): 1.35 → CtKey with the 20° sun, ambient cut (AmbientTri) so shadows read
+        sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.85f;
+        sunGo.transform.rotation = Quaternion.Euler(27f, CtSunYaw, 0f);   // low sun from the west-north-west (pitch from HDVisuals.Skies via SkyPass)
         var sky = new Material(Shader.Find("Skybox/Procedural")) { name = "CapeTownSky" };
         sky.SetColor("_SkyTint", Palette.CapeTown.SkyTop);
         sky.SetColor("_GroundColor", Palette.CapeTown.AtlanticDeep);
@@ -11415,9 +11423,12 @@ public static class BuildScene
         var tm = prof.Add<Tonemapping>(true); tm.mode.value = TonemappingMode.ACES;
         var bloom = prof.Add<Bloom>(true); RW1Bloom(bloom, 0.35f);   // RW1a: was intensity 0.35 / threshold 1.1 / scatter 0.65, no clamp (huge sun disc, lamp flare)
         var vig = prof.Add<Vignette>(true); vig.intensity.value = 0.18f; vig.color.value = Palette.Shadow;
-        var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 12f; ca.contrast.value = 10f; ca.postExposure.value = 0.05f;
+        // TV-CT (CT-G1): golden afternoon over the Atlantic — warm highlights on the stone, Atlantic-blue shadows, deep-blue sea (not teal)
+        var ca = prof.Add<ColorAdjustments>(true); ca.saturation.value = 6f; ca.contrast.value = 12f; ca.postExposure.value = 0.2f;
         ca.colorFilter.overrideState = false; ca.hueShift.overrideState = false;
-        var wb = prof.Add<WhiteBalance>(true); wb.temperature.value = -3f; wb.tint.value = 0f;
+        var wb = prof.Add<WhiteBalance>(true); wb.temperature.value = 3f; wb.tint.value = 0f;   // plan +6; +3 after the first look (cream sky)
+        var st = prof.Add<SplitToning>(true); st.highlights.value = Palette.Hex("#F2C190"); st.shadows.value = Palette.Hex("#3D5C86"); st.balance.value = -10f;   // negative: keeps the bright clouds out of the warm tone (TV-MB2 lesson)
+        var smh = prof.Add<ShadowsMidtonesHighlights>(true); smh.shadows.value = new Vector4(0.94f, 0.98f, 1.08f, 0f); smh.highlights.value = new Vector4(1.03f, 1.0f, 0.96f, 0f); smh.midtones.overrideState = false;
         foreach (var c in prof.components) AssetDatabase.AddObjectToAsset(c, prof);
         EditorUtility.SetDirty(prof);
         return prof;
@@ -13747,7 +13758,7 @@ public static class TrackViews
         ["mbare"] = new[] { ("Kopje", new[] { "Harare Kopje (granite dome)" }), ("CBD", new[] { "CBD Skyline (main cluster)", "CBD Skyline (far band)", "CBD Skyline (Musika cluster)" }), ("Rufaro floodlights", new[] { "Floodlight Masts" }), ("Far kopje", new[] { "Far Kopje (balancing rocks)" }) },
         ["savanna"] = new[] { ("kopje 0", new[] { "Kopje 0 (granite dome)" }), ("kopje 1", new[] { "Kopje 1 (granite dome)" }), ("kopje 2", new[] { "Kopje 2 (granite dome)" }), ("kopje 3", new[] { "Kopje 3 (granite dome)" }), ("hero dome", new[] { SvHeroDome }), ("west rise", new[] { SvRiseW }), ("south-west rise", new[] { SvRiseSW }) },
         ["vicfalls"] = new[] { ("plume", new[] { "Plume", "Plume Crown", "Plume Card River", "Plume Card Chasm", "Plume Back North", "Plume Back South", "Plume Drift 1", "Plume Drift 2", "Plume Drift 3" }), ("bridge", new[] { "Zambezi Bridge" }), ("baobab", new[] { "baobab" }) },
-        ["capetown"] = new[] { ("Table Mountain", new[] { "Table Mountain" }), ("Lion's Head", new[] { "Lion's Head" }), ("clock tower", new[] { "Clock Tower" }) },
+        ["capetown"] = new[] { ("Table Mountain", new[] { "Table Mountain" }), ("Lion's Head", new[] { "Lion's Head" }), ("clock tower", new[] { "Clock Tower" }), ("Twelve Apostles", new[] { "CT Twelve Apostles Ridge", CtHeadland }), ("harbour cranes", new[] { "Harbour Cranes" }), ("lighthouse", new[] { CtLighthouse }) },   // TV-CT: + the Apostles ridge (CT-H1) and the STS cranes at the Waterfront Straight's vanishing point
     };
 
     public static string AuditAll()
@@ -14054,6 +14065,7 @@ public static class TrackViews
         log.AppendLine($"TrackAtmosphere {track}: fog colour #{ColorUtility.ToHtmlStringRGB(ta.fogColor)}, density {ta.density}");
         if (track == "mbare") log.AppendLine(MbareViews());
         if (track == "vicfalls") log.AppendLine(VfViews());
+        if (track == "capetown") log.AppendLine(CtViews());
         if (track == "savanna")
         {
             var old = GameObject.Find("TV Test Band"); if (old) Object.DestroyImmediate(old);
@@ -14398,6 +14410,81 @@ public static class TrackViews
     {
         EditorSceneManager.OpenScene(Scenes["vicfalls"], OpenSceneMode.Single);
         return Apply("vicfalls");
+    }
+
+    // ---------------- TV-CT: Cape Town views (CT-H1 Twelve Apostles ridge + sea-horizon skirt) ----------------
+    public const string CtRoot = "TV-CT Views";         // perf A/B toggle: Verify.PerfRace(offRoot: CtRoot)
+    public const string CtLighthouse = "Green Point Lighthouse", CtHeadland = "CT Sentinel Headland";
+    public static readonly Color CtHorizonFog = Palette.Hex("#B3C8DE");   // sea horizon: lighter than the sea, darker than the sky above it
+
+    public static string CtViews()
+    {
+        var log = new StringBuilder();
+        var old = GameObject.Find(CtRoot); if (old) Object.DestroyImmediate(old);
+        var root = new GameObject(CtRoot).transform;
+        // CT-H1: a jagged sandstone ridge (Twelve Apostles style) continuing the Table Mountain massif south-west along the coast,
+        // seen past Lion's Head from the cliff road and the switchbacks. Polar strip around the Chapman's corner (-150, -300),
+        // bearings 198-288 (SSW → W; past 262 it runs out into the Atlantic as a Sentinel-style headland, so the west-heading
+        // cliff road has the range at its vanishing point), r 1750-2150 (inside the 3200 m far clip), crest
+        // 300-500 m with ~10 buttress peaks. Blue-grey #7D8AA0, ~60 % fog. [cheat: the real Apostles face west over Camps Bay]
+        Vector3 c = new Vector3(-150f, 0f, -300f);
+        System.Func<float, float> crest = th =>
+        {
+            float u = Mathf.InverseLerp(198f, 288f, th);
+            float env = Mathf.Lerp(470f, 260f, u) * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((288f - th) / 8f + 0.15f));
+            float buttress = 0f;
+            for (int k = 0; k < 14; k++) { float at = 201f + k * 6.1f + 2.2f * Mathf.Sin(k * 2.3f); float a = (th - at) / 1.6f; buttress += Mathf.Exp(-a * a) * (40f + 25f * Mathf.PerlinNoise(k * 0.7f, 2.9f)); }
+            return env * (0.78f + 0.12f * Mathf.PerlinNoise(th * 0.35f, 5.3f)) + buttress + 10f * Mathf.PerlinNoise(th * 2.7f, 1.1f);
+        };
+        var ridge = Band("CT Twelve Apostles Ridge", c, 1750f, 2150f, 198f, 262f, crest, Palette.Hex("#9AA3B4"), Palette.Hex("#6A768C"),
+            0.6f, root, 1f, (th, top) => new Color(0.49f, 0.54f, 0.63f, 0.35f), 0f);
+        // its seaward end as its own piece (the audit aims at each piece's bounds): the headland 258-290, same crest
+        var head = Band(CtHeadland, c, 1750f, 2150f, 258f, 290f, crest, Palette.Hex("#9AA3B4"), Palette.Hex("#6A768C"),
+            0.6f, root, 1f, (th, top) => new Color(0.49f, 0.54f, 0.63f, 0.35f), 0f);
+        // a lower, nearer layer in front of it (the Camps Bay slopes), so the range reads in two layers
+        System.Func<float, float> crest2 = th => 150f + 70f * Mathf.PerlinNoise(th * 0.12f, 8.4f) + 18f * Mathf.PerlinNoise(th * 1.3f, 3.3f);
+        var ridge2 = Band("CT Apostles Foothills", c, 1300f, 1550f, 205f, 258f, crest2, Palette.Hex("#7E8670"), Palette.Hex("#525C58"),
+            0.45f, root, 1f, (th, top) => new Color(0.45f, 0.52f, 0.58f, 0.25f), 0f);
+        // sea-horizon skirt: melts the Atlantic into a soft haze line (scene fog off on it: it is the haze)
+        var skirt = Skirt("CT Horizon Skirt", new Vector3(190f, 0f, -70f), 2300f, 130f, CtHorizonFog, root, 0f);
+        // CT-P1 (audit): Chapman's north run (775 m) had nothing ahead but sea. A Green Point-style lighthouse (red/white bands, 21 m) on the
+        // north-west point (-176, 0, 362), 12 m inside the shore and ~115 m from the Waterfront kerb, at the run's vanishing point.
+        // [cheat: the real Green Point light is ~3 km west of the V&A]. 8 primitives, no colliders, shadows off.
+        var lh = new GameObject(CtLighthouse).transform; lh.SetParent(root, false); lh.position = new Vector3(-176f, 0f, 362f);
+        Material LMat(string n, Color col, float em = 0f)
+        {
+            string mp = $"{Dir}/{n}.mat"; var m = AssetDatabase.LoadAssetAtPath<Material>(mp);
+            if (!m) { m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = n }; AssetDatabase.CreateAsset(m, mp); }
+            m.SetColor("_BaseColor", col); m.SetFloat("_Smoothness", 0.25f);
+            if (em > 0f) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", col * em); m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None; }
+            EditorUtility.SetDirty(m); return m;
+        }
+        var red = LMat("CtLighthouseRed", Palette.Hex("#B8322A")); var white = LMat("CtLighthouseWhite", Palette.Hex("#EDEAE2"));
+        var dark = LMat("CtLighthouseCap", Palette.Hex("#2A2D31")); var lamp = LMat("CtLighthouseLamp", Palette.Hex("#FFE2A8"), 1.5f);
+        void Prim(PrimitiveType t, Vector3 at, Vector3 size, Material m)
+        {
+            var g = GameObject.CreatePrimitive(t); Object.DestroyImmediate(g.GetComponent<Collider>());
+            g.name = CtLighthouse + " part"; g.transform.SetParent(lh, false); g.transform.localPosition = at; g.transform.localScale = size;
+            var r = g.GetComponent<MeshRenderer>(); r.sharedMaterial = m; r.shadowCastingMode = ShadowCastingMode.Off;
+        }
+        for (int k = 0; k < 6; k++) { float w = 5.2f - k * 0.35f; Prim(PrimitiveType.Cube, new Vector3(0f, 1.5f + k * 3f, 0f), new Vector3(w, 3f, w), k % 2 == 0 ? white : red); }
+        Prim(PrimitiveType.Cylinder, new Vector3(0f, 19.4f, 0f), new Vector3(2.6f, 0.9f, 2.6f), lamp);
+        Prim(PrimitiveType.Cylinder, new Vector3(0f, 20.7f, 0f), new Vector3(3.2f, 0.4f, 3.2f), dark);
+        log.AppendLine($"TV-CT views: ridge {ridge.GetComponent<MeshFilter>().sharedMesh.vertexCount} v, foothills {ridge2.GetComponent<MeshFilter>().sharedMesh.vertexCount} v, skirt r 2300 #{ColorUtility.ToHtmlStringRGB(CtHorizonFog)}");
+        return log.ToString();
+    }
+
+    /// TV-CT iteration only (no rebuild): re-run the sky pass + haze + views on the open Cape Town scene.
+    public static string RetrofitCtSky()
+    {
+        EditorSceneManager.OpenScene(Scenes["capetown"], OpenSceneMode.Single);
+        return HDVisuals.SkyPass("capetown") + "\n" + SceneryV2.Haze("capetown") + "\n" + Apply("capetown");
+    }
+
+    public static string ApplyCapeTown()
+    {
+        EditorSceneManager.OpenScene(Scenes["capetown"], OpenSceneMode.Single);
+        return Apply("capetown");
     }
 
     public static string ApplyMbare()
@@ -14841,7 +14928,7 @@ public static class HDVisuals
     // FIX-R6 (A071): minimum mean albedo (linear) of the tar per track = ~0.12 radiance / (sun + sky ambient). asphalt_track's
     // photo averages 0.016 (fresh black bitumen) and CtRoad's derived tint was 0.30-0.47, so the CT tar averaged 0.006 and the
     // VF tar 0.013: a black void. The floor only lifts (and half-desaturates the lift), so Savanna/Mbare stay as they were.
-    public static readonly Dictionary<string, float> B11TarFloor = new Dictionary<string, float> { ["savanna"] = 0.04f,   /* TV-SV: 0.022 → 0.04, the tar crushed to black under the 14° key */ ["mbare"] = 0.02f, ["vicfalls"] = 0.055f, ["capetown"] = 0.055f };
+    public static readonly Dictionary<string, float> B11TarFloor = new Dictionary<string, float> { ["savanna"] = 0.04f,   /* TV-SV: 0.022 → 0.04, the tar crushed to black under the 14° key */ ["mbare"] = 0.02f, ["vicfalls"] = 0.055f, ["capetown"] = 0.075f };   // TV-CT: capetown 0.055 → 0.075 (the 20° key crushed the tar)
 
     public static string B11(string track)
     {
@@ -15042,7 +15129,7 @@ public static class HDVisuals
     //    default reflections from the skybox; sun pitch matched to the HDRI sun elevation; sun colour nudged to the HDRI.
     //    sunU / sunElev were measured from the files (luminance-weighted centroid of the top 0.01 % pixels), plan §3.
     // =====================================================================================================
-    public sealed class Sky { public string hdri; public float sunU, sunElev, exposure; public Color sunColour; public float sunBlend = 0.35f; public bool matchElevation = true; public float sunPitch = -1f; }
+    public sealed class Sky { public string hdri; public float sunU, sunElev, exposure; public Color sunColour; public float sunBlend = 0.35f; public bool matchElevation = true; public float sunPitch = -1f; public float rotOffset = 0f; }   // TV-CT: rotOffset (deg) moves the HDRI away from the light (0 = sun disc behind the light, as before)
     public static readonly Dictionary<string, Sky> Skies = new Dictionary<string, Sky>
     {
         // B02 (A009/A010/A012): F1 HDRIs (HDStaging/MANIFEST.json). waterkloof_farm = open veld to distant hills (no European
@@ -15058,7 +15145,7 @@ public static class HDVisuals
         ["mbare"]    = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 0.85f, sunColour = new Color(1f, 0.851f, 0.659f), sunBlend = 0.55f, matchElevation = false, sunPitch = 21.5f },   // TV-MB2: exposure 1.05 → 0.85 (cream sun-side glow in MB-2/MB-5)
         // B04a (A010, F9): clear deep-blue dry-season sky, sun 18.5 deg; no near-field trees (R1 "Never" item with safari_sunset). The lower half is mirrored sky: the scene covers the horizon.
         ["vicfalls"] = new Sky { hdri = "syferfontein_18d_clear_puresky_2k.hdr", sunU = 0.5994f, sunElev = 18.5f, exposure = 1.0f, sunColour = new Color(1f, 0.94f, 0.84f), sunBlend = 0.5f, matchElevation = false, sunPitch = 20f },
-        ["capetown"] = new Sky { hdri = "aristea_wreck_2k.hdr",   sunU = 0.6243f, sunElev = 47.4f, exposure = 0.95f, sunColour = new Color(1f, 0.98f, 0.96f), matchElevation = false, sunPitch = 38f },   // B03: 1.3 blew the sunward half white (R1)
+        ["capetown"] = new Sky { hdri = "syferfontein_18d_clear_puresky_2k.hdr", sunU = 0.5994f, sunElev = 18.5f, exposure = 1.0f, sunColour = new Color(1f, 0.824f, 0.627f), sunBlend = 0.7f, matchElevation = false, sunPitch = 20f },   // TV-CT (CT-L1): golden afternoon, sun 20° from the WNW over the sea, #FFD2A0 (was 38°, near-white). HDRI aristea_wreck → syferfontein clear sky: aristea's overcast half washed every west/south frame cream (tried at 4 yaws); the clear sky's own disc (18.5°) now sits at the light, out of the chase frames   // B03: 1.3 blew the sunward half white (R1)
         // optional golden-hour variant (sun 4° above the horizon: only with a low key light, e.g. an evening event)
         ["savanna_golden"] = new Sky { hdri = "plains_sunset_2k.hdr", sunU = 0.6024f, sunElev = 4.0f, exposure = 0.35f, sunColour = new Color(1f, 0.53f, 0.18f), sunBlend = 0.5f },
     };
@@ -15101,7 +15188,7 @@ public static class HDVisuals
         ["savanna"]  = (new Color(1.15f, 1.25f, 1.45f), new Color(1.05f, 0.92f, 0.78f), new Color(0.70f, 0.50f, 0.32f)),   // TV-SV (SV-L1): sky ×≈0.35 cooler (blue shade), eq ×0.5 warmer, gnd warm bounce, with the key 1.3 → 3.4 at 14°
         ["mbare"]    = (new Color(1.38f, 1.42f, 1.48f), new Color(1.27f, 1.17f, 1.06f), new Color(0.74f, 0.50f, 0.34f)),   // TV-MB: sky −25 % (low sun), cooler; equator −10 %; gnd warmer. TV-MB2: sky ×0.4, eq ×0.55, gnd ×0.7 with the key 1.25 → 3.6 (MbLighting) so shadows read on the tar
         ["vicfalls"] = (new Color(0.80f, 0.92f, 1.10f), new Color(0.55f, 0.58f, 0.62f), new Color(0.26f, 0.23f, 0.18f)),
-        ["capetown"] = (new Color(1.02f, 1.08f, 1.18f), new Color(0.62f, 0.63f, 0.66f), new Color(0.28f, 0.25f, 0.21f)),
+        ["capetown"] = (new Color(0.62f, 0.67f, 0.76f), new Color(0.47f, 0.47f, 0.50f), new Color(0.30f, 0.25f, 0.19f)),   // TV-CT (CT-L1): sky ×0.6 (cooler), eq ×0.75, gnd warmer, with the key 1.35 → 2.4 at 20°
     };
     public static string Ambient(string track)
     {
@@ -15140,7 +15227,9 @@ public static class HDVisuals
         sky.SetFloat("_Layout", 0f);
         sky.SetFloat("_Exposure", k.exposure);
         sky.SetColor("_Tint", new Color(0.5f, 0.5f, 0.5f, 0.5f));   // neutral (Panoramic tint is ×2)
-        float rot = SkyRotation(sun, k.sunU);
+        float rot = Mathf.Repeat(SkyRotation(sun, k.sunU) + k.rotOffset, 360f);
+        // TV-CT: rotOffset was tried on aristea_wreck (its overcast sun half, sky luminance 3-30° up 1.9 vs 0.25-0.4 on the blue half,
+        // washed the west-facing frames cream wherever it was put); Cape Town moved to the clear sky instead, offset 0. Default 0 = unchanged.
         sky.SetFloat("_Rotation", rot);
         string path = $"{gen}/Materials/{sky.name}.mat";
         AssetDatabase.DeleteAsset(path); AssetDatabase.CreateAsset(sky, path);
@@ -15870,7 +15959,7 @@ public static class SceneryV2
                 detailSet = "grass_dry", detailStrength = 0.8f, oldGround = new[] { "Land", "Land South-West" }, conform = true, keepFlat = new[] { "Quay" },
                 skipRoots = new[] { "Backdrop (Table Mountain)", "Backdrop", "Atlantic North", "Atlantic West", "Sea Wall North", "Sea Wall West", "Sea Wall South-West", "Chapman's Cliff" },
                 pinNames = new[] { "Terraces", "Kramat",  "Landmarks", "Harbour Cranes", "Clock Tower", "Wheel", "Silo", "Quay Edge", "Boats" }.Concat(Enumerable.Range(0, 200).SelectMany(k => new[] { "R", "L" }.SelectMany(sd => Enumerable.Range(0, 3).Select(r => $"Terraces {sd}{r}{k:D2}")))).ToArray(),
-                fog = Hex("#CBDCF6"), fogDensity = 0.00042f, grassKeys = new[] { "grass_mid", "grass_yellow" }
+                fog = Hex("#A9C4DE"), fogDensity = 0.00042f,   /* TV-CT (CT-H1): #CBDCF6 (near-white horizon) → #A9C4DE */ grassKeys = new[] { "grass_mid", "grass_yellow" }
             };
         }
         return null;

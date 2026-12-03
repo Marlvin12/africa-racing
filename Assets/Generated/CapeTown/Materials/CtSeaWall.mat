@@ -116,7 +116,7 @@ Material:
     - _DetailAlbedoMapScale: 0
     - _DetailNormalMapScale: 0
     - _DirtH: 0.45
-    - _DirtY: -1000
+    - _DirtY: -2.2
     - _DstBlend: 0
     - _DstBlendAlpha: 0
     - _EnvironmentReflections: 1
@@ -169,7 +169,7 @@ Material:
     - _SpecColor: {r: 1, g: 1, b: 1, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
---- !u!114 &2000622438376471725
+--- !u!114 &7119894389219042540
 MonoBehaviour:
   m_ObjectHideFlags: 11
   m_CorrespondingSourceObject: {fileID: 0}
