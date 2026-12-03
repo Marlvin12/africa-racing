@@ -151,3 +151,7 @@ ArtRefs/
 # Owner-supplied real-brand ad art (prototype only, not for the public repo)
 /Assets/SunscarRun/Art/Textures/Prototype/
 /Assets/SunscarRun/Art/Textures/Prototype.meta
+/MusicStaging/
+/Assets/SunscarRun/Resources/Music/
+/Assets/SunscarRun/Resources/Music.meta
+/RadioStaging/
