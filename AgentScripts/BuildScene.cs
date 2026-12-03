@@ -13756,7 +13756,7 @@ public static class TrackViews
         ["capetown"] = new[]
         {
             new Shot("CT-1", "Grid", 'S', 40f, "Waterfront"),
-            new Shot("CT-2", "Harbour Bend", 'E', 20f, "Harbour Bend exit"),
+            new Shot("CT-2", "Harbour Bend", 'E', -30f, "Harbour Bend exit (TV-R: moved from +20, which sat inside Bo-Kaap with Table Mountain 94 deg off)"),
             new Shot("CT-3", "Bo-Kaap", 'S', 80f, "Bo-Kaap"),
             new Shot("CT-4", "Signal Hill Switchbacks", 'S', 120f, "switchbacks"),
             new Shot("CT-5", "Table Mountain Hairpin", 'S', -40f, "hairpin"),
