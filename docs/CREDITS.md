@@ -234,6 +234,7 @@ All **CC0 1.0** (public domain) from [Poly Haven](https://polyhaven.com/license)
 | HDRI Mbare + Savanna (B02, F1) | [Waterkloof Farm](https://polyhaven.com/a/waterkloof_farm) | Jenelle van Heerden |
 | HDRI Cape Town (B02, F1) | [Aristea Wreck](https://polyhaven.com/a/aristea_wreck) | Greg Zaal |
 | HDRI Victoria Falls (B02, F1) | [Safari Sunset](https://polyhaven.com/a/safari_sunset) | Dimitrios Savva, Jarod Guest |
+| HDRI Victoria Falls + Cape Town (B04a / TV-CT; TV-P: `syferfontein_18d_clear_puresky_nodisc_2k.hdr` is a CC0 derivative with the sun disc and halo painted out by `AgentScripts/hdri_clamp_sun.py`) | [Syferfontein 18d Clear Pure Sky](https://polyhaven.com/a/syferfontein_18d_clear_puresky) | Poly Haven (author on the asset page) |
 
 ### Water maps (B03, F2)
 

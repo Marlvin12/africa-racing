@@ -103,6 +103,9 @@ Material:
     - _DstBlend: 0
     - _DstBlendAlpha: 0
     - _EnvironmentReflections: 1
+    - _FarAmt: 0
+    - _FarEnd: 450
+    - _FarStart: 120
     - _GlossMapScale: 0
     - _Glossiness: 0
     - _GlossyReflections: 0
@@ -116,6 +119,8 @@ Material:
     - _QueueOffset: 0
     - _ReceiveShadows: 1
     - _Sat: 0.8
+    - _ScrubAmt: 0.35
+    - _ScrubSize: 9
     - _Smoothness: 0.06
     - _SmoothnessTextureChannel: 0
     - _SpecularHighlights: 1
@@ -132,12 +137,16 @@ Material:
     - _Color: {r: 0.78, g: 0.78, b: 0.88, a: 1}
     - _DryColor: {r: 0.54901963, g: 0.5176471, b: 0.3764706, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
+    - _FarBush: {r: 0.23999995, g: 0.25999996, b: 0.16999996, a: 1}
+    - _FarGrass: {r: 0.41999996, g: 0.32999998, b: 0.17999998, a: 1}
+    - _FarRust: {r: 0.35999998, g: 0.21999997, b: 0.12999997, a: 1}
     - _Grade: {r: 0.97, g: 0.95, b: 0.95, a: 1}
     - _PatchColor: {r: 0.46666667, g: 0.4117647, b: 0.3529412, a: 1}
+    - _ScrubColor: {r: 0.10999996, g: 0.11999995, b: 0.07999996, a: 1}
     - _SpecColor: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
---- !u!114 &8233848965908500393
+--- !u!114 &7104371403582507954
 MonoBehaviour:
   m_ObjectHideFlags: 11
   m_CorrespondingSourceObject: {fileID: 0}

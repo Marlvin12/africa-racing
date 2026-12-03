@@ -28,8 +28,8 @@ Material:
     m_Ints: []
     m_Floats:
     - _DstBlend: 0
-    - _FogBias: 0.3
-    - _HeightFog: 1
+    - _FogBias: 0.22
+    - _HeightFog: 0.12
     - _SceneFog: 0
     - _Skirt: 0
     - _SrcBlend: 1

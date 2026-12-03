@@ -29,6 +29,7 @@ Material:
     m_Floats:
     - _DstBlend: 10
     - _FogBias: 1
+    - _HeightFog: 1
     - _SceneFog: 0
     - _Skirt: 1
     - _SrcBlend: 5

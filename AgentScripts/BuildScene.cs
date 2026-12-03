@@ -1164,7 +1164,29 @@ public static class BuildScene
         }
         var quads = new[] { Quad(0), Quad(1), Quad(2) };
         var boards = new List<CombineInstance>(); var posts = new List<CombineInstance>();
-        var placed = new List<Vector3>(); int n = 0, rejected = 0; var dbg = new StringBuilder();
+        var placed = new List<Vector3>(); int n = 0, rejected = 0, blockedN = 0, retried = 0; var dbg = new StringBuilder();
+        // TV-P: the field only measures space beyond the barrier, so on narrow streets (Bo-Kaap) the 3.4 m spot fell inside a facade.
+        // Every board is now tested with a board-sized box against the scene: real colliders plus temporary mesh colliders on the
+        // renderers that have none (the merged terrace chunks); ground, road and far layers are left out. One retry at 2.2 m.
+        var tmpCols = new List<MeshCollider>(); var blockers = new Dictionary<string, int>();
+        foreach (var br in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+        {
+            if (br.GetComponent<Collider>()) continue;
+            var bs = br.bounds.size; if (bs.x > 300f || bs.z > 300f || bs.y < 1.5f) continue;
+            string nm = br.name;
+            if (nm.Contains("Road") || nm.Contains("Ground") || nm.Contains("Terrain") || nm.Contains("Grass") || nm.Contains("Verge") || nm.Contains("RunOff") || nm.Contains("Curb") || nm.Contains("Kerb") || nm.Contains("Decal")) continue;
+            var mf = br.GetComponent<MeshFilter>(); if (!mf || !mf.sharedMesh) continue;
+            var mc = br.gameObject.AddComponent<MeshCollider>(); mc.sharedMesh = mf.sharedMesh; tmpCols.Add(mc);
+        }
+        Physics.SyncTransforms();
+        bool Blocked(Vector3 at, Quaternion rot)
+        {
+            float y = field.Point(field.IndexAtArc(0f)).y;
+            if (Physics.Raycast(at + Vector3.up * 40f, Vector3.down, out var gh0, 80f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) y = gh0.point.y;
+            var hits = Physics.OverlapBox(new Vector3(at.x, y + 2.15f, at.z), new Vector3(1.4f, 2.0f, 0.3f), rot, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            foreach (var hc in hits) blockers[hc.name] = blockers.TryGetValue(hc.name, out var bc) ? bc + 1 : 1;
+            return hits.Length > 0;
+        }
         foreach (var z in zones)
         {
             int side = z.turnDeg > 0 ? -1 : 1;   // outside of the corner
@@ -1179,6 +1201,12 @@ public static class BuildScene
                 float minB = 99f;
                 foreach (var dx in new[] { -1.4f, 0f, 1.4f }) { var h = field.Query(p + face * new Vector3(dx, 0, 0)); minB = Mathf.Min(minB, h.beyond); if (h.beyond < 1.5f) ok = false; }
                 if (placed.Any(q => (q - p).sqrMagnitude < 9f)) ok = false;
+                if (ok && Blocked(p, face))
+                {
+                    var p2 = field.SpotAt(s, side, 2.2f, out _);
+                    if (!Blocked(p2, face) && !placed.Any(q => (q - p2).sqrMagnitude < 9f)) { p = p2; retried++; }
+                    else { ok = false; blockedN++; }
+                }
                 if (!ok) { rejected++; if (dbg.Length < 400) dbg.Append($" [{s:F0}/{side} b{minB:F1} o{field.Outer(i, side):F1}]"); continue; }
                 float gy = field.Point(i).y;
                 if (Physics.Raycast(p + Vector3.up * 40f, Vector3.down, out var gh, 80f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && Mathf.Abs(gh.point.y - gy) < 6f) gy = gh.point.y;
@@ -1191,6 +1219,7 @@ public static class BuildScene
                 n++;
             }
         }
+        foreach (var mc in tmpCols) if (mc) Object.DestroyImmediate(mc);
         if (n == 0) return $"B13 boards {scene.name}: 0 placed ({zones.Count} braking zones, {rejected} rejected){dbg}";
         var a = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 }; a.CombineMeshes(boards.ToArray(), true, true);
         var b = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 }; b.CombineMeshes(posts.ToArray(), true, true);
@@ -1203,7 +1232,7 @@ public static class BuildScene
         var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterials = new[] { mBoard, mPost }; mr.shadowCastingMode = ShadowCastingMode.Off;
         GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
         EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene);
-        return $"B13 boards {scene.name}: {n} boards at {zones.Count} braking zones ({rejected} rejected: inside the keep-out or crowded){dbg}";
+        return $"B13 boards {scene.name}: {n} boards at {zones.Count} braking zones ({rejected} rejected: inside the keep-out or crowded, of which {blockedN} blocked by scenery; {retried} moved in to 2.2 m; blockers: {string.Join(", ", blockers.OrderByDescending(kv => kv.Value).Take(6).Select(kv => kv.Key + "×" + kv.Value))}){dbg}";
     }
 
     // A036 (Mbare): the washed-out cream boulders (Scenery pack materials *_CCB59E) get the B05 granite recipe material.
@@ -4053,6 +4082,30 @@ public static class BuildScene
             EditorUtility.SetDirty(m); return m;
         }
         var mPosters = B13Sign("B13Posters", CampDir, "b13_posters_atlas_2048.png", 0.12f);
+        // TV-P (owner request): the owner's Chibuku "scud after scud" poster on the Musika straight. PROTOTYPE ONLY: real-brand art,
+        // Art/Textures/Prototype/ is git-ignored (never to the public repo); a fresh clone has no file, so the board is simply skipped.
+        Material mChibuku = null;
+        {
+            const string chibukuPng = "Assets/SunscarRun/Art/Textures/Prototype/chibuku_scud.png";
+            if (File.Exists(chibukuPng))
+            {
+                AssetDatabase.ImportAsset(chibukuPng, ImportAssetOptions.ForceSynchronousImport);
+                var cti = AssetImporter.GetAtPath(chibukuPng) as TextureImporter;
+                if (cti)
+                {
+                    cti.textureType = TextureImporterType.Default; cti.sRGBTexture = true; cti.wrapMode = TextureWrapMode.Clamp;
+                    cti.mipmapEnabled = true; cti.maxTextureSize = 2048; cti.npotScale = TextureImporterNPOTScale.None; cti.alphaSource = TextureImporterAlphaSource.None;
+                    cti.SaveAndReimport();
+                }
+                var ctex = AssetDatabase.LoadAssetAtPath<Texture2D>(chibukuPng);
+                if (ctex)
+                {
+                    mChibuku = MbdMat("ProtoChibukuPoster", Color.white, ctex, 0.3f);
+                    mChibuku.EnableKeyword("_EMISSION"); mChibuku.SetTexture("_EmissionMap", ctex); mChibuku.SetColor("_EmissionColor", Color.white * 0.12f);
+                    mChibuku.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None; EditorUtility.SetDirty(mChibuku);
+                }
+            }
+        }
         var mDistB = B13Sign("B13DistanceBoards", F7b, "distance_boards_atlas_1536x512.png", 0.08f);
         var mBannerP = B13Sign("B13BannerMusika", F7b, "banner_mbare_musika_2048x512.png", 0.06f);
         var mMural = B13Sign("B13Mural", CampDir, "b13_mural_atlas_2048x1024.png", 0f, 0.08f);
@@ -5189,10 +5242,11 @@ public static class BuildScene
         // T18: bigger (12 × 3.8 m board centred 6.4 m up, was 9 × 2.8 at 5.6) so the text reads from the chase cam;
         // `approach` angles the board ~50° toward oncoming traffic (braking-cue boards).
         void Billboard(string sector, float s, int side, string text, Material border, Color ink, float extra = 2f, float w = 12f,
-                       float h = 3.8f, float y = 6.4f, bool approach = false, Material board = null)
+                       float h = 3.8f, float y = 6.4f, bool approach = false, Material board = null, Material art = null)
         {
             var pos = Spot(s, side, extra, out var face);
             if (approach) { Vector3 toRoad = face * Vector3.forward, tv = tan[Idx(WrapL(s, L))]; tv.y = 0; face = Quaternion.LookRotation((toRoad * 0.65f - tv.normalized * 0.76f).normalized); }
+            else if (art) { Vector3 toRoad = face * Vector3.forward, tv = tan[Idx(WrapL(s, L))]; tv.y = 0; face = Quaternion.LookRotation((toRoad * 0.87f - tv.normalized * 0.5f).normalized); }   // TV-P: art boards turn 30° to the approach
             if (!Settle(ref pos, face, w, approach ? 1.2f : 2.6f, face * Vector3.back)) return;
             MbBegin(sector, "Billboards", false);   // B13 load: signage casts no shadow
             mbM = Matrix4x4.TRS(pos, face, Vector3.one);
@@ -5221,7 +5275,8 @@ public static class BuildScene
             Strut(mSteel, new Vector3(-w * 0.3f, bot * 0.3f, -0.5f), new Vector3(w * 0.3f, bot - 0.3f, -0.5f), 0.12f);
             Strut(mSteel, new Vector3(w * 0.3f, bot * 0.3f, -0.5f), new Vector3(-w * 0.3f, bot - 0.3f, -0.5f), 0.12f);
             P(mSteelDark, mbCube, new Vector3(0, y, -0.32f), new Vector3(w + 0.2f, h + 0.2f, 0.36f));          // back truss box
-            P(mPosters, b13Poster[pk], new Vector3(0, y, -0.13f), new Vector3(w, h, 1f));
+            if (art) P(art, b13Banner, new Vector3(0, y, -0.13f), new Vector3(w, h, 1f));   // TV-P: a whole-texture poster (own material, full 0-1 UV)
+            else P(mPosters, b13Poster[pk], new Vector3(0, y, -0.13f), new Vector3(w, h, 1f));
             P(mSteel, mbCube, new Vector3(0, y + h / 2f + 0.09f, -0.12f), new Vector3(w + 0.4f, 0.18f, 0.26f));   // frame
             P(mSteel, mbCube, new Vector3(0, y - h / 2f - 0.09f, -0.12f), new Vector3(w + 0.4f, 0.18f, 0.26f));
             P(mSteel, mbCube, new Vector3(-w / 2f - 0.11f, y, -0.12f), new Vector3(0.18f, h + 0.36f, 0.26f));
@@ -5430,7 +5485,9 @@ public static class BuildScene
             for (int k = 0; k < 5; k++) if (RoleTree("mbare_jac_filler", Spot(342f + k * 25f, -1, 12f, out _), fillIdx++, 8f, 0.05f, false)) MbCount(S, "jacaranda filler (model)");   // A059
             foreach (var u in new[] { 236f, 292f, 318f }) Place(S, "Umbrellas", "vendor umbrellas", Spot(u, -1, 1.2f, out var f0), f0, 2.6f, 2.6f, () => Umbrella(tarps[rng.Next(4)]), false);
             Billboard(S, 40f, -1, "ZUVA COLA", mRed, Palette.ZimRed);
-            Billboard(S, 200f, -1, "MUSIKA FRESH", mGreen, Palette.Mbare.TarpGreen);
+            // TV-P: Chibuku 14 × 4.67 m (3:1, the art's aspect) at S 200 facing the approach; MUSIKA FRESH moved 200 → 290
+            if (mChibuku) Billboard(S, 200f, -1, "CHIBUKU", mGreen, Palette.Mbare.TarpGreen, 2f, 14f, 14f / 3f, 6.85f, false, null, mChibuku);
+            Billboard(S, mChibuku ? 290f : 200f, -1, "MUSIKA FRESH", mGreen, Palette.Mbare.TarpGreen);
             Billboard(S, 420f, -1, "MBARE MOTORS", mKBlue, Palette.Mbare.KombiBlue);
             Billboard(S, 520f, -1, "SUNSCAR RUN", mYel, Palette.ZimBlack);
             // grandstand on the right (south) around the S/F line: 3 stepped tiers, tin roof, 6 blocks = 120 people
@@ -10165,7 +10222,9 @@ public static class BuildScene
             rowsTm.AddRange(CtRows(0f, 176f, 4.5f));
             rowsTm.AddRange(new float[] { 186, 200, 218, 240, 268, 302, 344, 396, 458, 530, 612, 700, 790, 870 });
             var tmMesh = CtMassif("CtTableMountain", -2050f, 2050f, 500, CtTmEdge, rowsTm.ToArray(), CtTmH, 10f);
-            Massif("Table Mountain", tmMesh, Rock("CtdMassifTable", 392f, 0.42f, 400f, 110f, 0.66f, 0.012f, 0.55f), tm);
+            var tmMat = Rock("CtdMassifTable", 392f, 0.42f, 400f, 110f, 0.66f, 0.012f, 0.55f);
+            tmMat.SetFloat("_Ambient", CtTableFill); EditorUtility.SetDirty(tmMat);   // TV-P: sky fill on the north face, which the 20° WNW key leaves in shade (CT-05 7.5 → 7 in TV-CT)
+            Massif("Table Mountain", tmMesh, tmMat, tm);
             Vector3 dp = tm + new Vector3(1720f, 0, 500f);   // north-east of the table, towards the city (was 150: 77 % fogged)
             Vector3 lh = new Vector3(-1350f, 0, -1500f), shp = new Vector3(-1150f, 0, -900f);
             var peakMat = Rock("CtdMassifPeak", 420f, 0.18f, 360f, 160f, 0.64f, 0.09f, 0.7f);
@@ -11171,6 +11230,7 @@ public static class BuildScene
     // TV-CT (CT-L1): the baked sun on the massifs (Table Mountain, Lion's Head, Devil's Peak, Signal Hill) reads the final light —
     // the pitch from HDVisuals.Skies["capetown"] (SkyPass applies it after the build), the yaw from CtSunYaw (CtLighting). Was 38°/112° hard-coded.
     const float CtSunYaw = 112f;
+    public const float CtTableFill = 1.6f;   // TV-P: Table Mountain BackdropRock _Ambient (default 1)
     static Vector3 CtToSun => -(Quaternion.Euler(HDVisuals.Skies["capetown"].sunPitch > 0f ? HDVisuals.Skies["capetown"].sunPitch : 38f, CtSunYaw, 0f) * Vector3.forward);
 
     // Table Mountain, local to (330, 0, -2150): +x east (Devil's Peak side), +z north (the city). The rim line wanders
@@ -13757,7 +13817,7 @@ public static class TrackViews
     {
         ["mbare"] = new[] { ("Kopje", new[] { "Harare Kopje (granite dome)" }), ("CBD", new[] { "CBD Skyline (main cluster)", "CBD Skyline (far band)", "CBD Skyline (Musika cluster)" }), ("Rufaro floodlights", new[] { "Floodlight Masts" }), ("Far kopje", new[] { "Far Kopje (balancing rocks)" }) },
         ["savanna"] = new[] { ("kopje 0", new[] { "Kopje 0 (granite dome)" }), ("kopje 1", new[] { "Kopje 1 (granite dome)" }), ("kopje 2", new[] { "Kopje 2 (granite dome)" }), ("kopje 3", new[] { "Kopje 3 (granite dome)" }), ("hero dome", new[] { SvHeroDome }), ("west rise", new[] { SvRiseW }), ("south-west rise", new[] { SvRiseSW }) },
-        ["vicfalls"] = new[] { ("plume", new[] { "Plume", "Plume Crown", "Plume Card River", "Plume Card Chasm", "Plume Back North", "Plume Back South", "Plume Drift 1", "Plume Drift 2", "Plume Drift 3" }), ("bridge", new[] { "Zambezi Bridge" }), ("baobab", new[] { "baobab" }) },
+        ["vicfalls"] = new[] { ("plume", new[] { "Plume", "Plume Crown", "Plume Card River", "Plume Card Chasm", "Plume Back North", "Plume Back South", "Plume Drift 1", "Plume Drift 2", "Plume Drift 3", "Plume Drift Bank" }), ("bridge", new[] { "Zambezi Bridge" }), ("baobab", new[] { "baobab" }), ("smoke", new[] { "Bushfire Smoke Column" }) },
         ["capetown"] = new[] { ("Table Mountain", new[] { "Table Mountain" }), ("Lion's Head", new[] { "Lion's Head" }), ("clock tower", new[] { "Clock Tower" }), ("Twelve Apostles", new[] { "CT Twelve Apostles Ridge", CtHeadland }), ("harbour cranes", new[] { "Harbour Cranes" }), ("lighthouse", new[] { CtLighthouse }) },   // TV-CT: + the Apostles ridge (CT-H1) and the STS cranes at the Waterfront Straight's vanishing point
     };
 
@@ -14053,6 +14113,7 @@ public static class TrackViews
             ta.fogColor = Palette.Hex("#E2C9A0"); ta.density = SvFogDensity; ta.baseHeight = 0f; ta.falloff = 15f; ta.maxOpacity = 0.8f;
             ta.inscatter = 0.85f; ta.sunColor = Palette.Hex("#FFC27A"); ta.startDistance = 30f;
             EditorUtility.SetDirty(ta);
+            log.AppendLine(SvFarBush());
         }
         if (track == "vicfalls")
         {   // TV-VF (VF-A1): cool spray haze that lives in the gorge (base y -110, falloff 25 m: ~7 % per km on the plateau) + one
@@ -14083,11 +14144,25 @@ public static class TrackViews
     }
 
 
+    // TV-P (SV): the ground rim (Sv2Ground, 600-800 m) read as pale sand dunes under the warm haze. Sunscar/Ground's far
+    // bushveld blend: ochre / brown-rust grass, grey-green bush, dark scrub dots from 80 m out (full at 350 m); the near grass is unchanged.
+    public static string SvFarBush()
+    {
+        var gm = AssetDatabase.LoadAssetAtPath<Material>("Assets/Generated/SceneryV2/savanna/Sv2Ground.mat");
+        if (!gm || !gm.HasProperty("_FarAmt")) return "SV far bush: Sv2Ground (savanna) missing or old shader";
+        gm.SetFloat("_FarAmt", 1f); gm.SetFloat("_FarStart", 80f); gm.SetFloat("_FarEnd", 350f);
+        gm.SetColor("_FarGrass", Palette.Hex("#6A5530")); gm.SetColor("_FarRust", Palette.Hex("#5E3B22"));
+        gm.SetColor("_FarBush", Palette.Hex("#3C4428")); gm.SetColor("_ScrubColor", Palette.Hex("#1C2014"));
+        gm.SetFloat("_ScrubAmt", 0.45f); gm.SetFloat("_ScrubSize", 9f);
+        EditorUtility.SetDirty(gm);
+        return "SV far bush: Sv2Ground far blend 1 (80-350 m), ochre #6A5530 / rust #5E3B22 / bush #3C4428, scrub dots 45 %";
+    }
+
     // ---------------- TV-MB: Mbare views (MB-H1 bands + skirt, MB-W1 Musika CBD cluster, far kopje, MB-R1 roofscape) ----------------
-    public const float SvFogDensity = 0.0008f;           // SV-A1 height fog at y 0 (1/m), falloff 15 m
+    public const float SvFogDensity = 0.0005f;   // TV-P: 0.0008 → 0.0005 (with the exp² 0.0011 → 0.0008, ~70 % → ~45 % cream on the ground rim)           // SV-A1 height fog at y 0 (1/m), falloff 15 m
     public const float MbFogDensity = 0.0007f;           // MB-A1 height fog at y 0 (1/m), falloff 25 m
     // TV-SV step 0: height-fog weights (the warm ground fog washed far layers to cream at ~1.5 km, TV-MB2 lesson)
-    public const float MbNearBandHF = 0.6f, MbFarBandHF = 0.35f, MbFarKopjeHF = 0.3f;
+    public const float MbNearBandHF = 0.35f, MbFarBandHF = 0.35f, MbFarKopjeHF = 0.12f;   // TV-P: near 0.6 → 0.35, far kopje 0.3 → 0.12 (both still read pale/cream in MB-6)
     public const string MbRoot = "TV-MB Views";         // perf A/B toggle: Verify.PerfRace(offRoot: MbRoot)
     static readonly Vector3 MbC = new Vector3(-25f, 0f, 200f);   // SceneryV2 mbare ground centre (ground ±800 m, 30 m rim from 520 m)
     static readonly Vector3 MbMusikaCbd = new Vector3(1120f, 0f, -20f);
@@ -14131,7 +14206,7 @@ public static class TrackViews
             return h;
         };
         var nearB = Band("Mbare Near Band (suburb tree line)", MbC, 820f, 1150f, 0f, 360f, nearCrest,
-            Palette.Hex("#4C5434"), Palette.Hex("#2E3526"), 0.26f, root, 0f,   // TV-MB2: darker, fog 0.36 → 0.26 (barely read)
+            Palette.Hex("#3E4A2A"), Palette.Hex("#232A1C"), 0.2f, root, 0f,   // TV-MB2: darker, fog 0.36 → 0.26 (barely read). TV-P: #4C5434/#2E3526 → #3E4A2A/#232A1C, fog 0.2
             heightFog: MbNearBandHF, tint: (th, top) => Mathf.PerlinNoise(th * 1.7f, 9.2f) > 0.66f && top > 0.55f ? new Color(0.56f, 0.44f, 0.77f, 0.65f)
                        : spikes.Any(sp => Mathf.Abs(Mathf.DeltaAngle(th, sp)) < 0.45f) && top > 0.8f ? new Color(0.62f, 0.6f, 0.57f, 0.8f) : new Color(0, 0, 0, 0));
         // MB-H1 far band: low granite hills, 2-3 domes, cooler and lighter (65 % fog)
@@ -14157,7 +14232,8 @@ public static class TrackViews
     {
         var v = new List<Vector3>(); var col = new List<Color>(); var tri = new List<int>();
         Vector3 sun = ToSun();
-        Color lit = Palette.Hex("#86786A"), shade = Palette.Hex("#3E3A38");   // TV-MB2: was #A0978A / #56524C (+ fog read as cream "snowmen")
+        Color lit = Palette.Hex("#6E6356"), shade = Palette.Hex("#322E2C");   // TV-P: was #86786A / #3E3A38 (still pale in MB-6)
+          // TV-MB2: was #A0978A / #56524C (+ fog read as cream "snowmen")
         void Ellipsoid(Vector3 o, Vector3 r, int nu, int nv, float seed)
         {
             int b = v.Count;
@@ -14194,7 +14270,7 @@ public static class TrackViews
         }
         var m = new Mesh { name = name, indexFormat = v.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
         m.SetVertices(v); m.SetColors(col); m.SetTriangles(tri, 0); m.RecalculateBounds();
-        return FarPiece(name, m, FarMat("FarBand_Mbare_Far_Kopje", 0.30f, false, new Color(0.62f, 0.69f, 0.78f, 0.7f), 0f, MbFarKopjeHF)   /* TV-MB2: fog 0.42 → 0.30, toward a blue haze (was the cream-white fog colour) */, parent);
+        return FarPiece(name, m, FarMat("FarBand_Mbare_Far_Kopje", 0.22f, false, new Color(0.62f, 0.69f, 0.78f, 0.7f), 0f, MbFarKopjeHF)   /* TV-MB2: fog 0.42 → 0.30, toward a blue haze (was the cream-white fog colour) */, parent);
     }
 
     // MB-R1: a continuous sawtooth of corrugated roofs (150 m from the circuit to the ground rim) on a jittered 12 × 18 m plot grid,
@@ -14360,7 +14436,18 @@ public static class TrackViews
             SoftCard("Plume Drift 1", new Vector3(560f, 250f, 560f), 430f, 210f, Bearing(new Vector3(560f, 0f, 560f), new Vector3(280f, 0f, 0f)), new Vector3(-60f, 40f, 60f), 40f, pLit, pShade, 0.42f, 11.3f, mPlume, root, 0.35f, 0.5f),
             SoftCard("Plume Drift 2", new Vector3(330f, 290f, 860f), 500f, 190f, Bearing(new Vector3(330f, 0f, 860f), new Vector3(280f, 0f, 0f)), new Vector3(-60f, 40f, 60f), 40f, pLit, pShade, 0.32f, 17.9f, mPlume, root, 0.35f, 0.5f),
             SoftCard("Plume Drift 3", new Vector3(60f, 320f, 1160f), 560f, 170f, Bearing(new Vector3(60f, 0f, 1160f), new Vector3(0f, 0f, 0f)), new Vector3(-60f, 30f, 60f), 40f, pLit, pShade, 0.24f, 23.5f, mPlume, root, 0.35f, 0.55f),
+            // TV-P (VF-5): Kalahari West heads due north into the key with the falls 55-65° to the right (out of frame), so a low, dense
+            // drift bank over the north rainforest (from VF-5: bearing ≈ 15° right, 0.9 km, 8-26° up) carries the plume into that view
+            SoftCard("Plume Drift Bank", new Vector3(230f, 110f, 700f), 460f, 340f, Bearing(new Vector3(230f, 0f, 700f), new Vector3(-27f, 0f, -214f)), new Vector3(-90f, 30f, 70f), 50f, Palette.Hex("#ECEAE4"), Palette.Hex("#8C98A6"), 0.72f, 29.3f, mPlume, root, 0.3f, 0.45f),   // backlit: a grey belly so it reads against the bright sun-side sky
         };
+        // TV-P (VF-4 / VF-5b): the Mopane Flats and the esses head W/WSW with the plume behind the car. A dry-season bushfire smoke column
+        // on the western horizon (June-October burning, a common Zambezi-valley sight) gives those views their own landmark:
+        // from VF-5b ≈ 19° right, from VF-4 ≈ 24° left, 1.3 km. Warm grey-brown, lit side toward the low northern sun, leaning NW.
+        var mSmoke = FarMat("VfBushfireSmoke", 0.12f, true, new Color(sky.r, sky.g, sky.b, 1f), 0f);
+        mSmoke.renderQueue = (int)RenderQueue.Transparent - 41; EditorUtility.SetDirty(mSmoke);
+        Vector3 fire = new Vector3(-895f, 0f, -473f); float fireFace = Bearing(fire, new Vector3(420f, 0f, -360f));
+        cards.Add(SoftCard("Bushfire Smoke Column", fire + Vector3.up * 10f, 170f, 300f, fireFace, new Vector3(-110f, 0f, 90f), 25f, Palette.Hex("#B3A796"), Palette.Hex("#5E5650"), 0.7f, 51.7f, mSmoke, root, 0.12f, 0.3f));
+        cards.Add(SoftCard("Bushfire Smoke Shear", fire + new Vector3(-120f, 170f, 100f), 260f, 190f, fireFace, new Vector3(-220f, 20f, 170f), 30f, Palette.Hex("#C2B6A6"), Palette.Hex("#7A7068"), 0.38f, 57.1f, mSmoke, root, 0.45f, 0.55f));   // sheared drift, overlapping the column (no T top)
         // VF-S1: fair-weather cumulus low on the inland horizon (W / SW / S / NW), away from the plume, for sky scale
         var mCloud = FarMat("VfCumulus", 0.1f, true, new Color(sky.r, sky.g, sky.b, 1f), 0f);
         float[] cb = { 205f, 240f, 275f, 315f };
@@ -14928,7 +15015,7 @@ public static class HDVisuals
     // FIX-R6 (A071): minimum mean albedo (linear) of the tar per track = ~0.12 radiance / (sun + sky ambient). asphalt_track's
     // photo averages 0.016 (fresh black bitumen) and CtRoad's derived tint was 0.30-0.47, so the CT tar averaged 0.006 and the
     // VF tar 0.013: a black void. The floor only lifts (and half-desaturates the lift), so Savanna/Mbare stay as they were.
-    public static readonly Dictionary<string, float> B11TarFloor = new Dictionary<string, float> { ["savanna"] = 0.04f,   /* TV-SV: 0.022 → 0.04, the tar crushed to black under the 14° key */ ["mbare"] = 0.02f, ["vicfalls"] = 0.055f, ["capetown"] = 0.075f };   // TV-CT: capetown 0.055 → 0.075 (the 20° key crushed the tar)
+    public static readonly Dictionary<string, float> B11TarFloor = new Dictionary<string, float> { ["savanna"] = 0.04f,   /* TV-SV: 0.022 → 0.04, the tar crushed to black under the 14° key */ ["mbare"] = 0.05f,   /* TV-P: 0.02 → 0.05, the 3.6 key + low ambient left the tar near-black (MB-2/MB-6) */ ["vicfalls"] = 0.055f, ["capetown"] = 0.075f };   // TV-CT: capetown 0.055 → 0.075 (the 20° key crushed the tar)
 
     public static string B11(string track)
     {
@@ -15139,13 +15226,16 @@ public static class HDVisuals
         // (shadows ≈ 4× height), warm #FFC48A key. Was waterkloof_farm, 37.8° (noon-white).
         // plains_sunset was tried first: a flat sepia sky with no blue at the top (fails "warm-to-blue"), so the plan's fallback: waterkloof_farm
         // (open veld, blue top), the key dropped to 14° and the warmth from the key colour, the height-fog glow and the grade.
-        ["savanna"]  = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 0.9f, sunColour = new Color(1f, 0.769f, 0.541f), sunBlend = 0.8f, matchElevation = false, sunPitch = 14f },
+        ["savanna"]  = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 0.78f, sunColour = new Color(1f, 0.769f, 0.541f), sunBlend = 0.8f, matchElevation = false, sunPitch = 14f },   // TV-P: exposure 0.9 → 0.78 (the bright cloud field toward the sun washed SV-08 / chase_300); rotOffset 90 and 220 were tried: each moved the cream field onto SV-4 or the SV-1 grid hero, so 0 stays
         // TV-MB (MB-L1): golden late-afternoon key, sun 21.5° (shadows ≥ 2.5× height), warm #FFD9A8; the HDRI's own sun disc stays at
         // 37.8° behind the camera on the main/Musika straight (light yaw 145 in MbLighting). [cheat, small: real 16:45 sun is WSW, 20-28°]
-        ["mbare"]    = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 0.85f, sunColour = new Color(1f, 0.851f, 0.659f), sunBlend = 0.55f, matchElevation = false, sunPitch = 21.5f },   // TV-MB2: exposure 1.05 → 0.85 (cream sun-side glow in MB-2/MB-5)
+        ["mbare"]    = new Sky { hdri = "waterkloof_farm_2k.hdr", sunU = 0.5999f, sunElev = 37.8f, exposure = 0.85f, sunColour = new Color(1f, 0.851f, 0.659f), sunBlend = 0.55f, matchElevation = false, sunPitch = 21.5f, rotOffset = 90f },   // TV-P: rotOffset 90 (the cream cloud field toward the sun washed MB-2/MB-5). TV-MB2: exposure 1.05 → 0.85 (cream sun-side glow in MB-2/MB-5)
         // B04a (A010, F9): clear deep-blue dry-season sky, sun 18.5 deg; no near-field trees (R1 "Never" item with safari_sunset). The lower half is mirrored sky: the scene covers the horizon.
-        ["vicfalls"] = new Sky { hdri = "syferfontein_18d_clear_puresky_2k.hdr", sunU = 0.5994f, sunElev = 18.5f, exposure = 1.0f, sunColour = new Color(1f, 0.94f, 0.84f), sunBlend = 0.5f, matchElevation = false, sunPitch = 20f },
-        ["capetown"] = new Sky { hdri = "syferfontein_18d_clear_puresky_2k.hdr", sunU = 0.5994f, sunElev = 18.5f, exposure = 1.0f, sunColour = new Color(1f, 0.824f, 0.627f), sunBlend = 0.7f, matchElevation = false, sunPitch = 20f },   // TV-CT (CT-L1): golden afternoon, sun 20° from the WNW over the sea, #FFD2A0 (was 38°, near-white). HDRI aristea_wreck → syferfontein clear sky: aristea's overcast half washed every west/south frame cream (tried at 4 yaws); the clear sky's own disc (18.5°) now sits at the light, out of the chase frames   // B03: 1.3 blew the sunward half white (R1)
+        // TV-P (VF-5): the sun disc + 1-8° halo (L 35-230k) clamped to a soft cap (1.15 + 1.1·e^(-θ/2.5°), RGB ratio kept) by
+        // AgentScripts/hdri_clamp_sun.py → *_nodisc_2k.hdr (CC0 derivative). Kalahari West heads straight at the 20° key (yaw 180, the
+        // rainbow needs it), so no sky yaw could keep the disc out of VF-5 and VF-1/VF-3 at once; the light, shadows and rainbow are unchanged.
+        ["vicfalls"] = new Sky { hdri = "syferfontein_18d_clear_puresky_nodisc_2k.hdr", sunU = 0.5994f, sunElev = 18.5f, exposure = 1.0f, sunColour = new Color(1f, 0.94f, 0.84f), sunBlend = 0.5f, matchElevation = false, sunPitch = 20f },
+        ["capetown"] = new Sky { hdri = "syferfontein_18d_clear_puresky_nodisc_2k.hdr",   /* TV-P: the sun disc + halo removed (see vicfalls): the west-facing frames (CT-05, CT-08) lost the glare */ sunU = 0.5994f, sunElev = 18.5f, exposure = 1.0f, sunColour = new Color(1f, 0.824f, 0.627f), sunBlend = 0.7f, matchElevation = false, sunPitch = 20f },   // TV-CT (CT-L1): golden afternoon, sun 20° from the WNW over the sea, #FFD2A0 (was 38°, near-white). HDRI aristea_wreck → syferfontein clear sky: aristea's overcast half washed every west/south frame cream (tried at 4 yaws); the clear sky's own disc (18.5°) now sits at the light, out of the chase frames   // B03: 1.3 blew the sunward half white (R1)
         // optional golden-hour variant (sun 4° above the horizon: only with a low key light, e.g. an evening event)
         ["savanna_golden"] = new Sky { hdri = "plains_sunset_2k.hdr", sunU = 0.6024f, sunElev = 4.0f, exposure = 0.35f, sunColour = new Color(1f, 0.53f, 0.18f), sunBlend = 0.5f },
     };
@@ -15311,6 +15401,18 @@ public static class HDVisuals
     {
         var log = new StringBuilder();
         log.AppendLine(Materials(track));
+        log.AppendLine(SkyPass(track));
+        log.AppendLine(Probes());
+        EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
+        log.AppendLine(Bake());
+        return log.ToString();
+    }
+
+    // TV-P: sky-only retrofit on the open scene (SkyPass + probes + bake). Track() also re-runs Materials(), which resets the
+    // later B11/TV tar and verge tweaks to the D9 HD values (white VF road), so a sky change must not go through it.
+    public static string SkyOnly(string track)
+    {
+        var log = new StringBuilder();
         log.AppendLine(SkyPass(track));
         log.AppendLine(Probes());
         EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
@@ -15926,7 +16028,7 @@ public static class SceneryV2
                                             rimStart = 560f, rimHeight = 55f, vegCover = 0.6f, vegScale = 110f, wearWidth = 9f, seed = 1957 },
                 pal = new Sv2GroundPalette { soil = Hex("#A8643A"), soilAlt = Hex("#B08A58"), vegetation = Hex("#A88C4C"), wear = Hex("#8A4A2A"), rock = Hex("#8A8378"), macroTint = 0.18f },
                 detailSet = "grass_dry", albedoScale = 0.72f, oldGround = new[] { "Savanna Ground" }, skipRoots = new[] { "Mountain", "Backdrop (B05)" }, pinNames = new string[0],
-                fog = Hex("#D8CDB8"), fogDensity = 0.0011f, grassKeys = new[] { "dry_grass", "grass_yellow", "grass_mid" }
+                fog = Hex("#D8CDB8"), fogDensity = 0.0008f,   /* TV-P: 0.0011 → 0.0008 (the cream haze turned the 700 m ground rim into pale dunes) */ grassKeys = new[] { "dry_grass", "grass_yellow", "grass_mid" }
             };
             case "mbare": return new Cfg
             {

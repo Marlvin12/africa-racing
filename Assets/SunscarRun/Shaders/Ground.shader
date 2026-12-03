@@ -26,6 +26,17 @@ Shader "Sunscar/Ground"
         _Grade ("Colour grade (multiply)", Color) = (1, 1, 1, 1)
         _Sat ("Saturation", Range(0, 2)) = 1
         _Smoothness ("Smoothness", Range(0, 1)) = 0.06
+        // TV-P: far bushveld recolour (0 = off, the old look). Past _FarStart..._FarEnd (m from the camera) the albedo blends to
+        // ochre / brown-rust grass and grey-green bush with dark scrub dots, so the far rim stops reading as pale sand.
+        _FarAmt ("Far bush amount", Range(0, 1)) = 0
+        _FarStart ("Far start (m)", Float) = 120
+        _FarEnd ("Far end (m)", Float) = 450
+        _FarGrass ("Far grass (ochre)", Color) = (0.42, 0.33, 0.18, 1)
+        _FarRust ("Far grass (brown-rust)", Color) = (0.36, 0.22, 0.13, 1)
+        _FarBush ("Far bush (grey-green)", Color) = (0.24, 0.26, 0.17, 1)
+        _ScrubColor ("Scrub dots", Color) = (0.11, 0.12, 0.08, 1)
+        _ScrubAmt ("Scrub dot cover", Range(0, 1)) = 0.35
+        _ScrubSize ("Scrub dot size (m)", Float) = 9
     }
     SubShader
     {
@@ -52,6 +63,8 @@ Shader "Sunscar/Ground"
                 float4 _BaseMap_ST, _DetailAlbedoMap_ST, _DetailNormalMap_ST, _Noise_ST;
                 half4 _BaseColor, _DryColor, _PatchColor, _Grade;
                 float _Tile, _Tile2Mul, _DetailAlbedoMapScale, _DetailNormalMapScale, _MacroTile, _MacroContrast, _MacroVar, _DryAmt, _PatchAmt, _Sat, _Smoothness;
+                half4 _FarGrass, _FarRust, _FarBush, _ScrubColor;
+                float _FarAmt, _FarStart, _FarEnd, _ScrubAmt, _ScrubSize;
             CBUFFER_END
             struct A { float4 p : POSITION; float3 n : NORMAL; float2 uv : TEXCOORD0; };
             struct V { float4 p : SV_POSITION; float3 w : TEXCOORD0; float3 n : TEXCOORD1; float2 uv : TEXCOORD2; float fog : TEXCOORD3; };
@@ -99,6 +112,20 @@ Shader "Sunscar/Ground"
                 alb *= _Grade.rgb;
                 half lum = dot(alb, half3(0.3, 0.59, 0.11));
                 alb = max(0, lerp(lum.xxx, alb, _Sat));
+
+                // ---- TV-P: far bushveld (grass tones by two noise octaves, grey-green bush clumps, dark scrub dots) ----
+                float far = smoothstep(_FarStart, _FarEnd, camD) * _FarAmt;
+                if (far > 0.001)
+                {
+                    half3 grass = lerp(_FarGrass.rgb, _FarRust.rgb, saturate((n2.r - 0.35) * 2.2));
+                    half bushM = saturate((n1.g + n3.b) - 0.85) * 1.6;
+                    half3 fb = lerp(grass, _FarBush.rgb, saturate(bushM)) * (0.85 + 0.3 * n1.r);
+                    half sd = SAMPLE_TEXTURE2D(_Noise, sampler_Noise, xz / _ScrubSize + 0.43).r;
+                    half sd2 = SAMPLE_TEXTURE2D(_Noise, sampler_Noise, mul(rot, xz) / (_ScrubSize * 0.47) + 0.17).g;
+                    half dots = smoothstep(1.0 - _ScrubAmt, 1.0 - _ScrubAmt + 0.12, max(sd, sd2 * 0.97));
+                    fb = lerp(fb, _ScrubColor.rgb, dots * 0.85);
+                    alb = lerp(alb, fb, far);
+                }
 
                 // ---- normal (ground is near up-facing: world-space perturbation) ----
                 half3 na = UnpackNormal(SAMPLE_TEXTURE2D(_DetailNormalMap, sampler_DetailNormalMap, u1));
